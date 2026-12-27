@@ -986,6 +986,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = configuration_files_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_JS_DEBUG_PROBE").is_some() {
+        let launch = js_debug_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_NPM_SCRIPTS_PROBE").is_some() {
         let launch = npm_scripts_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -2997,6 +3001,8 @@ mod inline_edits_probe;
 mod inner_views_probe;
 #[path = "smoke/interactive.rs"]
 mod interactive_probe;
+#[path = "smoke/js_debug.rs"]
+mod js_debug_probe;
 #[path = "smoke/json_schemas.rs"]
 mod json_schemas;
 #[path = "smoke/key_arguments.rs"]
@@ -4664,6 +4670,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_CONFIGURATION_FILES_PROBE").is_some() {
         configuration_files_probe::exercise(&view, cx, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_JS_DEBUG_PROBE").is_some() {
+        js_debug_probe::exercise(&view, cx, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_NPM_SCRIPTS_PROBE").is_some() {

@@ -1,5 +1,19 @@
 # Milestones
 
+## 0.796.0
+
+You can [debug JavaScript and TypeScript](docs/debugging-javascript.md) without an extension. Open a file, press F9 for a breakpoint and F5 to start. The app has its own debugger for programs in Node.js:
+
+- It shows your own files if the program has source maps, also for bundles and for tools that compile in memory.
+- It follows workers and other programs that yours starts.
+- In a **JavaScript Debug Terminal**, every program that you start gets the debugger. **Debug: Toggle Auto Attach** does this for all terminals.
+- **Debug: Attach to Node Process** connects to a program that runs already.
+- The scripts of a `package.json` have **Debug** above them.
+
+If you install the debugger of VS Code, it takes the place of this one. Pages in Chrome and Edge still need an extension.
+
+With any debugger, F5 starts the open file at once if the folder has no configurations and only one debugger knows its language.
+
 ## 0.795.0
 
 The [roadmap](ROADMAP.md) says in plain words what works, what is missing, and what nobody has seen working yet. The README and the guides no longer name limits that are gone.

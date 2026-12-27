@@ -377,7 +377,7 @@ test('what comes with the app follows the same rule', async t => {
   const h = await launch(t, p);
   const off = h.ready.builtins.filter(e => e.restricted?.off);
   assert.deepEqual(off.map(e => [e.id, e.restricted.off]).sort(), [
-    ['vscode.git', 'trust'], ['vscode.php-language-features', 'trust'], ['vscode.terminal-suggest', 'trust'], ['vscode.typescript-language-features', 'trust'],
+    ['gpui.javascript-debug', 'trust'], ['vscode.git', 'trust'], ['vscode.php-language-features', 'trust'], ['vscode.terminal-suggest', 'trust'], ['vscode.typescript-language-features', 'trust'],
   ]);
   const limited = h.ready.builtins.filter(e => e.restricted && !e.restricted.off);
   assert.deepEqual(limited.map(e => e.id).sort(), ['gpui.json-language-features', 'vscode.markdown-language-features', 'vscode.npm']);

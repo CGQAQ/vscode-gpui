@@ -19,7 +19,10 @@ export const extensions = {
     // Those of the app are no recommendations either.
     'extensionsProposals.ts': [["e.id.startsWith('vscode.')", "e.id.startsWith('vscode.') || e.packageJSON.isBuiltin"]],
   } },
-  'debug-auto-launch': { main: 'src/extension.ts', files: ['media/icon.png'] },
+  'debug-auto-launch': { main: 'src/extension.ts', files: ['media/icon.png'], changes: {
+    // The debugger of this project does the same.
+    'extension.ts': [["\t\tvscode.extensions.getExtension('ms-vscode.js-debug')?.extensionPath;", "\t\tvscode.extensions.getExtension('ms-vscode.js-debug')?.extensionPath ||\n\t\tvscode.extensions.getExtension('gpui.javascript-debug')?.extensionPath;"]],
+  } },
   'debug-server-ready': { main: 'src/extension.ts', files: ['media/icon.png'] },
   'extension-editing': { main: 'src/extensionEditingMain.ts', files: ['images/icon.png'] },
   'git-base': { main: 'src/extension.ts', files: ['languages', 'syntaxes', 'resources/icons/git.png'] },
@@ -62,6 +65,9 @@ async function fetchAndCacheShellGlobals(`],
       ],
     } },
 };
+
+/** Those of this project. Their files are in `extensions`. */
+const own = { 'javascript-debug': ['package.json', 'bootloader.cjs'] };
 
 // Packages that are not in node_modules. Each file has what the extensions use.
 export const standIns = {
@@ -117,8 +123,17 @@ export async function buildExtensions(license) {
   extract();
   mkdirSync(output, { recursive: true });
   for (const name of readdirSync(output)) {
-    if (!Object.hasOwn(extensions, name)) rmSync(join(output, name), { recursive: true });
+    if (!Object.hasOwn(extensions, name) && !Object.hasOwn(own, name)) rmSync(join(output, name), { recursive: true });
   }
+  await Promise.all(Object.entries(own).map(async ([name, files]) => {
+    const target = join(output, name);
+    for (const file of files) cpSync(join('extensions', name, file), join(target, file));
+    await build({
+      entryPoints: [join('extensions', name, 'extension.mjs')], outfile: join(target, 'extension.cjs'),
+      platform: 'node', format: 'cjs', target: 'node24', external: ['vscode'], bundle: true, logLevel: 'warning',
+      define: { 'import.meta.dirname': '__dirname' },
+    });
+  }));
   await Promise.all(Object.entries(extensions).map(async ([name, { main, files, packages, plugins = [], changes }]) => {
     const dir = join(source, 'extensions', name), target = join(output, name);
     const description = manifest(dir);

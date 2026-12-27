@@ -1,0 +1,171 @@
+// The debugger for Node.js as an extension of the editor.
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import test from 'node:test';
+import { displayPath, launch, project } from './helpers.mjs';
+
+const own = 'javascript-debug';
+
+async function start(t, files, extensions = own) {
+  const p = project(t), at = name => join(p.root, name);
+  for (const [name, text] of Object.entries(files)) {
+    mkdirSync(join(at(name), '..'), { recursive: true });
+    writeFileSync(at(name), typeof text === 'string' ? text : JSON.stringify(text));
+  }
+  p.env = { CODE_GPUI_BUILTIN_EXTENSIONS: extensions };
+  const h = await launch(t, p), updates = [];
+  const show = (name, languageId = 'javascript') => h.send({ type: 'document', path: at(name), version: 1, languageId, text: files[name], active: true, dirty: false });
+  async function until(kind, matches = () => true) {
+    for (;;) {
+      const index = updates.findIndex(update => update.kind === kind && matches(update));
+      if (index >= 0) return updates.splice(index, 1)[0];
+      const { update } = await h.next('debug');
+      updates.push(update);
+    }
+  }
+  return { h, p, at, show, until, action: (action, data = {}) => h.send({ type: 'debug', action, ...data }) };
+}
+
+/** A program in a terminal that has these variables. */
+function run(t, name, { root }, env) {
+  const child = spawn(process.execPath, [name], { cwd: root, env: { ...process.env, ...env } });
+  t.after(() => child.kill());
+  child.text = '';
+  child.stdout.setEncoding('utf8').on('data', text => { child.text += text; });
+  return child;
+}
+
+test('an open file is debugged without a configuration', async t => {
+  const { h, at, show, until, action } = await start(t, { 'app.js': 'const n = 41;\nconsole.log("answer", n + 1);\n' });
+  show('app.js');
+  action('toggle', { path: at('app.js'), line: 2 });
+  await until('points');
+  action('start', { file: at('app.js') });
+  const { frames: [top, inner] } = await until('stack');
+  assert.deepEqual([displayPath(top.path), top.line, top.canRestart, inner.quiet], [displayPath(at('app.js')), 2, true, true]);
+  await until('points', ({ points }) => points[0].verified);
+  const { items } = await until('variables', ({ items }) => items.some(({ name }) => name === 'n'));
+  assert.equal(items.find(({ name }) => name === 'n').value, '41');
+  action('evaluate');
+  h.result(await h.next('pick'), 'n * 2');
+  await until('output', ({ text }) => text === '82');
+  action('continue');
+  const said = await until('output', ({ text }) => text.includes('answer 42'));
+  assert.deepEqual([said.source.line, said.source.name], [2, 'app.js']);
+  await until('state', ({ status }) => status === 'idle');
+
+  action('start', { file: at('app.js'), options: { noDebug: true } });
+  await until('output', ({ text }) => text.includes('answer 42'));
+  await until('state', ({ status }) => status === 'idle');
+  await h.stop();
+});
+
+test('a new launch file has the main program, and the list of debuggers has the scripts', async t => {
+  const { h, p, action } = await start(t, { 'package.json': { main: './lib/index.js', scripts: { build: 'node build.js', 'my test': 'node --test' } }, 'lib/index.js': '' });
+  action('configure');
+  const open = await h.next('open'), text = readFileSync(join(p.root, '.vscode/launch.json'), 'utf8');
+  h.send({ type: 'document', path: open.path, version: 1, active: true, text, languageId: 'jsonc' });
+  h.result(open);
+  assert.deepEqual(JSON.parse(text.replace(/^\s*\/\/.*$/gm, '')).configurations,
+    [{ type: 'node', request: 'launch', name: 'Launch Program', skipFiles: ['<node_internals>/**'], program: '${workspaceFolder}/lib/index.js' }]);
+  h.command('workbench.action.debug.selectandstart');
+  await h.take(({ label }) => label === 'Node.js…');
+  const list = await h.next('pick');
+  assert.deepEqual(list.items.map(({ label }) => label), ['JavaScript Debug Terminal', 'Run Script: build', 'Run Script: my test', 'Run Current File']);
+  h.result(list, undefined, false);
+  await h.stop();
+});
+
+test('every program in the debug terminal gets a session', async t => {
+  const { h, p, at, until, action, show } = await start(t, { 'app.js': 'console.log("one");\nconsole.log(process.argv0 ? "two" : "");\n', 'package.json': { scripts: { go: 'node app.js' } } });
+  show('app.js');
+  action('toggle', { path: at('app.js'), line: 2 });
+  h.command('extension.js-debug.npmScript');
+  const { event } = await h.next('terminal');
+  assert.deepEqual([event.op, event.name], ['open', 'JavaScript Debug Terminal']);
+  assert.match(event.env.NODE_OPTIONS, /--require ".*bootloader\.cjs"/);
+  h.send({ type: 'terminal', op: 'opened', id: event.id });
+  const typed = [];
+  while (!typed.join('').includes('npm run go')) typed.push((await h.next('terminal')).event.text ?? '');
+  for (let i = 0; i < 2; i++) {
+    const child = run(t, 'app.js', p, event.env), ended = once(child, 'close');
+    const { frames: [top] } = await until('stack');
+    assert.deepEqual([top.line, child.text], [2, i ? 'one\n' : 'one\n']);
+    action('continue');
+    await ended;
+    assert.equal(child.text, 'one\ntwo\n');
+    await until('state', ({ status }) => status === 'idle');
+  }
+  await h.stop();
+});
+
+test('the scripts of a package file have a way to debug them', async t => {
+  const text = '{\n  "name": "farm",\n  "scripts": {\n    "go": "node app.js",\n    "end": "node end.js"\n  }\n}\n';
+  const { h, at, show } = await start(t, { 'package.json': text, '.vscode/settings.json': { 'debug.javascript.codelens.npmScripts': 'all' } });
+  show('package.json', 'json');
+  while (!(await h.next('refreshCodeLenses')).enabled);
+  h.send({ type: 'codeLenses', session: 1, path: at('package.json'), version: 1 });
+  const { items } = await h.next('codeLenses');
+  assert.deepEqual(items.map(({ line, title }) => [line, title.replace(/^\W+(debug-start\)\s*)?/, '')]), [[3, 'Debug'], [4, 'Debug']]);
+  h.send({ type: 'runCodeLens', session: 1, index: 1 });
+  const { event } = await h.next('terminal');
+  h.send({ type: 'terminal', op: 'opened', id: event.id });
+  const typed = [];
+  while (!typed.join('').includes('npm run end')) typed.push((await h.next('terminal')).event.text ?? '');
+  await h.stop();
+});
+
+test('Auto Attach reaches the programs of every terminal', async t => {
+  const { h, p, until, action } = await start(t, { '.vscode/settings.json': { 'debug.javascript.autoAttachFilter': 'smart' }, 'app.js': 'debugger;\n', 'node_modules/other/app.js': 'debugger;\n' }, own + ',debug-auto-launch');
+  let env;
+  while (!env) {
+    const { changes } = (await h.next('terminalEnvironment')).folders[0];
+    if (changes?.length > 1) env = Object.fromEntries(changes.map(({ variable, value }) => [variable, value.trim()]));
+  }
+  // The next line counts for programs in the project, but not for those of others.
+  const other = run(t, 'node_modules/other/app.js', p, env);
+  await once(other, 'close');
+  const child = run(t, 'app.js', p, env), ended = once(child, 'close');
+  assert.equal((await until('stack')).frames[0].line, 1);
+  assert.equal((await until('sessions', ({ sessions }) => sessions.length)).sessions[0].name, 'app.js');
+  action('continue');
+  await ended;
+  await h.stop();
+});
+
+test('a program that runs already is chosen from a list', async t => {
+  const { h, p, until, action } = await start(t, { 'waits.js': 'setInterval(() => {}, 20);\n' });
+  const child = run(t, 'waits.js', p);
+  h.command('extension.js-debug.attachNodeProcess');
+  const list = await h.rows();
+  const row = list.items.find(({ description }) => description.startsWith('process id: ' + child.pid));
+  assert.equal(row.label, 'waits.js');
+  h.result(list, list.options?.live ? [row.handle] : row.handle);
+  await until('state', ({ status }) => status === 'running');
+  action('evaluate');
+  h.result(await h.next('pick'), 'process.pid');
+  await until('output', ({ text }) => text === String(child.pid));
+  action('disconnect');
+  await until('state', ({ status }) => status === 'idle');
+  assert.equal(child.exitCode, null);
+  child.kill();
+  await once(child, 'close');
+  await h.stop();
+});
+
+test('the debugger of VS Code takes its place when somebody installs it', async t => {
+  const p = project(t), dir = join(p.dir, 'theirs');
+  mkdirSync(dir);
+  writeFileSync(join(dir, 'package.json'), JSON.stringify({ name: 'js-debug', publisher: 'ms-vscode', version: '1.0.0', engines: { vscode: '^1.100.0' }, contributes: { debuggers: [{ type: 'pwa-node', label: 'Theirs' }] } }));
+  p.env = { CODE_GPUI_BUILTIN_EXTENSIONS: own };
+  let h = await launch(t, p, dir);
+  assert.deepEqual(h.ready.builtins, []);
+  await h.stop();
+  p.env.CODE_GPUI_DISABLED_EXTENSIONS = '["ms-vscode.js-debug"]';
+  h = await launch(t, p, dir);
+  assert.deepEqual(h.ready.builtins.map(({ id }) => id), ['gpui.javascript-debug']);
+  await h.stop();
+});

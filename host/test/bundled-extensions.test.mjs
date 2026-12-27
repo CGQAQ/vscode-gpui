@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { launch, project, tabless } from './helpers.mjs';
 
-const names = ['configuration-editing', 'debug-server-ready', 'extension-editing', 'git-base', 'grunt', 'gulp', 'jake',
+const names = ['configuration-editing', 'debug-auto-launch', 'debug-server-ready', 'extension-editing', 'git-base', 'grunt', 'gulp', 'jake',
   'merge-conflict', 'npm', 'php-language-features', 'references-view', 'search-result', 'simple-browser', 'terminal-suggest'];
 
 test('the small extensions of VS Code have their own names, titles and manifests', async t => {
@@ -12,12 +12,12 @@ test('the small extensions of VS Code have their own names, titles and manifests
   p.env = { CODE_GPUI_BUILTIN_EXTENSIONS: '*' };
   const h = await launch(t, p);
   assert.deepEqual(h.ready.extensions, []);
-  assert.deepEqual(h.ready.builtins.map(e => e.id).sort(), names.map(name => 'vscode.' + name));
+  assert.deepEqual(h.ready.builtins.map(e => e.id).sort(), ['gpui.javascript-debug', ...names.map(name => 'vscode.' + name)].sort());
   for (const builtin of h.ready.builtins) {
     assert.ok(builtin.name && !builtin.name.includes('%') && !builtin.description.includes('%'), builtin.id);
     const manifest = JSON.parse(readFileSync(join(builtin.path, 'package.json'), 'utf8'));
     assert.equal(manifest.aiKey, undefined);
-    assert.ok(manifest.icon && existsSync(join(builtin.path, manifest.icon)), builtin.id + ' has a picture');
+    assert.ok(builtin.id.startsWith('gpui.') || manifest.icon && existsSync(join(builtin.path, manifest.icon)), builtin.id + ' has a picture');
     assert.ok(existsSync(join(builtin.path, manifest.main)), builtin.id);
   }
   const titles = new Map(h.ready.builtinCommands.map(({ id, title }) => [id, title]));

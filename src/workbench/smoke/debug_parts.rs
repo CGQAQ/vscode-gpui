@@ -93,9 +93,13 @@ pub(super) async fn exercise(
             w.dispatch_event(gpui::PlatformInput::KeyUp(up), cx);
         });
     });
-    wait_for!(|app: &Workbench, _: &App| app.picker.is_some());
+    // Only one debugger knows the language, so there is nothing to choose.
+    wait_for!(|app: &Workbench, _: &App| app.debug.status == Status::Paused);
+    assert!(view.read_with(cx, |app, _| app.picker.is_none()));
     draw(cx, "run-started");
-    press(cx, "escape");
+    command(cx, "debug.stop");
+    wait_for!(|app: &Workbench, _: &App| app.debug.status == Status::Idle);
+    command(cx, "debug.view");
     update(cx, &|app, _, cx| {
         app.toggle_debug_section(welcome::SECTION, cx)
     });

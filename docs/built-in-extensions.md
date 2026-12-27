@@ -14,7 +14,8 @@ To turn one off, right-click it in the list and choose **Disable (Workspace)**, 
 | `vscode.simple-browser` | [Pages in a tab](#pages-in-a-tab) for other extensions |
 | `vscode.configuration-editing` | [Help with settings, shortcuts, tasks and launch files](#settings-and-other-configuration-files) |
 | `vscode.debug-server-ready` | [Opens the page of a server](debugging.md#open-the-page-of-a-server) when it is ready |
-| `vscode.debug-auto-launch` | [Auto Attach](#auto-attach) for the extension JavaScript Debugger |
+| `gpui.javascript-debug` | [Debugs JavaScript and TypeScript](debugging-javascript.md) in Node.js |
+| `vscode.debug-auto-launch` | [Auto Attach](debugging-javascript.md#the-debug-terminal) for programs in all terminals |
 | `vscode.extension-editing` | [Help with the files of an extension](#files-of-an-extension) |
 | `vscode.git-base` | Languages for commit messages, `git-rebase-todo` and `.gitignore`, with colors and folding |
 | `vscode.search-result` | Colors, links, definitions and an outline for the results in a [Search Editor](search.md#use-a-search-editor) |
@@ -59,7 +60,7 @@ The view **NPM Scripts** lists the scripts of every `package.json` in the folder
 
 Click a script to see it in its file. The buttons of a row run it or debug it. A script runs as a [task](tasks.md), and you see the command before it starts. Right-click a `package.json` in the view for **Run Install**.
 
-To debug a script you need the extension JavaScript Debugger. Without it, a message offers to show it in the Extensions view.
+A script that you debug runs in a [debug terminal](debugging-javascript.md#the-debug-terminal). If you have turned off **JavaScript Debugger**, a message offers to show it in the Extensions view.
 
 Rest the mouse on the name of a script in a `package.json` for **Run Script** and **Debug Script**. The scripts are also in the list of **Tasks: Run Task**, behind **npm**.
 
@@ -125,10 +126,6 @@ Links to web pages open in your browser. The editor can show pages in a [browser
 ```
 
 Before a page opens in your browser, the editor [asks if you trust the site](links.md).
-
-## Auto Attach
-
-With the extension JavaScript Debugger there is the command **Debug: Toggle Auto Attach**. It attaches the debugger to Node programs that you start in the terminal. The status bar shows when it is on. Without that extension the command is not there.
 
 ## Files of an extension
 

@@ -73,7 +73,7 @@ export function createDebug({ ext, extensions, configuration, docs, computer = h
     // The files are read again for each change. Only the last answer counts.
     if (number === shown) publish({ kind: 'launch', launch });
   }
-  const pick = launchPicker({ workspace, computer, contributions, types, isOn, adapterFor, request, resolveInputs, resolveVariables, activate, api, providers, sessions,
+  const pick = launchPicker({ language: () => docs.activeDocument()?.languageId, workspace, computer, contributions, types, isOn, adapterFor, request, resolveInputs, resolveVariables, activate, api, providers, sessions,
     choices, chosen: showLaunch });
   const modes = breakpointModes(publish);
   const scripts = loadedScripts(sessions, publish);

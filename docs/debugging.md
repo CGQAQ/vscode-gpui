@@ -9,7 +9,7 @@
 
 Shortcuts are for Windows unless noted. The settings below are also in Settings and can differ for each language.
 
-Install an extension with a debugger for your language first. To try all of this without one, use the [Counter example](../examples/counter-debug).
+[JavaScript and TypeScript](debugging-javascript.md) work at once. For another language, install an extension with a debugger first.
 
 ## Breakpoints
 
@@ -236,7 +236,7 @@ A configuration can name a task in `preLaunchTask` and in `postDebugTask`. The t
 
 ### Choose what starts
 
-Press F5 to choose a configuration. The one that you started last is selected, so Enter starts it again.
+Press F5 to choose a configuration. The one that you started last is selected, so Enter starts it again. If the folder has no configurations and exactly one debugger knows the language of the open file, the file starts at once.
 
 The title of Run and Debug shows this configuration too. Click the green arrow to start it at once. Click its name to choose another one for the arrow. While a program runs, the arrow starts one more program beside it.
 
@@ -423,4 +423,4 @@ The part in parentheses replaces `%s`. You are asked before the page opens.
 | `openIntegratedBrowser` | The page opens in a [browser tab](browser.md) of the editor |
 | `startDebugging` | The configuration with the name in `name` starts |
 
-The other actions of VS Code need the extension JavaScript Debugger.
+The other actions of VS Code open the page in Chrome or Edge with a debugger. They need an extension that can debug pages.

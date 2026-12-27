@@ -101,7 +101,7 @@ Click an arrow, or press Left and Right, to close or open the part below a proce
 | **Kill Process…** | Stops the process after a question. Alt+E does the same. |
 | **Force Kill Process…** | macOS and Linux only: gives the process no time to finish. On Windows, **Kill Process…** never does. |
 | **Copy**, **Copy All** | Copies one row or the tree as text. |
-| **Debug** | Attaches a debugger to a Node.js process. It needs an extension that can debug Node.js. |
+| **Debug** | [Debugs](debugging-javascript.md) a Node.js process that listens for a debugger. |
 
 Code GPUI stops only what it started itself, directly or not. If the process has ended meanwhile and another one has its number, nothing happens. To stop Code GPUI, close its window.
 

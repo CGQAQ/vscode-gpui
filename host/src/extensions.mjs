@@ -20,7 +20,7 @@ import { identity } from './machine-id.mjs';
 import { networkDefaults } from './network.mjs';
 import { createSettings } from './settings.mjs';
 import { changedDefaults, messageDefaults } from './default-settings.mjs';
-import { withoutDebugger } from './script-debugger.mjs';
+import { uselessDebuggers } from './script-debugger.mjs';
 import { collectSettings } from './setting-contributions.mjs';
 import { settingRegistry } from './setting-scopes.mjs';
 import { userTasks } from './standalone-settings.mjs';
@@ -317,7 +317,7 @@ export async function setup(workspace, roots, report, mode) {
   // particular, merely omitting activation events still allows activation
   // through vscode.extensions.getExtension(id).activate() or a dependency.
   delete process.env.CODE_GPUI_DISABLED_EXTENSIONS;
-  const useless = withoutDebugger(Object.keys(activationEvents).filter(id => !disabled.includes(id)));
+  const useless = uselessDebuggers(Object.keys(activationEvents).filter(id => !disabled.includes(id)));
   for (const id of useless) delete activationEvents[id];
   candidates.splice(0, candidates.length, ...candidates.filter(item => !useless.includes(item.info.id)));
   // Code OSS's Git bridge only looks up vscode.git. Never shadow a supplied

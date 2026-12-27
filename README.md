@@ -166,7 +166,7 @@ Ctrl+Shift+F [searches all files](docs/search.md), and Ctrl+Shift+H replaces. A 
 
 ### Run and debug
 
-Install an extension with a debugger, or try the [Counter example](examples/counter-debug). Press F9 for a breakpoint and F5 to start. The [debugging guide](docs/debugging.md) covers breakpoints, values, the call stack, the console and several programs at once.
+Open a file for Node.js, press F9 for a breakpoint and F5 to start. [JavaScript and TypeScript](docs/debugging-javascript.md) need no extension. For other languages, install one with a debugger. The [debugging guide](docs/debugging.md) covers breakpoints, values, the call stack, the console and several programs at once.
 
 ![Local Counter debugging session with breakpoints, stack, variables and console](docs/debug.png)
 
@@ -295,7 +295,7 @@ The [roadmap](ROADMAP.md#what-works-today) has a table of what is missing in eac
 - There is no chat, no Copilot and no sign-in of its own. Extensions can bring [accounts](docs/accounts.md) and [language models](docs/extension-services.md#language-models-and-tools).
 - Some extensions are only in Microsoft's Marketplace, so you can't find them here. You can [install a package](docs/install-extensions.md#install-from-a-file) that you have as a file.
 - An extension that needs [something the app doesn't have](host/README.md#compatibility) can fail when it starts. **Output** then has the reason.
-- Debuggers, tests and kernels for notebooks always need an extension.
+- Tests, kernels for notebooks and debuggers for languages other than [JavaScript and TypeScript](docs/debugging-javascript.md) need an extension.
 - [Folders on other computers](docs/remote.md#what-works) have only been tried with a server on the same computer. In [virtual folders](docs/virtual-folders.md#what-doesnt-work-yet), Git and shells don't work.
 - On Linux there is no package, and there are no web pages: neither browser tabs nor the pages of extensions.
 

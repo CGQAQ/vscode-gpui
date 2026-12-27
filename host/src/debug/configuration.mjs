@@ -18,6 +18,9 @@ export function childConfiguration(parent, args, platform) {
   return { ...config, request, type: parent.type, name: config.name || parent.name };
 }
 
+/** The types of the debugger for scripts. */
+const SCRIPTS = ['node', 'pwa-node'];
+
 const inFolder = /^(workspaceFolder|workspaceRoot|cwd|workspaceFolderBasename|workspaceRootFolderName|relativeFile|relativeFileDirname)(?::(.+))?$/;
 
 /** The variables that only the extension host can tell, such as those of settings and of the selection. The one of another computer tells all. */
@@ -111,8 +114,17 @@ function problemOf({ type, request }, types) {
   if (!types.has(type)) return `Configured debug type '${type}' is not supported.`;
 }
 
-export function launchPicker({ workspace, computer, contributions, types, isOn, adapterFor, request, resolveInputs, resolveVariables, activate, api, providers, sessions, choices, chosen }) {
+export function launchPicker({ workspace, computer, contributions, types, isOn, adapterFor, request, resolveInputs, resolveVariables, activate, api, providers, sessions, choices, chosen, language }) {
   const { scopeLabel, options: optionsOf } = choices;
+
+  /** The debugger for the open file, if only one knows its language and can start without a configuration. */
+  async function guess() {
+    const [found, other] = contributions.filter(item => isOn(item) && item.languages?.includes(language()));
+    if (!found || other) return;
+    await activate('onDebugResolve:' + found.type);
+    return [...providers.values()].some(({ resolve, type }) => resolve && type === found.type) ? found.type : undefined;
+  }
+
   return async ({ file: key, requested, folderUri, noDebug, startedByUser, wanted, fills, written, browses, query }, token) => {
     // Its extension host says which system it has.
     if (computer.far) await activate('onDebug');
@@ -126,8 +138,12 @@ export function launchPicker({ workspace, computer, contributions, types, isOn, 
     const options = around?.config ? [{ ...around, config: { ...structuredClone(around.config), ...requested } }]
       : requested && typeof requested === 'object' ? optionsOf({ configurations: [requested] }, active)
       : await choices.fromFiles(roots, !!scoped);
+    let guessed;
     if (!options.length && !requested) {
       await activate('onDebug');
+      guessed = browses || !language() ? undefined : await guess();
+    }
+    if (!options.length && !requested && !guessed) {
       await activate('onDebugInitialConfigurations');
       for (const folder of roots.length ? roots : [undefined]) {
         for (const [handle, provider] of providers) {
@@ -142,12 +158,14 @@ export function launchPicker({ workspace, computer, contributions, types, isOn, 
     }
     const shown = requested ? options.filter(item => typeof requested !== 'string' || (item.compound ?? item.config).name === requested)
       : visible(options);
-    if (!shown.length && !browses) throw new Error('Add a configuration to .vscode/launch.json for your debugger extension.');
+    if (!shown.length && !browses && !guessed) throw new Error('Add a configuration to .vscode/launch.json for your debugger extension.');
     // The user started this one by its name, or wrote it in a shortcut, so there is nothing to ask.
-    const choice = written ? shown[0] : shown.find(item => isSame(item, wanted)) ?? await choices.choose(shown, {
+    // The debugger of this project attaches to a program that somebody has started in its terminal.
+    const own = requested?.__program && requested.request === 'attach' && SCRIPTS.includes(requested.type);
+    const choice = guessed ? { config: {}, folder: active, guessed } : written || own ? shown[0] : shown.find(item => isSame(item, wanted)) ?? await choices.choose(shown, {
       browses, query, placeholder: 'Choose a trusted configuration to start' }, token);
     if (!choice) return;
-    if (startedByUser && !requested && !choice.isDynamic) await chosen(targetOf(choice));
+    if (startedByUser && !requested && !guessed && !choice.isDynamic) await chosen(targetOf(choice));
     const { compound } = choice;
     if (scoped && Array.isArray(compound?.configurations)) {
       // Explicit extension requests select within their folder. A chosen
@@ -165,7 +183,7 @@ export function launchPicker({ workspace, computer, contributions, types, isOn, 
     if (!selected.length) return;
     // Other extension hosts may still be starting.
     if (selected.some(({ config }) => !types.has(config.type))) await activate('onDebug');
-    for (const { config } of selected) {
+    for (const { config } of guessed ? [] : selected) {
       if (!config.type || typeof config.type !== 'string') throw new Error(problemOf({ ...config, type: undefined }, types));
     }
     const launches = [];
@@ -202,9 +220,9 @@ export function launchPicker({ workspace, computer, contributions, types, isOn, 
     }
     return { launches, name: compound?.name, stopAll: compound?.stopAll, preLaunchTask: compound?.preLaunchTask, folderUri: choice.folder?.uri };
 
-    async function resolveLaunch({ config, folder, inputs, isDynamic, isUser }) {
-      let { type } = config;
-      const name = config.name, original = JSON.stringify(config);
+    async function resolveLaunch({ config, folder, inputs, isDynamic, isUser, guessed }) {
+      let { type = guessed } = config;
+      const { name } = config, original = JSON.stringify(config);
       // Configuration providers see Run Without Debugging before they
       // substitute variables, as does the final DAP launch or attach.
       if (noDebug === true) config.noDebug = true;
@@ -275,7 +293,7 @@ export function launchPicker({ workspace, computer, contributions, types, isOn, 
       const factory = adapterFor(type);
       return {
         config, folderUri: folder?.uri,
-        source: { requested: name, folderUri: folder?.uri },
+        source: { requested: guessed ? structuredClone(config) : name, folderUri: folder?.uri },
         /** Whether the file has another configuration with this name by now. */
         async isChanged() {
           if (!name || !(folder || workspace.configuration || isUser) || isDynamic || typeof requested === 'object') return false;

@@ -1,6 +1,6 @@
 # Code GPUI roadmap
 
-**Current release** [0.795.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.796.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 This page says [what works and what is missing](#what-works-today), and [what nobody has seen working yet](#behavior-still-to-verify).
 
@@ -58,6 +58,7 @@ What comes first is at the top.
 
 ## Recent milestones
 
+- [x] **0.796** · [Debug JavaScript and TypeScript](docs/debugging-javascript.md) in Node.js without an extension.
 - [x] **0.795** · [A roadmap that is true again](#where-we-stand): what works, what is missing, and what nobody has seen working yet.
 - [x] **0.794** · The app always [ends with its last window](docs/window.md) on Windows, even if it is busy.
 - [x] **0.793** · Screen readers say which line of the program wrote something in the [Debug Console](docs/debugging.md#debug-console).
@@ -620,7 +621,7 @@ The [changelog](CHANGELOG.md) records earlier releases and individual fixes.
 | [Git](docs/git.md) | [Commit](docs/commits.md), [branch](docs/branches.md), stash and sync in [several repositories](docs/repositories.md). Look into the [graph](docs/graph.md), [stage single lines](docs/changed-lines.md) and [resolve conflicts](docs/merging.md). | During a rebase, each name of a file that [both sides renamed](docs/merging.md#files-that-both-sides-renamed) has an entry of its own. Pictures and other files without text have no merge editor. |
 | [Terminal](docs/terminal.md) | Use several shells beside each other, as editors or in windows of their own. [Text and folder](docs/terminal.md#terminals-that-come-back) come back after a restart. | After a restart, a new shell starts. The programs of the old one have ended. |
 | [Tasks](docs/tasks.md) | Run the tasks of a folder, a workspace or an extension, and find their problems in the code. | Tasks that should [start with the folder](docs/tasks.md#review-folder-open-tasks) wait until you start them. |
-| [Run and debug](docs/debugging.md) | Set breakpoints, step, and read and change values, in several programs at once. | JavaScript and all other languages need an extension with a debugger. |
+| [Run and debug](docs/debugging.md) | Set breakpoints, step, and read and change values, in several programs at once. | Only [JavaScript and TypeScript](docs/debugging-javascript.md) in Node.js work without an extension. |
 | [Tests](docs/testing.md) | Run, debug and repeat tests, and see which lines they ran. | The tests come from extensions. [Coverage of a single test](docs/testing.md#see-what-the-tests-ran) needs one that reports it. |
 | [Notebooks](docs/notebooks.md) | Edit and run cells, look at variables, and use a REPL. A notebook can be open in several editors. Unsaved changes come back after a restart. | The kernels come from extensions. [Formulas and diagrams](docs/markdown.md#what-is-missing) in Markdown stay text. |
 | [Extensions](docs/extensions.md) | [Find](docs/install-extensions.md) them on Open VSX, install, update and go back to an older version. They can bring [views and pages](docs/extension-ui.md), editors and much more. Some also run in [folders that you don't trust](docs/extensions.md#extensions-in-restricted-mode). | Microsoft's Marketplace is only for its own products, so some extensions are missing. An extension that needs [something the app doesn't have](host/README.md#compatibility) can fail when it starts. |

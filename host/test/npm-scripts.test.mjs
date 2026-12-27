@@ -96,10 +96,10 @@ test('the view of scripts opens them, runs them and says how to debug them', asy
   assert.equal(shown.collapseAll, true);
   act('test', 'npm.debugScript');
   const ask = await h.next('pick');
-  assert.match(ask.title, /Install the extension JavaScript Debugger/);
+  assert.match(ask.title, /Turn on the extension JavaScript Debugger/);
   h.result(ask, 0);
   const extension = await h.next('nativeCommand');
-  assert.deepEqual([extension.id, extension.arg], ['workbench.extensions.action.showExtensionsWithIds', ['ms-vscode.js-debug']]);
+  assert.deepEqual([extension.id, extension.arg], ['workbench.extensions.action.showExtensionsWithIds', ['gpui.javascript-debug', 'ms-vscode.js-debug']]);
   h.result(extension);
   h.send({ type: 'treeAction', action: 'collapseAll', id: 'npm', version: shown.version });
   await tree(tree => tree.rows.length === 2);

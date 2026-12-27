@@ -1,0 +1,1217 @@
+{
+  "name": "javascript-debug",
+  "publisher": "gpui",
+  "displayName": "JavaScript Debugger",
+  "version": "1.0.0",
+  "categories": [
+    "Debuggers"
+  ],
+  "description": "Debugs JavaScript and TypeScript in Node.js.",
+  "engines": {
+    "vscode": "^1.100.0"
+  },
+  "main": "./extension.cjs",
+  "capabilities": {
+    "virtualWorkspaces": false,
+    "untrustedWorkspaces": {
+      "supported": false,
+      "description": "Debugging runs the code of the folder."
+    }
+  },
+  "activationEvents": [
+    "onLanguage:json",
+    "onDebugDynamicConfigurations:node",
+    "onDebugInitialConfigurations",
+    "onDebugResolve:node",
+    "onDebugResolve:pwa-node",
+    "onDebugResolve:node-terminal",
+    "onCommand:extension.js-debug.setAutoAttachVariables",
+    "onCommand:extension.js-debug.clearAutoAttachVariables",
+    "onCommand:extension.js-debug.autoAttachToProcess",
+    "onCommand:extension.js-debug.npmScript",
+    "onCommand:extension.js-debug.createDebuggerTerminal",
+    "onCommand:extension.pickNodeProcess",
+    "onCommand:extension.node-debug.npmScript",
+    "onTerminalProfile:extension.js-debug.debugTerminal"
+  ],
+  "contributes": {
+    "breakpoints": [
+      {
+        "language": "javascript"
+      },
+      {
+        "language": "typescript"
+      },
+      {
+        "language": "javascriptreact"
+      },
+      {
+        "language": "typescriptreact"
+      }
+    ],
+    "commands": [
+      {
+        "command": "extension.js-debug.createDebuggerTerminal",
+        "title": "JavaScript Debug Terminal",
+        "category": "Debug"
+      },
+      {
+        "command": "extension.js-debug.attachNodeProcess",
+        "title": "Attach to Node Process",
+        "category": "Debug"
+      },
+      {
+        "command": "extension.js-debug.npmScript",
+        "title": "Debug npm Script",
+        "category": "Debug"
+      },
+      {
+        "command": "extension.js-debug.toggleSkippingFile",
+        "title": "Toggle Skipping this File",
+        "category": "Debug"
+      },
+      {
+        "command": "extension.pickNodeProcess",
+        "title": "Pick Node Process",
+        "category": "Debug"
+      }
+    ],
+    "menus": {
+      "commandPalette": [
+        {
+          "command": "extension.pickNodeProcess",
+          "when": "false"
+        },
+        {
+          "command": "extension.js-debug.npmScript",
+          "when": "workspaceFolderCount > 0"
+        },
+        {
+          "command": "extension.js-debug.toggleSkippingFile",
+          "when": "inDebugMode && (debugType == 'node' || debugType == 'pwa-node' || debugType == 'node-terminal')"
+        }
+      ],
+      "debug/callstack/context": [
+        {
+          "command": "extension.js-debug.toggleSkippingFile",
+          "when": "inDebugMode && callStackItemType == 'stackFrame' && (debugType == 'node' || debugType == 'pwa-node' || debugType == 'node-terminal')"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "JavaScript Debugger",
+      "properties": {
+        "debug.javascript.autoAttachFilter": {
+          "type": "string",
+          "default": "disabled",
+          "enum": [
+            "always",
+            "smart",
+            "onlyWithFlag",
+            "disabled"
+          ],
+          "enumDescriptions": [
+            "Auto attach to every Node.js process launched in the terminal.",
+            "Auto attach when running scripts that aren't in a node_modules folder.",
+            "Only auto attach when the `--inspect` is given.",
+            "Auto attach is disabled and not shown in status bar."
+          ],
+          "description": "Which processes the debugger attaches to when `debug.node.autoAttach` is on."
+        },
+        "debug.javascript.autoAttachSmartPattern": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Patterns for the scripts that `smart` attaches to. `$KNOWN_TOOLS$` stands for common programs that run tests and scripts.",
+          "default": [
+            "${workspaceFolder}/**",
+            "!**/node_modules/**",
+            "**/$KNOWN_TOOLS$/**"
+          ]
+        },
+        "debug.javascript.breakOnConditionalError": {
+          "type": "boolean",
+          "description": "Stop at a breakpoint when its condition has an error.",
+          "default": false
+        },
+        "debug.javascript.codelens.npmScripts": {
+          "type": "string",
+          "enum": [
+            "top",
+            "all",
+            "never"
+          ],
+          "default": "top",
+          "description": "Where \"Debug\" shows in a `package.json`: above the list of scripts, above each script, or nowhere."
+        },
+        "debug.javascript.defaultRuntimeExecutable": {
+          "type": "object",
+          "default": {
+            "pwa-node": "node"
+          },
+          "properties": {
+            "pwa-node": {
+              "type": "string"
+            }
+          },
+          "description": "The runtime for configurations that name none."
+        },
+        "debug.javascript.pickAndAttachOptions": {
+          "type": "object",
+          "default": {},
+          "markdownDescription": "More options for **Debug: Attach to Node Process**."
+        },
+        "debug.javascript.terminalOptions": {
+          "type": "object",
+          "default": {},
+          "description": "More options for the JavaScript Debug Terminal and for Auto Attach."
+        }
+      }
+    },
+    "terminal": {
+      "profiles": [
+        {
+          "id": "extension.js-debug.debugTerminal",
+          "title": "JavaScript Debug Terminal",
+          "icon": "$(debug)"
+        }
+      ]
+    },
+    "viewsWelcome": [
+      {
+        "view": "debug",
+        "when": "debugStartLanguage == 'javascript' || debugStartLanguage == 'typescript' || debugStartLanguage == 'javascriptreact' || debugStartLanguage == 'typescriptreact'",
+        "contents": "[JavaScript Debug Terminal](command:extension.js-debug.createDebuggerTerminal)\n\nYou can use the JavaScript Debug Terminal to debug Node.js processes run on the command line."
+      }
+    ],
+    "debuggers": [
+      {
+        "type": "node",
+        "label": "Node.js",
+        "languages": [
+          "javascript",
+          "typescript",
+          "javascriptreact",
+          "typescriptreact"
+        ],
+        "configurationAttributes": {
+          "launch": {
+            "properties": {
+              "autoAttachChildProcesses": {
+                "type": "boolean",
+                "description": "Attach the debugger to new child processes automatically.",
+                "default": true
+              },
+              "cwd": {
+                "type": "string",
+                "description": "Absolute path to the working directory of the program being debugged.",
+                "default": "${workspaceFolder}"
+              },
+              "localRoot": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Path to the local directory containing the program.",
+                "default": null
+              },
+              "remoteRoot": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Absolute path to the remote directory containing the program.",
+                "default": null
+              },
+              "outFiles": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Patterns for the generated JavaScript files. They are only needed if `program` is a file that has to be built, such as TypeScript.",
+                "default": [
+                  "${workspaceFolder}/**/*.(m|c|)js",
+                  "!**/node_modules/**"
+                ]
+              },
+              "resolveSourceMapLocations": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "string"
+                },
+                "description": "Patterns for the files whose source maps the debugger reads.",
+                "default": [
+                  "${workspaceFolder}/**",
+                  "!**/node_modules/**"
+                ]
+              },
+              "showAsyncStacks": {
+                "type": "boolean",
+                "description": "Show the async calls that led to the current call stack.",
+                "default": true
+              },
+              "skipFiles": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Patterns for files that the debugger skips. `<node_internals>` stands for the inner parts of Node.js.",
+                "default": [
+                  "<node_internals>/**"
+                ]
+              },
+              "smartStep": {
+                "type": "boolean",
+                "description": "Step through generated code that no source file has.",
+                "default": true
+              },
+              "sourceMapPathOverrides": {
+                "type": "object",
+                "description": "Names in source maps, and where these files are.",
+                "default": {
+                  "webpack:///./*": "${workspaceFolder}/*"
+                },
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "sourceMaps": {
+                "type": "boolean",
+                "description": "Use source maps if they exist.",
+                "default": true
+              },
+              "timeout": {
+                "type": "number",
+                "description": "Milliseconds to try to connect to the program.",
+                "default": 10000
+              },
+              "args": {
+                "type": [
+                  "array",
+                  "string"
+                ],
+                "items": {
+                  "type": "string"
+                },
+                "description": "Command line arguments for the program.",
+                "default": []
+              },
+              "attachSimplePort": {
+                "oneOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^\\${.*}$"
+                  }
+                ],
+                "description": "Connect to this port after the start, instead of to every Node.js program that comes.",
+                "default": 9229
+              },
+              "console": {
+                "type": "string",
+                "enum": [
+                  "internalConsole",
+                  "integratedTerminal",
+                  "externalTerminal"
+                ],
+                "enumDescriptions": [
+                  "The Debug Console. It has no input.",
+                  "The editor's terminal",
+                  "A terminal in a window of its own"
+                ],
+                "description": "Where to launch the program.",
+                "default": "internalConsole"
+              },
+              "env": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "description": "Environment variables for the program. `null` removes one.",
+                "default": {}
+              },
+              "envFile": {
+                "type": [
+                  "string",
+                  "array"
+                ],
+                "items": {
+                  "type": "string"
+                },
+                "description": "Absolute path to a file with environment variables.",
+                "default": "${workspaceFolder}/.env"
+              },
+              "killBehavior": {
+                "type": "string",
+                "enum": [
+                  "forceful",
+                  "polite",
+                  "none"
+                ],
+                "description": "How to end the programs when the session stops.",
+                "default": "forceful"
+              },
+              "outputCapture": {
+                "type": "string",
+                "enum": [
+                  "console",
+                  "std"
+                ],
+                "description": "Where output comes from: the `console` of the program, or everything that it writes.",
+                "default": "console"
+              },
+              "program": {
+                "type": "string",
+                "description": "Absolute path to the program. If it is left out, `runtimeExecutable` or `runtimeArgs` say what to run.",
+                "default": ""
+              },
+              "runtimeArgs": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Arguments for the runtime, such as `--loader`.",
+                "default": []
+              },
+              "runtimeExecutable": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The runtime to use: an absolute path, or a name on the PATH, such as `npm` or `tsx`.",
+                "default": "node"
+              },
+              "runtimeVersion": {
+                "type": "string",
+                "description": "A version of Node.js that nvm, nvs or fnm has installed.",
+                "default": "default"
+              },
+              "stopOnEntry": {
+                "type": [
+                  "boolean",
+                  "string"
+                ],
+                "description": "Stop at the start of the program, or of the file with this path.",
+                "default": true
+              }
+            }
+          },
+          "attach": {
+            "properties": {
+              "autoAttachChildProcesses": {
+                "type": "boolean",
+                "description": "Attach the debugger to new child processes automatically.",
+                "default": true
+              },
+              "cwd": {
+                "type": "string",
+                "description": "Absolute path to the working directory of the program being debugged.",
+                "default": "${workspaceFolder}"
+              },
+              "localRoot": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Path to the local directory containing the program.",
+                "default": null
+              },
+              "remoteRoot": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Absolute path to the remote directory containing the program.",
+                "default": null
+              },
+              "outFiles": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Patterns for the generated JavaScript files. They are only needed if `program` is a file that has to be built, such as TypeScript.",
+                "default": [
+                  "${workspaceFolder}/**/*.(m|c|)js",
+                  "!**/node_modules/**"
+                ]
+              },
+              "resolveSourceMapLocations": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "string"
+                },
+                "description": "Patterns for the files whose source maps the debugger reads.",
+                "default": [
+                  "${workspaceFolder}/**",
+                  "!**/node_modules/**"
+                ]
+              },
+              "restart": {
+                "description": "Try to connect again after the connection to the program is lost. `true` tries it once a second.",
+                "default": true,
+                "anyOf": [
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "delay": {
+                        "type": "number",
+                        "minimum": 0,
+                        "default": 1000,
+                        "description": "Milliseconds between two attempts."
+                      },
+                      "maxAttempts": {
+                        "type": "number",
+                        "minimum": 0,
+                        "default": 10,
+                        "description": "How often to try it."
+                      }
+                    }
+                  }
+                ]
+              },
+              "showAsyncStacks": {
+                "type": "boolean",
+                "description": "Show the async calls that led to the current call stack.",
+                "default": true
+              },
+              "skipFiles": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Patterns for files that the debugger skips. `<node_internals>` stands for the inner parts of Node.js.",
+                "default": [
+                  "<node_internals>/**"
+                ]
+              },
+              "smartStep": {
+                "type": "boolean",
+                "description": "Step through generated code that no source file has.",
+                "default": true
+              },
+              "sourceMapPathOverrides": {
+                "type": "object",
+                "description": "Names in source maps, and where these files are.",
+                "default": {
+                  "webpack:///./*": "${workspaceFolder}/*"
+                },
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "sourceMaps": {
+                "type": "boolean",
+                "description": "Use source maps if they exist.",
+                "default": true
+              },
+              "timeout": {
+                "type": "number",
+                "description": "Milliseconds to try to connect to the program.",
+                "default": 10000
+              },
+              "address": {
+                "type": "string",
+                "description": "Name or address of the computer with the program.",
+                "default": "localhost"
+              },
+              "continueOnAttach": {
+                "type": "boolean",
+                "description": "Go on with a program that waits for the debugger with `--inspect-brk`.",
+                "default": true
+              },
+              "port": {
+                "oneOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^\\${.*}$"
+                  }
+                ],
+                "description": "The port of the inspector.",
+                "default": 9229
+              },
+              "processId": {
+                "type": "string",
+                "description": "The number of the program.",
+                "default": "${command:PickProcess}"
+              },
+              "remoteHostHeader": {
+                "type": "string",
+                "description": "A `Host` header for the connection to the inspector."
+              },
+              "websocketAddress": {
+                "type": "string",
+                "description": "The exact address of the inspector, instead of a port."
+              }
+            }
+          }
+        },
+        "configurationSnippets": [
+          {
+            "label": "Node.js: Launch Program",
+            "description": "Launch a node program in debug mode",
+            "body": {
+              "name": "${2:Launch Program}",
+              "program": "^\"\\${workspaceFolder}/${1:app.js}\"",
+              "request": "launch",
+              "skipFiles": [
+                "<node_internals>/**"
+              ],
+              "type": "node"
+            }
+          },
+          {
+            "label": "Node.js: Launch via NPM",
+            "description": "Launch a node program through an npm `debug` script",
+            "body": {
+              "name": "${1:Launch via NPM}",
+              "request": "launch",
+              "runtimeArgs": [
+                "run-script",
+                "debug"
+              ],
+              "runtimeExecutable": "npm",
+              "skipFiles": [
+                "<node_internals>/**"
+              ],
+              "type": "node"
+            }
+          },
+          {
+            "label": "Node.js: Attach",
+            "description": "Attach to a running node program",
+            "body": {
+              "name": "${1:Attach}",
+              "port": 9229,
+              "request": "attach",
+              "skipFiles": [
+                "<node_internals>/**"
+              ],
+              "type": "node"
+            }
+          },
+          {
+            "label": "Node.js: Attach to Remote Program",
+            "description": "Attach to the debug port of a remote node program",
+            "body": {
+              "address": "${2:TCP/IP address of process to be debugged}",
+              "localRoot": "^\"\\${workspaceFolder}\"",
+              "name": "${1:Attach to Remote}",
+              "port": 9229,
+              "remoteRoot": "${3:Absolute path to the remote directory containing the program}",
+              "request": "attach",
+              "skipFiles": [
+                "<node_internals>/**"
+              ],
+              "type": "node"
+            }
+          },
+          {
+            "label": "Node.js: Attach to Process",
+            "description": "Open process picker to select node process to attach to",
+            "body": {
+              "name": "${1:Attach by Process ID}",
+              "processId": "^\"\\${command:PickProcess}\"",
+              "request": "attach",
+              "skipFiles": [
+                "<node_internals>/**"
+              ],
+              "type": "node"
+            }
+          },
+          {
+            "label": "Node.js: Nodemon Setup",
+            "description": "Use nodemon to relaunch a debug session on source changes",
+            "body": {
+              "console": "integratedTerminal",
+              "internalConsoleOptions": "neverOpen",
+              "name": "${2:nodemon}",
+              "program": "^\"\\${workspaceFolder}/${1:app.js}\"",
+              "request": "launch",
+              "runtimeExecutable": "nodemon",
+              "skipFiles": [
+                "<node_internals>/**"
+              ],
+              "type": "node"
+            }
+          },
+          {
+            "label": "Node.js: Mocha Tests",
+            "description": "Debug mocha tests",
+            "body": {
+              "args": [
+                "-u",
+                "tdd",
+                "--timeout",
+                "999999",
+                "--colors",
+                "^\"\\${workspaceFolder}/${1:test}\""
+              ],
+              "internalConsoleOptions": "openOnSessionStart",
+              "name": "Mocha Tests",
+              "request": "launch",
+              "skipFiles": [
+                "<node_internals>/**"
+              ],
+              "type": "node",
+              "runtimeExecutable": "mocha"
+            }
+          },
+          {
+            "label": "Node.js: Built-in Tests",
+            "description": "Debug the tests that `node --test` runs",
+            "body": {
+              "name": "${1:Node.js Tests}",
+              "request": "launch",
+              "runtimeArgs": [
+                "--test"
+              ],
+              "skipFiles": [
+                "<node_internals>/**"
+              ],
+              "type": "node"
+            }
+          }
+        ],
+        "variables": {
+          "PickProcess": "extension.pickNodeProcess"
+        }
+      },
+      {
+        "type": "pwa-node",
+        "label": "Node.js",
+        "deprecated": "Please use type node instead",
+        "configurationAttributes": {
+          "launch": {
+            "properties": {
+              "autoAttachChildProcesses": {
+                "type": "boolean",
+                "description": "Attach the debugger to new child processes automatically.",
+                "default": true
+              },
+              "cwd": {
+                "type": "string",
+                "description": "Absolute path to the working directory of the program being debugged.",
+                "default": "${workspaceFolder}"
+              },
+              "localRoot": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Path to the local directory containing the program.",
+                "default": null
+              },
+              "remoteRoot": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Absolute path to the remote directory containing the program.",
+                "default": null
+              },
+              "outFiles": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Patterns for the generated JavaScript files. They are only needed if `program` is a file that has to be built, such as TypeScript.",
+                "default": [
+                  "${workspaceFolder}/**/*.(m|c|)js",
+                  "!**/node_modules/**"
+                ]
+              },
+              "resolveSourceMapLocations": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "string"
+                },
+                "description": "Patterns for the files whose source maps the debugger reads.",
+                "default": [
+                  "${workspaceFolder}/**",
+                  "!**/node_modules/**"
+                ]
+              },
+              "showAsyncStacks": {
+                "type": "boolean",
+                "description": "Show the async calls that led to the current call stack.",
+                "default": true
+              },
+              "skipFiles": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Patterns for files that the debugger skips. `<node_internals>` stands for the inner parts of Node.js.",
+                "default": [
+                  "<node_internals>/**"
+                ]
+              },
+              "smartStep": {
+                "type": "boolean",
+                "description": "Step through generated code that no source file has.",
+                "default": true
+              },
+              "sourceMapPathOverrides": {
+                "type": "object",
+                "description": "Names in source maps, and where these files are.",
+                "default": {
+                  "webpack:///./*": "${workspaceFolder}/*"
+                },
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "sourceMaps": {
+                "type": "boolean",
+                "description": "Use source maps if they exist.",
+                "default": true
+              },
+              "timeout": {
+                "type": "number",
+                "description": "Milliseconds to try to connect to the program.",
+                "default": 10000
+              },
+              "args": {
+                "type": [
+                  "array",
+                  "string"
+                ],
+                "items": {
+                  "type": "string"
+                },
+                "description": "Command line arguments for the program.",
+                "default": []
+              },
+              "attachSimplePort": {
+                "oneOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^\\${.*}$"
+                  }
+                ],
+                "description": "Connect to this port after the start, instead of to every Node.js program that comes.",
+                "default": 9229
+              },
+              "console": {
+                "type": "string",
+                "enum": [
+                  "internalConsole",
+                  "integratedTerminal",
+                  "externalTerminal"
+                ],
+                "enumDescriptions": [
+                  "The Debug Console. It has no input.",
+                  "The editor's terminal",
+                  "A terminal in a window of its own"
+                ],
+                "description": "Where to launch the program.",
+                "default": "internalConsole"
+              },
+              "env": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "description": "Environment variables for the program. `null` removes one.",
+                "default": {}
+              },
+              "envFile": {
+                "type": [
+                  "string",
+                  "array"
+                ],
+                "items": {
+                  "type": "string"
+                },
+                "description": "Absolute path to a file with environment variables.",
+                "default": "${workspaceFolder}/.env"
+              },
+              "killBehavior": {
+                "type": "string",
+                "enum": [
+                  "forceful",
+                  "polite",
+                  "none"
+                ],
+                "description": "How to end the programs when the session stops.",
+                "default": "forceful"
+              },
+              "outputCapture": {
+                "type": "string",
+                "enum": [
+                  "console",
+                  "std"
+                ],
+                "description": "Where output comes from: the `console` of the program, or everything that it writes.",
+                "default": "console"
+              },
+              "program": {
+                "type": "string",
+                "description": "Absolute path to the program. If it is left out, `runtimeExecutable` or `runtimeArgs` say what to run.",
+                "default": ""
+              },
+              "runtimeArgs": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Arguments for the runtime, such as `--loader`.",
+                "default": []
+              },
+              "runtimeExecutable": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The runtime to use: an absolute path, or a name on the PATH, such as `npm` or `tsx`.",
+                "default": "node"
+              },
+              "runtimeVersion": {
+                "type": "string",
+                "description": "A version of Node.js that nvm, nvs or fnm has installed.",
+                "default": "default"
+              },
+              "stopOnEntry": {
+                "type": [
+                  "boolean",
+                  "string"
+                ],
+                "description": "Stop at the start of the program, or of the file with this path.",
+                "default": true
+              }
+            }
+          },
+          "attach": {
+            "properties": {
+              "autoAttachChildProcesses": {
+                "type": "boolean",
+                "description": "Attach the debugger to new child processes automatically.",
+                "default": true
+              },
+              "cwd": {
+                "type": "string",
+                "description": "Absolute path to the working directory of the program being debugged.",
+                "default": "${workspaceFolder}"
+              },
+              "localRoot": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Path to the local directory containing the program.",
+                "default": null
+              },
+              "remoteRoot": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Absolute path to the remote directory containing the program.",
+                "default": null
+              },
+              "outFiles": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Patterns for the generated JavaScript files. They are only needed if `program` is a file that has to be built, such as TypeScript.",
+                "default": [
+                  "${workspaceFolder}/**/*.(m|c|)js",
+                  "!**/node_modules/**"
+                ]
+              },
+              "resolveSourceMapLocations": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "string"
+                },
+                "description": "Patterns for the files whose source maps the debugger reads.",
+                "default": [
+                  "${workspaceFolder}/**",
+                  "!**/node_modules/**"
+                ]
+              },
+              "restart": {
+                "description": "Try to connect again after the connection to the program is lost. `true` tries it once a second.",
+                "default": true,
+                "anyOf": [
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "delay": {
+                        "type": "number",
+                        "minimum": 0,
+                        "default": 1000,
+                        "description": "Milliseconds between two attempts."
+                      },
+                      "maxAttempts": {
+                        "type": "number",
+                        "minimum": 0,
+                        "default": 10,
+                        "description": "How often to try it."
+                      }
+                    }
+                  }
+                ]
+              },
+              "showAsyncStacks": {
+                "type": "boolean",
+                "description": "Show the async calls that led to the current call stack.",
+                "default": true
+              },
+              "skipFiles": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Patterns for files that the debugger skips. `<node_internals>` stands for the inner parts of Node.js.",
+                "default": [
+                  "<node_internals>/**"
+                ]
+              },
+              "smartStep": {
+                "type": "boolean",
+                "description": "Step through generated code that no source file has.",
+                "default": true
+              },
+              "sourceMapPathOverrides": {
+                "type": "object",
+                "description": "Names in source maps, and where these files are.",
+                "default": {
+                  "webpack:///./*": "${workspaceFolder}/*"
+                },
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "sourceMaps": {
+                "type": "boolean",
+                "description": "Use source maps if they exist.",
+                "default": true
+              },
+              "timeout": {
+                "type": "number",
+                "description": "Milliseconds to try to connect to the program.",
+                "default": 10000
+              },
+              "address": {
+                "type": "string",
+                "description": "Name or address of the computer with the program.",
+                "default": "localhost"
+              },
+              "continueOnAttach": {
+                "type": "boolean",
+                "description": "Go on with a program that waits for the debugger with `--inspect-brk`.",
+                "default": true
+              },
+              "port": {
+                "oneOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^\\${.*}$"
+                  }
+                ],
+                "description": "The port of the inspector.",
+                "default": 9229
+              },
+              "processId": {
+                "type": "string",
+                "description": "The number of the program.",
+                "default": "${command:PickProcess}"
+              },
+              "remoteHostHeader": {
+                "type": "string",
+                "description": "A `Host` header for the connection to the inspector."
+              },
+              "websocketAddress": {
+                "type": "string",
+                "description": "The exact address of the inspector, instead of a port."
+              }
+            }
+          }
+        },
+        "variables": {
+          "PickProcess": "extension.pickNodeProcess"
+        }
+      },
+      {
+        "type": "node-terminal",
+        "label": "JavaScript Debug Terminal",
+        "languages": [],
+        "configurationSnippets": [
+          {
+            "label": "JavaScript Debug Terminal",
+            "description": "Run an npm script in the terminal and debug it",
+            "body": {
+              "type": "node-terminal",
+              "name": "${1:Run npm start}",
+              "request": "launch",
+              "command": "${2:npm start}",
+              "cwd": "^\"\\${workspaceFolder}\""
+            }
+          }
+        ],
+        "configurationAttributes": {
+          "launch": {
+            "properties": {
+              "autoAttachChildProcesses": {
+                "type": "boolean",
+                "description": "Attach the debugger to new child processes automatically.",
+                "default": true
+              },
+              "cwd": {
+                "type": "string",
+                "description": "Absolute path to the working directory of the program being debugged.",
+                "default": "${workspaceFolder}"
+              },
+              "localRoot": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Path to the local directory containing the program.",
+                "default": null
+              },
+              "remoteRoot": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Absolute path to the remote directory containing the program.",
+                "default": null
+              },
+              "outFiles": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Patterns for the generated JavaScript files. They are only needed if `program` is a file that has to be built, such as TypeScript.",
+                "default": [
+                  "${workspaceFolder}/**/*.(m|c|)js",
+                  "!**/node_modules/**"
+                ]
+              },
+              "resolveSourceMapLocations": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "string"
+                },
+                "description": "Patterns for the files whose source maps the debugger reads.",
+                "default": [
+                  "${workspaceFolder}/**",
+                  "!**/node_modules/**"
+                ]
+              },
+              "showAsyncStacks": {
+                "type": "boolean",
+                "description": "Show the async calls that led to the current call stack.",
+                "default": true
+              },
+              "skipFiles": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Patterns for files that the debugger skips. `<node_internals>` stands for the inner parts of Node.js.",
+                "default": [
+                  "<node_internals>/**"
+                ]
+              },
+              "smartStep": {
+                "type": "boolean",
+                "description": "Step through generated code that no source file has.",
+                "default": true
+              },
+              "sourceMapPathOverrides": {
+                "type": "object",
+                "description": "Names in source maps, and where these files are.",
+                "default": {
+                  "webpack:///./*": "${workspaceFolder}/*"
+                },
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "sourceMaps": {
+                "type": "boolean",
+                "description": "Use source maps if they exist.",
+                "default": true
+              },
+              "timeout": {
+                "type": "number",
+                "description": "Milliseconds to try to connect to the program.",
+                "default": 10000
+              },
+              "command": {
+                "type": "string",
+                "description": "Command to run in the terminal. Without one, the terminal opens for you.",
+                "default": "npm start"
+              },
+              "env": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "description": "Environment variables for the program. `null` removes one.",
+                "default": {}
+              },
+              "envFile": {
+                "type": [
+                  "string",
+                  "array"
+                ],
+                "items": {
+                  "type": "string"
+                },
+                "description": "Absolute path to a file with environment variables.",
+                "default": "${workspaceFolder}/.env"
+              }
+            }
+          }
+        }
+      }
+    ]
+  }
+}

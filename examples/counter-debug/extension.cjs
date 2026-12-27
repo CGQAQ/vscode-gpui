@@ -21,7 +21,14 @@ exports.activate = context => {
       },
     }),
     debug.registerDebugConfigurationProvider('counter', {
-      resolveDebugConfiguration(_folder, config) { return { ...config, initialValue: config.initialValue ?? 0 }; },
+      resolveDebugConfiguration(_folder, config) {
+        // Without a launch.json the open file starts.
+        const { languageId, fileName } = window.activeTextEditor?.document ?? {};
+        if (!config.type && !config.request && !config.name && languageId === 'counter') {
+          config = { type: 'counter', name: 'Debug active counter', request: 'launch', program: fileName, stopOnEntry: true };
+        }
+        return { ...config, initialValue: config.initialValue ?? 0 };
+      },
       resolveDebugConfigurationWithSubstitutedVariables(_folder, config) {
         if (!config.program?.endsWith('.counter')) throw new Error('Select a .counter program');
         return config;
