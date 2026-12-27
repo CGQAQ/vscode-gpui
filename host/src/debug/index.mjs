@@ -592,6 +592,11 @@ export function createDebug({ ext, extensions, configuration, docs, computer = h
       const session = new Session({
         api, send, computer, menus: rowMenus, visualizers, terminals, generated, handle: ++counter, ...sources, ...launch, createExceptions: exceptions.create,
         focused: () => active === session,
+        claim() {
+          if (active === session || active?.status === 'paused' || session.stopping) return false;
+          select(session);
+          return true;
+        },
         setInlineFrame: frame => {
           if (active === session) docs.inlayHints.setInlineFrame(frame);
         },

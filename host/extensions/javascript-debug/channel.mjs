@@ -127,13 +127,15 @@ async function openSocket(address, timeout) {
 
 /** Calls to one thread of a program. Its events have the names of the protocol. */
 export class Channel extends EventEmitter {
-  #send; #last = 0; #waiting = new Map();
+  #send; #last = 0; #waiting = new Map(); #more;
   ended = false;
 
-  constructor(send) {
+  /** `more` belongs to every message, such as the name of a thread that shares its connection. */
+  constructor(send, more) {
     super();
     this.setMaxListeners(0);
     this.#send = send;
+    this.#more = more;
   }
 
   call(method, params = {}) {
@@ -141,7 +143,7 @@ export class Channel extends EventEmitter {
     const id = ++this.#last;
     return new Promise((resolve, reject) => {
       this.#waiting.set(id, { resolve, reject });
-      this.#send(JSON.stringify({ id, method, params }));
+      this.#send(JSON.stringify({ id, method, params, ...this.#more }));
     });
   }
 
@@ -150,8 +152,8 @@ export class Channel extends EventEmitter {
     return this.call(method, params).catch(() => undefined);
   }
 
-  receive(text) {
-    const { id, method, params, result, error } = JSON.parse(text);
+  receive(message) {
+    const { id, method, params, result, error } = typeof message === 'string' ? JSON.parse(message) : message;
     if (id === undefined) return this.emit(method, params ?? {});
     const waiting = this.#waiting.get(id);
     this.#waiting.delete(id);
@@ -166,6 +168,35 @@ export class Channel extends EventEmitter {
     this.#waiting.clear();
     this.emit('end');
   }
+}
+
+/** The connection to a browser. All its pages and workers share it. */
+export class Shared {
+  #send; #threads = new Map();
+
+  constructor(send) {
+    this.#send = send;
+    /** The browser itself. */
+    this.root = new Channel(send);
+    this.root.on('end', () => { for (const thread of [...this.#threads.values()]) thread.end(); });
+  }
+
+  /** A thread that the browser has told of. */
+  thread(sessionId) {
+    const thread = new Channel(this.#send, { sessionId });
+    this.#threads.set(sessionId, thread);
+    thread.on('end', () => this.#threads.delete(sessionId));
+    return thread;
+  }
+
+  find(sessionId) { return this.#threads.get(sessionId); }
+
+  receive(text) {
+    const message = JSON.parse(text);
+    (message.sessionId ? this.#threads.get(message.sessionId) : this.root)?.receive(message);
+  }
+
+  end() { this.root.end(); }
 }
 
 /** Connects to the address of an inspector, `ws://…`. */
@@ -195,6 +226,22 @@ async function json(url, timeout, host) {
   } finally {
     stream.destroy();
   }
+}
+
+/** Connects to a browser that listens at a port. */
+export async function connectBrowser(host, port, { timeout = 2000, header } = {}) {
+  const place = host.includes(':') ? `[${host}]` : host;
+  const { webSocketDebuggerUrl } = await json(`http://${place}:${port}/json/version`, timeout, header);
+  if (!webSocketDebuggerUrl) throw new Error('No browser is there.');
+  // Behind a forwarded port, the browser names an address of its own.
+  const url = new URL(webSocketDebuggerUrl);
+  url.hostname = place;
+  url.port = String(port);
+  const socket = await openSocket(url.href, timeout), shared = new Shared(text => socket.send(text));
+  socket.on('message', text => shared.receive(text));
+  socket.on('close', () => shared.end());
+  shared.close = () => socket.close();
+  return shared;
 }
 
 /** The addresses of all programs that an inspector at a port knows. */

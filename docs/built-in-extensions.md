@@ -16,7 +16,7 @@ To turn one off, right-click it in the list and choose **Disable (Workspace)**, 
 | `vscode.mermaid-markdown-features` | [Diagrams](markdown.md#diagrams) in the preview of Markdown |
 | `vscode.configuration-editing` | [Help with settings, shortcuts, tasks and launch files](#settings-and-other-configuration-files) |
 | `vscode.debug-server-ready` | [Opens the page of a server](debugging.md#open-the-page-of-a-server) when it is ready |
-| `gpui.javascript-debug` | [Debugs JavaScript and TypeScript](debugging-javascript.md) in Node.js |
+| `gpui.javascript-debug` | Debugs JavaScript and TypeScript in [Node.js](debugging-javascript.md), and [pages](debugging-pages.md) in Chrome and Edge |
 | `vscode.debug-auto-launch` | [Auto Attach](debugging-javascript.md#the-debug-terminal) for programs in all terminals |
 | `vscode.extension-editing` | [Help with the files of an extension](#files-of-an-extension) |
 | `vscode.git-base` | Languages for commit messages, `git-rebase-todo` and `.gitignore`, with colors and folding |

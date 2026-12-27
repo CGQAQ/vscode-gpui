@@ -4,6 +4,7 @@ import { Channel } from './channel.mjs';
 import { announcement, BOOTLOADER } from './launch.mjs';
 import { Sources } from './sources.mjs';
 import { describe } from './values.mjs';
+import { isInner } from './web.mjs';
 
 let last = 0;
 
@@ -13,6 +14,8 @@ const HELPER = 'code-gpui-debug';
 // So many steps lead through code that nobody wants to see, before it shows after all.
 const HIDDEN_STEPS = 200;
 
+const REASONS = { assert: 'assert', OOM: 'out of memory', XHR: 'XHR or fetch', EventListener: 'event listener', DOM: 'DOM breakpoint' };
+
 export class Target {
   id = ++last;
   scripts = new Map();
@@ -20,6 +23,8 @@ export class Target {
   early = new Map();
   /** Where the thread stands, as long as it does. */
   paused;
+  /** Where to evaluate something that belongs to no value. */
+  context = 1;
   #queue = Promise.resolve(); #step; #entry; #into; #announces; #workers = new Map();
 
   constructor(debug, channel, about) {
@@ -27,7 +32,7 @@ export class Target {
   }
 
   /** Events count one after another, even if one has to wait for a map. */
-  #then(run) {
+  later(run) {
     this.#queue = this.#queue.then(run).catch(error => {
       if (!this.channel.ended) this.debug.output({ category: 'stderr', output: `${error.message}\n` });
     });
@@ -38,36 +43,52 @@ export class Target {
     const { channel, debug } = this;
     channel.on('Debugger.scriptParsed', script => this.#parsed(script));
     channel.on('Debugger.breakpointResolved', ({ breakpointId, location }) => debug.breakpoints.resolved(this, breakpointId, location));
-    channel.on('Debugger.paused', event => this.#then(() => this.#paused(event)));
-    channel.on('Debugger.resumed', () => this.#then(() => this.#resumed()));
-    channel.on('Runtime.consoleAPICalled', event => this.#then(() => debug.console.write(this, event)));
-    channel.on('Runtime.exceptionThrown', ({ exceptionDetails }) => this.#then(() => debug.console.thrown(this, exceptionDetails)));
-    channel.on('NodeWorker.attachedToWorker', event => this.#worker(event));
-    channel.on('NodeWorker.receivedMessageFromWorker', ({ sessionId, message }) => this.#workers.get(sessionId)?.receive(message));
-    channel.on('NodeWorker.detachedFromWorker', ({ sessionId }) => this.#workers.get(sessionId)?.end());
-    // A program that is done stays until the debugger has left.
-    channel.on('NodeRuntime.waitingForDisconnect', () => this.#then(() => channel.close?.()));
-    channel.on('Runtime.executionContextDestroyed', ({ executionContextId }) => {
-      if (executionContextId === 1) this.#then(() => channel.close?.());
-    });
-    channel.on('end', () => {
-      for (const worker of this.#workers.values()) worker.end();
-      this.#then(() => debug.gone(this));
-    });
+    channel.on('Debugger.paused', event => this.later(() => this.#paused(event)));
+    channel.on('Debugger.resumed', () => this.later(() => this.#resumed()));
+    channel.on('Runtime.consoleAPICalled', event => this.later(() => debug.console.write(this, event)));
+    channel.on('Runtime.exceptionThrown', ({ exceptionDetails }) => this.later(() => debug.console.thrown(this, exceptionDetails)));
+    channel.on('end', () => this.later(() => debug.gone(this)));
+    this.listen();
     const hidden = debug.sources.hiddenScripts;
-    await Promise.all([
+    const enabled = Promise.all([
       channel.call('Runtime.enable'),
       channel.call('Debugger.enable'),
       channel.tell('Debugger.setAsyncCallStackDepth', { maxDepth: debug.config.showAsyncStacks === false ? 0 : 32 }),
       hidden.length ? channel.tell('Debugger.setBlackboxPatterns', { patterns: hidden }) : undefined,
       debug.sources.useMaps && channel.tell('Debugger.setInstrumentationBreakpoint', { instrumentation: 'beforeScriptWithSourceMapExecution' }),
-      // A worker would wait for the debugger, and its program for the worker.
-      this.parent ? undefined : channel.tell('NodeRuntime.notifyWhenWaitingForDisconnect', { enabled: true }),
+      this.enable(),
     ]);
+    if (!this.hurried) await enabled;
     this.started = true;
-    await Promise.all([this.pauseOnExceptions(), debug.breakpoints.start(this), this.#stopAtEntry(), this.#listenForFiles()]);
-    if (debug.config.autoAttachChildProcesses !== false) await channel.tell('NodeWorker.enable', { waitForDebuggerOnStart: true });
+    const ready = Promise.all([this.pauseOnExceptions(), debug.breakpoints.start(this), this.follow()]);
+    if (!this.hurried) await ready;
     await channel.tell('Runtime.runIfWaitingForDebugger');
+    await Promise.all([enabled, ready]);
+  }
+
+  /** What Node.js tells apart from its debugger. */
+  listen() {
+    const { channel } = this;
+    channel.on('NodeWorker.attachedToWorker', event => this.#worker(event));
+    channel.on('NodeWorker.receivedMessageFromWorker', ({ sessionId, message }) => this.#workers.get(sessionId)?.receive(message));
+    channel.on('NodeWorker.detachedFromWorker', ({ sessionId }) => this.#workers.get(sessionId)?.end());
+    // A program that is done stays until the debugger has left.
+    channel.on('NodeRuntime.waitingForDisconnect', () => this.later(() => channel.close?.()));
+    channel.on('Runtime.executionContextDestroyed', ({ executionContextId }) => {
+      if (executionContextId === 1) this.later(() => channel.close?.());
+    });
+    channel.on('end', () => { for (const worker of this.#workers.values()) worker.end(); });
+  }
+
+  enable() {
+    // A worker would wait for the debugger, and its program for the worker.
+    if (!this.parent) return this.channel.tell('NodeRuntime.notifyWhenWaitingForDisconnect', { enabled: true });
+  }
+
+  /** The breakpoints of the debugger itself, and the workers. */
+  async follow() {
+    await Promise.all([this.#stopAtEntry(), this.#listenForFiles()]);
+    if (this.debug.config.autoAttachChildProcesses !== false) await this.channel.tell('NodeWorker.enable', { waitForDebuggerOnStart: true });
   }
 
   async #stopAtEntry() {
@@ -103,10 +124,11 @@ export class Target {
     void this.debug.join(worker, { pid: this.pid, parent: this, script: workerInfo.url, title: workerInfo.title });
   }
 
-  #parsed({ scriptId, url, sourceMapURL, isModule, resolvedBreakpoints = [] }) {
+  #parsed({ scriptId, url, sourceMapURL, isModule, startLine, startColumn, executionContextId, executionContextAuxData, resolvedBreakpoints = [] }) {
     if (url.startsWith(OWN)) return;
     const { sources, breakpoints } = this.debug;
-    const script = { target: this, id: scriptId, url, isModule, path: sources.pathOf(url), mapUrl: sourceMapURL };
+    const script = { target: this, id: scriptId, url, isModule, path: sources.pathOf(url), mapUrl: sourceMapURL,
+      inside: this.page && Boolean(startLine || startColumn), frameId: executionContextAuxData?.frameId, contextId: executionContextId };
     script.own = script.path && Sources.key(script.path) === OWN_FILE;
     this.scripts.set(scriptId, script);
     const mapped = script.mapped = sources.load(script);
@@ -118,7 +140,7 @@ export class Target {
     })();
     script.mapped = mapped.then(map => { if (map?.sources) script.map = map; });
     for (const { breakpointId, location } of resolvedBreakpoints) breakpoints.resolved(this, breakpointId, location);
-    if (url && !script.own) void script.ready.then(() => this.debug.loaded(script));
+    if (url && !script.own && !(this.page && isInner(url))) void script.ready.then(() => this.debug.loaded(script));
   }
 
   async textOf(scriptId) {
@@ -135,8 +157,12 @@ export class Target {
     return { source: sources.ofScript(script), line, column, script, made: Boolean(script.map) };
   }
 
+  /** Whether a stop comes too late to count. */
+  isLate() { return false; }
+
   async #paused({ callFrames, reason, data, hitBreakpoints = [], asyncStackTrace }) {
     const { channel, debug } = this, step = this.#step;
+    if (this.isLate()) return channel.tell('Debugger.resume');
     const reasons = reason === 'ambiguous' ? data.reasons : [{ reason, auxData: data }];
     const loading = reasons.find(({ reason }) => reason === 'instrumentation');
     if (loading) {
@@ -196,7 +222,7 @@ export class Target {
       : counted.length ? { reason: 'breakpoint', description: 'Paused on breakpoint', hitBreakpointIds: counted.map(({ id }) => id) }
       : step ? { reason: step.again ? 'restart' : 'step', description: 'Paused' }
       : reason === 'debugCommand' || this.asked ? { reason: 'pause', description: 'Paused' }
-      : { reason: 'pause', description: reason === 'assert' ? 'Paused on assert' : 'Paused on debugger statement' };
+      : { reason: 'pause', description: 'Paused on ' + (REASONS[reason] ?? 'debugger statement') };
     this.asked = false;
     debug.stopped(this, body);
   }
@@ -208,7 +234,7 @@ export class Target {
     if (!condition) return true;
     const { result } = await this.channel.call('Runtime.callFunctionOn', {
       functionDeclaration: `function (error) { try { return Boolean(${condition}\n) } catch { return false } }`,
-      executionContextId: thrown.objectId ? undefined : 1, objectId: thrown.objectId, returnByValue: true,
+      executionContextId: thrown.objectId ? undefined : this.context, objectId: thrown.objectId, returnByValue: true,
       arguments: [thrown.objectId ? { objectId: thrown.objectId } : { value: thrown.value }] });
     return result.value === true;
   }

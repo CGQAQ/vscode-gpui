@@ -1,12 +1,13 @@
-// Debugging of JavaScript and TypeScript in Node.js. The adapter runs in this
-// process, since it only waits for programs. The commands have the names of
-// VS Code's own debugger, so that other extensions find them.
+// Debugging of JavaScript and TypeScript in Node.js and in browsers. The
+// adapter runs in this process, since it only waits for programs. The commands
+// have the names of VS Code's own debugger, so that other extensions find them.
 import { execFile } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { basename, dirname, isAbsolute, relative, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import vscode from 'vscode';
 import { Debug } from './adapter.mjs';
+import { firstPages, linkProvider, openLink, PAGE_TYPES, pageHost, pageProvider } from './browse.mjs';
 import { expression, slashes } from './glob.mjs';
 import { lenses } from './npm-lens.mjs';
 import { listenFor, NAME, newAddress, OPTIONS, variables } from './launch.mjs';
@@ -67,9 +68,13 @@ async function terminalOptions(options = {}) {
   return { server, name: TERMINAL, cwd, env: variables(server.address, { existing: process.env.NODE_OPTIONS }), iconPath: new vscode.ThemeIcon('debug'), isTransient: true };
 }
 
+/** The terminals where programs get the debugger. */
+const ours = new WeakSet();
+
 async function debugTerminal(command, folder, options = {}) {
   const { server, ...rest } = await terminalOptions({ cwd: options.cwd ?? folder?.uri.fsPath ?? firstFolder()?.uri.fsPath, ...options });
   const terminal = vscode.window.createTerminal(rest);
+  ours.add(terminal);
   const watch = vscode.window.onDidCloseTerminal(other => {
     if (other !== terminal) return;
     watch.dispose();
@@ -174,7 +179,7 @@ const found = {
 const factory = {
   createDebugAdapterDescriptor() {
     const messages = new vscode.EventEmitter();
-    const debug = new Debug(message => messages.fire(message), { ...host, ended: () => running.delete(debug) });
+    const debug = new Debug(message => messages.fire(message), { ...host, ...pageHost(factory.storage), ended: () => running.delete(debug) });
     running.add(debug);
     return new vscode.DebugAdapterInlineImplementation({
       onDidSendMessage: messages.event,
@@ -216,7 +221,13 @@ async function toggleSkipping(asked) {
 export function activate(context) {
   const { commands, debug } = vscode;
   const command = (name, run) => commands.registerCommand(name, run);
+  // The profiles of the browsers belong to the folder.
+  factory.storage = (context.storageUri ?? context.globalStorageUri).fsPath;
   context.subscriptions.push(
+    ...PAGE_TYPES.flatMap(type => [debug.registerDebugAdapterDescriptorFactory(type, factory), debug.registerDebugConfigurationProvider(type, pageProvider(type))]),
+    ...['chrome', 'msedge'].map(type => debug.registerDebugConfigurationProvider(type, firstPages(type))),
+    vscode.window.registerTerminalLinkProvider(linkProvider(terminal => ours.has(terminal) || terminal.name === TERMINAL)),
+    command('extension.js-debug.debugLink', address => openLink(typeof address === 'string' ? address : undefined)),
     ...TYPES.flatMap(type => [debug.registerDebugAdapterDescriptorFactory(type, factory), debug.registerDebugConfigurationProvider(type, provider)]),
     debug.registerDebugConfigurationProvider('node', { provideDebugConfigurations: folder => [fromContext(folder, false)] }),
     debug.registerDebugConfigurationProvider('node', found, vscode.DebugConfigurationProviderTriggerKind.Dynamic),

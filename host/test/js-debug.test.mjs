@@ -3,11 +3,23 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:net';
 import { join } from 'node:path';
 import test from 'node:test';
+import { findBrowser } from '../extensions/javascript-debug/browser.mjs';
+import { isServerOf, showsPage } from '../src/debug/pages.mjs';
 import { displayPath, launch, project } from './helpers.mjs';
 
 const own = 'javascript-debug';
+const browser = ['msedge', 'chrome'].find(kind => { try { return findBrowser(kind); } catch { return undefined; } });
+
+async function freePort() {
+  const server = createServer().listen(0, 'localhost');
+  await once(server, 'listening');
+  const { port } = server.address();
+  server.close();
+  return port;
+}
 
 async function start(t, files, extensions = own) {
   const p = project(t), at = name => join(p.root, name);
@@ -66,6 +78,9 @@ test('an open file is debugged without a configuration', async t => {
 test('a new launch file has the main program, and the list of debuggers has the scripts', async t => {
   const { h, p, action } = await start(t, { 'package.json': { main: './lib/index.js', scripts: { build: 'node build.js', 'my test': 'node --test' } }, 'lib/index.js': '' });
   action('configure');
+  const debuggers = await h.next('pick');
+  assert.deepEqual(debuggers.items.map(({ label }) => label), ['Node.js', 'Web App (Chrome)', 'Web App (Edge)']);
+  h.result(debuggers, 0);
   const open = await h.next('open'), text = readFileSync(join(p.root, '.vscode/launch.json'), 'utf8');
   h.send({ type: 'document', path: open.path, version: 1, active: true, text, languageId: 'jsonc' });
   h.result(open);
@@ -90,6 +105,11 @@ test('every program in the debug terminal gets a session', async t => {
   h.send({ type: 'terminal', op: 'opened', id: event.id });
   const typed = [];
   while (!typed.join('').includes('npm run go')) typed.push((await h.next('terminal')).event.text ?? '');
+  // An address of this computer opens with the debugger there. Others are links as usual.
+  h.send({ type: 'terminal', id: event.id, op: 'links', session: 1, line: 'on http://localhost:5173/, https://example.com and http://127.0.0.1:80/a.' });
+  let links;
+  do ({ event: { links } } = await h.next('terminal')); while (!links);
+  assert.deepEqual(links.map(({ startIndex, length, label }) => [startIndex, length, label]), [[3, 22, 'Debug URL'], [51, 21, 'Debug URL']]);
   for (let i = 0; i < 2; i++) {
     const child = run(t, 'app.js', p, event.env), ended = once(child, 'close');
     const { frames: [top] } = await until('stack');
@@ -154,6 +174,71 @@ test('a program that runs already is chosen from a list', async t => {
   child.kill();
   await once(child, 'close');
   await h.stop();
+});
+
+test('a page and its server are debugged together', { skip: !browser && 'There is no Chrome or Edge here' }, async t => {
+  const port = await freePort();
+  const { h, at, show, until, action } = await start(t, {
+    '.vscode/launch.json': { configurations: [{ type: browser, request: 'launch', name: 'Page', url: `http://localhost:${port}/`, webRoot: '${workspaceFolder}/web',
+      runtimeArgs: ['--headless=new'], timeout: 60000, sourceMapPathOverrides: { 'lib:*': '${webRoot}/*' }, server: { program: '${workspaceFolder}/server.js' } }] },
+    'server.js': `const { readFileSync } = require('node:fs');
+require('node:http').createServer((ask, answer) => {
+  const name = ask.url === '/' ? '/index.html' : ask.url;
+  answer.setHeader('Content-Type', name.endsWith('.js') ? 'text/javascript' : 'text/html');
+  try { answer.end(readFileSync(__dirname + '/web' + name)); } catch { answer.writeHead(404).end(); }
+}).listen(${port});
+`,
+    'web/index.html': '<!doctype html><title>My page</title><script src="page.js"></script>',
+    'web/page.js': 'const n = 20;\ndocument.body ??= document.createElement("body");\nconsole.log("page", n + 1);\n',
+  });
+  show('web/page.js');
+  action('toggle', { path: at('web/page.js'), line: 3 });
+  await until('points');
+  action('start', { file: at('web/page.js') });
+  // Nobody is asked about the server, since the configuration names it.
+  await h.take(({ label }) => label === 'Page');
+  const { frames: [top] } = await until('stack', ({ frames }) => frames[0]?.path);
+  assert.deepEqual([displayPath(top.path), top.line], [displayPath(at('web/page.js')), 3]);
+  action('evaluate');
+  h.result(await h.next('pick'), 'document.title + n');
+  await until('output', ({ text }) => text.includes('My page20'));
+  action('continue');
+  await until('output', ({ text }) => text.includes('page 21'));
+  action('stop');
+  await until('state', ({ status }) => status === 'idle');
+  await h.stop();
+});
+
+test('an HTML file asks for its browser, and addresses can be opened with the debugger', async t => {
+  const { h, at, show, action } = await start(t, { 'index.html': '<!doctype html>' });
+  show('index.html', 'html');
+  action('start', { file: at('index.html') });
+  const browsers = await h.next('pick');
+  assert.deepEqual([browsers.title, ...browsers.items.map(({ label }) => label)], ['Select debugger', 'Web App (Chrome)', 'Web App (Edge)']);
+  h.result(browsers, undefined, false);
+  h.command('extension.js-debug.debugLink');
+  const box = await h.next('pick');
+  assert.equal(box.options.prompt, 'Address of the page to debug');
+  h.result(box, 'example.com');
+  // Pages of other computers need a yes.
+  const [row, other] = (await h.next('pick')).items;
+  assert.deepEqual([row.label, other], ['example.com', undefined]);
+  await h.stop();
+});
+
+test('only pages of this computer and the servers of pages start without a question', () => {
+  const page = { type: 'pwa-msedge', request: 'launch', name: 'Browser Debug', url: 'http://localhost:3000/a?b', webRoot: 'C:/w' };
+  assert.equal(showsPage(page), true);
+  for (const url of ['https://127.0.0.1', 'http://[::1]:80/']) assert.equal(showsPage({ ...page, url }), true);
+  for (const more of [{ url: 'http://localhost.example.com' }, { url: 'http://localhost@example.com' }, { url: 'file:///C:/a.html' }, { url: undefined }, { type: 'node' }, { request: 'attach' },
+    { runtimeExecutable: 'a.exe' }, { runtimeArgs: ['--x'] }, { server: {} }, { preLaunchTask: 'x' }]) assert.equal(showsPage({ ...page, ...more }), false);
+  const server = { program: 'a.js', args: ['1'] }, run = { ...server, type: 'node', request: 'launch', name: 'Server', cwd: 'C:/w', __server: 1 };
+  assert.equal(isServerOf({ ...page, server }, run), true);
+  assert.equal(isServerOf({ ...page, server: { command: 'npm start' } }, { command: 'npm start', type: 'node-terminal', request: 'launch', name: 'Server' }), true);
+  for (const more of [{ program: 'b.js' }, { args: ['2'] }, { type: 'x' }, { env: {} }, { preLaunchTask: 'x' }]) assert.equal(isServerOf({ ...page, server }, { ...run, ...more }), false);
+  assert.equal(isServerOf({ ...page, server }, { ...run, program: undefined }), false);
+  assert.equal(isServerOf(page, run), false);
+  assert.equal(isServerOf({ type: 'node', request: 'launch', server }, run), false);
 });
 
 test('the debugger of VS Code takes its place when somebody installs it', async t => {

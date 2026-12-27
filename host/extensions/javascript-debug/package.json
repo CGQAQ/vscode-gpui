@@ -6,7 +6,7 @@
   "categories": [
     "Debuggers"
   ],
-  "description": "Debugs JavaScript and TypeScript in Node.js.",
+  "description": "Debugs JavaScript and TypeScript in Node.js, Chrome and Edge.",
   "engines": {
     "vscode": "^1.100.0"
   },
@@ -32,7 +32,12 @@
     "onCommand:extension.js-debug.createDebuggerTerminal",
     "onCommand:extension.pickNodeProcess",
     "onCommand:extension.node-debug.npmScript",
-    "onTerminalProfile:extension.js-debug.debugTerminal"
+    "onTerminalProfile:extension.js-debug.debugTerminal",
+    "onDebugResolve:chrome",
+    "onDebugResolve:pwa-chrome",
+    "onDebugResolve:msedge",
+    "onDebugResolve:pwa-msedge",
+    "onCommand:extension.js-debug.debugLink"
   ],
   "contributes": {
     "breakpoints": [
@@ -58,6 +63,11 @@
       {
         "command": "extension.js-debug.attachNodeProcess",
         "title": "Attach to Node Process",
+        "category": "Debug"
+      },
+      {
+        "command": "extension.js-debug.debugLink",
+        "title": "Open Link",
         "category": "Debug"
       },
       {
@@ -88,13 +98,13 @@
         },
         {
           "command": "extension.js-debug.toggleSkippingFile",
-          "when": "inDebugMode && (debugType == 'node' || debugType == 'pwa-node' || debugType == 'node-terminal')"
+          "when": "inDebugMode && debugType =~ /^(node|node-terminal|chrome|msedge|pwa-(node|chrome|msedge))$/"
         }
       ],
       "debug/callstack/context": [
         {
           "command": "extension.js-debug.toggleSkippingFile",
-          "when": "inDebugMode && callStackItemType == 'stackFrame' && (debugType == 'node' || debugType == 'pwa-node' || debugType == 'node-terminal')"
+          "when": "inDebugMode && callStackItemType == 'stackFrame' && debugType =~ /^(node|node-terminal|chrome|msedge|pwa-(node|chrome|msedge))$/"
         }
       ]
     },
@@ -144,6 +154,23 @@
           ],
           "default": "top",
           "description": "Where \"Debug\" shows in a `package.json`: above the list of scripts, above each script, or nowhere."
+        },
+        "debug.javascript.debugByLinkOptions": {
+          "default": "on",
+          "markdownDescription": "What Ctrl+click does with an address of this computer in the JavaScript Debug Terminal: open it in a browser with the debugger. `always` does this in every terminal, and `off` in none. An object can have properties of a configuration, such as `{ \"type\": \"msedge\" }`.",
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "on",
+                "off",
+                "always"
+              ]
+            },
+            {
+              "type": "object"
+            }
+          ]
         },
         "debug.javascript.defaultRuntimeExecutable": {
           "type": "object",
@@ -1207,6 +1234,1288 @@
                 },
                 "description": "Absolute path to a file with environment variables.",
                 "default": "${workspaceFolder}/.env"
+              }
+            }
+          }
+        }
+      },
+      {
+        "type": "chrome",
+        "label": "Web App (Chrome)",
+        "languages": [
+          "html",
+          "css",
+          "scss",
+          "less",
+          "vue",
+          "svelte",
+          "handlebars"
+        ],
+        "configurationAttributes": {
+          "launch": {
+            "required": [],
+            "properties": {
+              "url": {
+                "type": "string",
+                "description": "The address of the page.",
+                "default": "http://localhost:8080"
+              },
+              "file": {
+                "type": "string",
+                "description": "A file to open in the browser, instead of an address.",
+                "default": "${workspaceFolder}/index.html"
+              },
+              "webRoot": {
+                "type": "string",
+                "description": "The folder that the server shows. The debugger finds the files of a page there.",
+                "default": "${workspaceFolder}"
+              },
+              "pathMapping": {
+                "type": "object",
+                "description": "Starts of addresses, and the folders where their files are.",
+                "default": {
+                  "/static": "${workspaceFolder}/static"
+                },
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "disableNetworkCache": {
+                "type": "boolean",
+                "description": "Load files again, even if the browser has them already.",
+                "default": true
+              },
+              "resolveSourceMapLocations": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "string"
+                },
+                "description": "Patterns for the files whose source maps the debugger reads.",
+                "default": null
+              },
+              "showAsyncStacks": {
+                "type": "boolean",
+                "description": "Show the async calls that led to the current call stack.",
+                "default": true
+              },
+              "skipFiles": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Patterns for files that the debugger skips. They can also be addresses.",
+                "default": [
+                  "${workspaceFolder}/node_modules/**"
+                ]
+              },
+              "smartStep": {
+                "type": "boolean",
+                "description": "Step through generated code that no source file has.",
+                "default": true
+              },
+              "sourceMapPathOverrides": {
+                "type": "object",
+                "description": "Names in source maps, and where these files are.",
+                "default": {
+                  "webpack:///src/*": "${webRoot}/*"
+                },
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "sourceMaps": {
+                "type": "boolean",
+                "description": "Use source maps if they exist.",
+                "default": true
+              },
+              "timeout": {
+                "type": "number",
+                "description": "Milliseconds to wait for the browser.",
+                "default": 10000
+              },
+              "cleanUp": {
+                "type": "string",
+                "enum": [
+                  "wholeBrowser",
+                  "onlyTab"
+                ],
+                "enumDescriptions": [
+                  "Close the browser",
+                  "Close the page"
+                ],
+                "description": "What to close at the end.",
+                "default": "wholeBrowser"
+              },
+              "cwd": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The folder in which the browser starts.",
+                "default": null
+              },
+              "env": {
+                "type": "object",
+                "description": "Environment variables for the browser. The value `null` removes one.",
+                "default": {},
+                "additionalProperties": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "includeDefaultArgs": {
+                "type": "boolean",
+                "description": "Start the browser with the usual arguments of the debugger. They turn off its first steps and its services.",
+                "default": true
+              },
+              "port": {
+                "type": "number",
+                "description": "A port where other tools can reach the browser, too. The debugger itself needs none.",
+                "default": 9222
+              },
+              "runtimeArgs": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Arguments for the browser.",
+                "default": []
+              },
+              "runtimeExecutable": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The edition of Chrome, `stable`, `beta`, `dev` or `canary`, or the path of a program.",
+                "default": "stable"
+              },
+              "server": {
+                "type": "object",
+                "description": "A server to start before the page: a configuration with a `program` for Node.js, or with a `command` for the terminal.",
+                "default": {
+                  "command": "npm start"
+                }
+              },
+              "userDataDir": {
+                "type": [
+                  "string",
+                  "boolean"
+                ],
+                "description": "The folder with the profile of the browser. With `true` it has one of its own for each folder. With `false` it takes the usual one, which new browsers refuse to debug.",
+                "default": true
+              }
+            }
+          },
+          "attach": {
+            "required": [],
+            "properties": {
+              "address": {
+                "type": "string",
+                "description": "The computer with the browser.",
+                "default": "localhost"
+              },
+              "port": {
+                "type": "number",
+                "description": "The port of the browser. Start it with `--remote-debugging-port`.",
+                "default": 9222
+              },
+              "url": {
+                "type": "string",
+                "description": "The page to debug."
+              },
+              "urlFilter": {
+                "type": "string",
+                "description": "Which pages to debug. A star stands for any text.",
+                "default": "localhost:*/*"
+              },
+              "targetSelection": {
+                "type": "string",
+                "enum": [
+                  "automatic",
+                  "pick"
+                ],
+                "enumDescriptions": [
+                  "All pages that fit",
+                  "Ask"
+                ],
+                "description": "Which pages to debug if there are several.",
+                "default": "automatic"
+              },
+              "webRoot": {
+                "type": "string",
+                "description": "The folder that the server shows. The debugger finds the files of a page there.",
+                "default": "${workspaceFolder}"
+              },
+              "pathMapping": {
+                "type": "object",
+                "description": "Starts of addresses, and the folders where their files are.",
+                "default": {
+                  "/static": "${workspaceFolder}/static"
+                },
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "disableNetworkCache": {
+                "type": "boolean",
+                "description": "Load files again, even if the browser has them already.",
+                "default": true
+              },
+              "resolveSourceMapLocations": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "string"
+                },
+                "description": "Patterns for the files whose source maps the debugger reads.",
+                "default": null
+              },
+              "showAsyncStacks": {
+                "type": "boolean",
+                "description": "Show the async calls that led to the current call stack.",
+                "default": true
+              },
+              "skipFiles": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Patterns for files that the debugger skips. They can also be addresses.",
+                "default": [
+                  "${workspaceFolder}/node_modules/**"
+                ]
+              },
+              "smartStep": {
+                "type": "boolean",
+                "description": "Step through generated code that no source file has.",
+                "default": true
+              },
+              "sourceMapPathOverrides": {
+                "type": "object",
+                "description": "Names in source maps, and where these files are.",
+                "default": {
+                  "webpack:///src/*": "${webRoot}/*"
+                },
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "sourceMaps": {
+                "type": "boolean",
+                "description": "Use source maps if they exist.",
+                "default": true
+              },
+              "timeout": {
+                "type": "number",
+                "description": "Milliseconds to wait for the browser.",
+                "default": 10000
+              },
+              "restart": {
+                "description": "Try to connect again after the connection to the program is lost. `true` tries it once a second.",
+                "default": true,
+                "anyOf": [
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "delay": {
+                        "type": "number",
+                        "minimum": 0,
+                        "default": 1000,
+                        "description": "Milliseconds between two attempts."
+                      },
+                      "maxAttempts": {
+                        "type": "number",
+                        "minimum": 0,
+                        "default": 10,
+                        "description": "How often to try it."
+                      }
+                    }
+                  }
+                ]
+              },
+              "remoteHostHeader": {
+                "type": "string",
+                "description": "A `Host` header for the connection to the inspector."
+              }
+            }
+          }
+        },
+        "configurationSnippets": [
+          {
+            "label": "Chrome: Launch",
+            "description": "Open a page in Chrome and debug it",
+            "body": {
+              "type": "chrome",
+              "request": "launch",
+              "name": "Launch Chrome",
+              "url": "${2:http://localhost:8080}",
+              "webRoot": "^\"${3:\\${workspaceFolder\\}}\""
+            }
+          },
+          {
+            "label": "Chrome: Attach",
+            "description": "Connect to a Chrome that runs already",
+            "body": {
+              "type": "chrome",
+              "request": "attach",
+              "name": "Attach to Chrome",
+              "port": 9222,
+              "urlFilter": "${1:localhost:*/*}",
+              "webRoot": "^\"${2:\\${workspaceFolder\\}}\""
+            }
+          }
+        ]
+      },
+      {
+        "type": "pwa-chrome",
+        "label": "Web App (Chrome)",
+        "deprecated": "Please use type chrome instead",
+        "configurationAttributes": {
+          "launch": {
+            "required": [],
+            "properties": {
+              "url": {
+                "type": "string",
+                "description": "The address of the page.",
+                "default": "http://localhost:8080"
+              },
+              "file": {
+                "type": "string",
+                "description": "A file to open in the browser, instead of an address.",
+                "default": "${workspaceFolder}/index.html"
+              },
+              "webRoot": {
+                "type": "string",
+                "description": "The folder that the server shows. The debugger finds the files of a page there.",
+                "default": "${workspaceFolder}"
+              },
+              "pathMapping": {
+                "type": "object",
+                "description": "Starts of addresses, and the folders where their files are.",
+                "default": {
+                  "/static": "${workspaceFolder}/static"
+                },
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "disableNetworkCache": {
+                "type": "boolean",
+                "description": "Load files again, even if the browser has them already.",
+                "default": true
+              },
+              "resolveSourceMapLocations": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "string"
+                },
+                "description": "Patterns for the files whose source maps the debugger reads.",
+                "default": null
+              },
+              "showAsyncStacks": {
+                "type": "boolean",
+                "description": "Show the async calls that led to the current call stack.",
+                "default": true
+              },
+              "skipFiles": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Patterns for files that the debugger skips. They can also be addresses.",
+                "default": [
+                  "${workspaceFolder}/node_modules/**"
+                ]
+              },
+              "smartStep": {
+                "type": "boolean",
+                "description": "Step through generated code that no source file has.",
+                "default": true
+              },
+              "sourceMapPathOverrides": {
+                "type": "object",
+                "description": "Names in source maps, and where these files are.",
+                "default": {
+                  "webpack:///src/*": "${webRoot}/*"
+                },
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "sourceMaps": {
+                "type": "boolean",
+                "description": "Use source maps if they exist.",
+                "default": true
+              },
+              "timeout": {
+                "type": "number",
+                "description": "Milliseconds to wait for the browser.",
+                "default": 10000
+              },
+              "cleanUp": {
+                "type": "string",
+                "enum": [
+                  "wholeBrowser",
+                  "onlyTab"
+                ],
+                "enumDescriptions": [
+                  "Close the browser",
+                  "Close the page"
+                ],
+                "description": "What to close at the end.",
+                "default": "wholeBrowser"
+              },
+              "cwd": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The folder in which the browser starts.",
+                "default": null
+              },
+              "env": {
+                "type": "object",
+                "description": "Environment variables for the browser. The value `null` removes one.",
+                "default": {},
+                "additionalProperties": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "includeDefaultArgs": {
+                "type": "boolean",
+                "description": "Start the browser with the usual arguments of the debugger. They turn off its first steps and its services.",
+                "default": true
+              },
+              "port": {
+                "type": "number",
+                "description": "A port where other tools can reach the browser, too. The debugger itself needs none.",
+                "default": 9222
+              },
+              "runtimeArgs": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Arguments for the browser.",
+                "default": []
+              },
+              "runtimeExecutable": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The edition of Chrome, `stable`, `beta`, `dev` or `canary`, or the path of a program.",
+                "default": "stable"
+              },
+              "server": {
+                "type": "object",
+                "description": "A server to start before the page: a configuration with a `program` for Node.js, or with a `command` for the terminal.",
+                "default": {
+                  "command": "npm start"
+                }
+              },
+              "userDataDir": {
+                "type": [
+                  "string",
+                  "boolean"
+                ],
+                "description": "The folder with the profile of the browser. With `true` it has one of its own for each folder. With `false` it takes the usual one, which new browsers refuse to debug.",
+                "default": true
+              }
+            }
+          },
+          "attach": {
+            "required": [],
+            "properties": {
+              "address": {
+                "type": "string",
+                "description": "The computer with the browser.",
+                "default": "localhost"
+              },
+              "port": {
+                "type": "number",
+                "description": "The port of the browser. Start it with `--remote-debugging-port`.",
+                "default": 9222
+              },
+              "url": {
+                "type": "string",
+                "description": "The page to debug."
+              },
+              "urlFilter": {
+                "type": "string",
+                "description": "Which pages to debug. A star stands for any text.",
+                "default": "localhost:*/*"
+              },
+              "targetSelection": {
+                "type": "string",
+                "enum": [
+                  "automatic",
+                  "pick"
+                ],
+                "enumDescriptions": [
+                  "All pages that fit",
+                  "Ask"
+                ],
+                "description": "Which pages to debug if there are several.",
+                "default": "automatic"
+              },
+              "webRoot": {
+                "type": "string",
+                "description": "The folder that the server shows. The debugger finds the files of a page there.",
+                "default": "${workspaceFolder}"
+              },
+              "pathMapping": {
+                "type": "object",
+                "description": "Starts of addresses, and the folders where their files are.",
+                "default": {
+                  "/static": "${workspaceFolder}/static"
+                },
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "disableNetworkCache": {
+                "type": "boolean",
+                "description": "Load files again, even if the browser has them already.",
+                "default": true
+              },
+              "resolveSourceMapLocations": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "string"
+                },
+                "description": "Patterns for the files whose source maps the debugger reads.",
+                "default": null
+              },
+              "showAsyncStacks": {
+                "type": "boolean",
+                "description": "Show the async calls that led to the current call stack.",
+                "default": true
+              },
+              "skipFiles": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Patterns for files that the debugger skips. They can also be addresses.",
+                "default": [
+                  "${workspaceFolder}/node_modules/**"
+                ]
+              },
+              "smartStep": {
+                "type": "boolean",
+                "description": "Step through generated code that no source file has.",
+                "default": true
+              },
+              "sourceMapPathOverrides": {
+                "type": "object",
+                "description": "Names in source maps, and where these files are.",
+                "default": {
+                  "webpack:///src/*": "${webRoot}/*"
+                },
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "sourceMaps": {
+                "type": "boolean",
+                "description": "Use source maps if they exist.",
+                "default": true
+              },
+              "timeout": {
+                "type": "number",
+                "description": "Milliseconds to wait for the browser.",
+                "default": 10000
+              },
+              "restart": {
+                "description": "Try to connect again after the connection to the program is lost. `true` tries it once a second.",
+                "default": true,
+                "anyOf": [
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "delay": {
+                        "type": "number",
+                        "minimum": 0,
+                        "default": 1000,
+                        "description": "Milliseconds between two attempts."
+                      },
+                      "maxAttempts": {
+                        "type": "number",
+                        "minimum": 0,
+                        "default": 10,
+                        "description": "How often to try it."
+                      }
+                    }
+                  }
+                ]
+              },
+              "remoteHostHeader": {
+                "type": "string",
+                "description": "A `Host` header for the connection to the inspector."
+              }
+            }
+          }
+        }
+      },
+      {
+        "type": "msedge",
+        "label": "Web App (Edge)",
+        "languages": [
+          "html",
+          "css",
+          "scss",
+          "less",
+          "vue",
+          "svelte",
+          "handlebars"
+        ],
+        "configurationAttributes": {
+          "launch": {
+            "required": [],
+            "properties": {
+              "url": {
+                "type": "string",
+                "description": "The address of the page.",
+                "default": "http://localhost:8080"
+              },
+              "file": {
+                "type": "string",
+                "description": "A file to open in the browser, instead of an address.",
+                "default": "${workspaceFolder}/index.html"
+              },
+              "webRoot": {
+                "type": "string",
+                "description": "The folder that the server shows. The debugger finds the files of a page there.",
+                "default": "${workspaceFolder}"
+              },
+              "pathMapping": {
+                "type": "object",
+                "description": "Starts of addresses, and the folders where their files are.",
+                "default": {
+                  "/static": "${workspaceFolder}/static"
+                },
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "disableNetworkCache": {
+                "type": "boolean",
+                "description": "Load files again, even if the browser has them already.",
+                "default": true
+              },
+              "resolveSourceMapLocations": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "string"
+                },
+                "description": "Patterns for the files whose source maps the debugger reads.",
+                "default": null
+              },
+              "showAsyncStacks": {
+                "type": "boolean",
+                "description": "Show the async calls that led to the current call stack.",
+                "default": true
+              },
+              "skipFiles": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Patterns for files that the debugger skips. They can also be addresses.",
+                "default": [
+                  "${workspaceFolder}/node_modules/**"
+                ]
+              },
+              "smartStep": {
+                "type": "boolean",
+                "description": "Step through generated code that no source file has.",
+                "default": true
+              },
+              "sourceMapPathOverrides": {
+                "type": "object",
+                "description": "Names in source maps, and where these files are.",
+                "default": {
+                  "webpack:///src/*": "${webRoot}/*"
+                },
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "sourceMaps": {
+                "type": "boolean",
+                "description": "Use source maps if they exist.",
+                "default": true
+              },
+              "timeout": {
+                "type": "number",
+                "description": "Milliseconds to wait for the browser.",
+                "default": 10000
+              },
+              "cleanUp": {
+                "type": "string",
+                "enum": [
+                  "wholeBrowser",
+                  "onlyTab"
+                ],
+                "enumDescriptions": [
+                  "Close the browser",
+                  "Close the page"
+                ],
+                "description": "What to close at the end.",
+                "default": "wholeBrowser"
+              },
+              "cwd": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The folder in which the browser starts.",
+                "default": null
+              },
+              "env": {
+                "type": "object",
+                "description": "Environment variables for the browser. The value `null` removes one.",
+                "default": {},
+                "additionalProperties": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "includeDefaultArgs": {
+                "type": "boolean",
+                "description": "Start the browser with the usual arguments of the debugger. They turn off its first steps and its services.",
+                "default": true
+              },
+              "port": {
+                "type": "number",
+                "description": "A port where other tools can reach the browser, too. The debugger itself needs none.",
+                "default": 9222
+              },
+              "runtimeArgs": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Arguments for the browser.",
+                "default": []
+              },
+              "runtimeExecutable": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The edition of Edge, `stable`, `beta`, `dev` or `canary`, or the path of a program.",
+                "default": "stable"
+              },
+              "server": {
+                "type": "object",
+                "description": "A server to start before the page: a configuration with a `program` for Node.js, or with a `command` for the terminal.",
+                "default": {
+                  "command": "npm start"
+                }
+              },
+              "userDataDir": {
+                "type": [
+                  "string",
+                  "boolean"
+                ],
+                "description": "The folder with the profile of the browser. With `true` it has one of its own for each folder. With `false` it takes the usual one, which new browsers refuse to debug.",
+                "default": true
+              }
+            }
+          },
+          "attach": {
+            "required": [],
+            "properties": {
+              "address": {
+                "type": "string",
+                "description": "The computer with the browser.",
+                "default": "localhost"
+              },
+              "port": {
+                "type": "number",
+                "description": "The port of the browser. Start it with `--remote-debugging-port`.",
+                "default": 9222
+              },
+              "url": {
+                "type": "string",
+                "description": "The page to debug."
+              },
+              "urlFilter": {
+                "type": "string",
+                "description": "Which pages to debug. A star stands for any text.",
+                "default": "localhost:*/*"
+              },
+              "targetSelection": {
+                "type": "string",
+                "enum": [
+                  "automatic",
+                  "pick"
+                ],
+                "enumDescriptions": [
+                  "All pages that fit",
+                  "Ask"
+                ],
+                "description": "Which pages to debug if there are several.",
+                "default": "automatic"
+              },
+              "webRoot": {
+                "type": "string",
+                "description": "The folder that the server shows. The debugger finds the files of a page there.",
+                "default": "${workspaceFolder}"
+              },
+              "pathMapping": {
+                "type": "object",
+                "description": "Starts of addresses, and the folders where their files are.",
+                "default": {
+                  "/static": "${workspaceFolder}/static"
+                },
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "disableNetworkCache": {
+                "type": "boolean",
+                "description": "Load files again, even if the browser has them already.",
+                "default": true
+              },
+              "resolveSourceMapLocations": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "string"
+                },
+                "description": "Patterns for the files whose source maps the debugger reads.",
+                "default": null
+              },
+              "showAsyncStacks": {
+                "type": "boolean",
+                "description": "Show the async calls that led to the current call stack.",
+                "default": true
+              },
+              "skipFiles": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Patterns for files that the debugger skips. They can also be addresses.",
+                "default": [
+                  "${workspaceFolder}/node_modules/**"
+                ]
+              },
+              "smartStep": {
+                "type": "boolean",
+                "description": "Step through generated code that no source file has.",
+                "default": true
+              },
+              "sourceMapPathOverrides": {
+                "type": "object",
+                "description": "Names in source maps, and where these files are.",
+                "default": {
+                  "webpack:///src/*": "${webRoot}/*"
+                },
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "sourceMaps": {
+                "type": "boolean",
+                "description": "Use source maps if they exist.",
+                "default": true
+              },
+              "timeout": {
+                "type": "number",
+                "description": "Milliseconds to wait for the browser.",
+                "default": 10000
+              },
+              "restart": {
+                "description": "Try to connect again after the connection to the program is lost. `true` tries it once a second.",
+                "default": true,
+                "anyOf": [
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "delay": {
+                        "type": "number",
+                        "minimum": 0,
+                        "default": 1000,
+                        "description": "Milliseconds between two attempts."
+                      },
+                      "maxAttempts": {
+                        "type": "number",
+                        "minimum": 0,
+                        "default": 10,
+                        "description": "How often to try it."
+                      }
+                    }
+                  }
+                ]
+              },
+              "remoteHostHeader": {
+                "type": "string",
+                "description": "A `Host` header for the connection to the inspector."
+              }
+            }
+          }
+        },
+        "configurationSnippets": [
+          {
+            "label": "Edge: Launch",
+            "description": "Open a page in Edge and debug it",
+            "body": {
+              "type": "msedge",
+              "request": "launch",
+              "name": "Launch Edge",
+              "url": "${2:http://localhost:8080}",
+              "webRoot": "^\"${3:\\${workspaceFolder\\}}\""
+            }
+          },
+          {
+            "label": "Edge: Attach",
+            "description": "Connect to an Edge that runs already",
+            "body": {
+              "type": "msedge",
+              "request": "attach",
+              "name": "Attach to Edge",
+              "port": 9222,
+              "urlFilter": "${1:localhost:*/*}",
+              "webRoot": "^\"${2:\\${workspaceFolder\\}}\""
+            }
+          }
+        ]
+      },
+      {
+        "type": "pwa-msedge",
+        "label": "Web App (Edge)",
+        "deprecated": "Please use type msedge instead",
+        "configurationAttributes": {
+          "launch": {
+            "required": [],
+            "properties": {
+              "url": {
+                "type": "string",
+                "description": "The address of the page.",
+                "default": "http://localhost:8080"
+              },
+              "file": {
+                "type": "string",
+                "description": "A file to open in the browser, instead of an address.",
+                "default": "${workspaceFolder}/index.html"
+              },
+              "webRoot": {
+                "type": "string",
+                "description": "The folder that the server shows. The debugger finds the files of a page there.",
+                "default": "${workspaceFolder}"
+              },
+              "pathMapping": {
+                "type": "object",
+                "description": "Starts of addresses, and the folders where their files are.",
+                "default": {
+                  "/static": "${workspaceFolder}/static"
+                },
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "disableNetworkCache": {
+                "type": "boolean",
+                "description": "Load files again, even if the browser has them already.",
+                "default": true
+              },
+              "resolveSourceMapLocations": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "string"
+                },
+                "description": "Patterns for the files whose source maps the debugger reads.",
+                "default": null
+              },
+              "showAsyncStacks": {
+                "type": "boolean",
+                "description": "Show the async calls that led to the current call stack.",
+                "default": true
+              },
+              "skipFiles": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Patterns for files that the debugger skips. They can also be addresses.",
+                "default": [
+                  "${workspaceFolder}/node_modules/**"
+                ]
+              },
+              "smartStep": {
+                "type": "boolean",
+                "description": "Step through generated code that no source file has.",
+                "default": true
+              },
+              "sourceMapPathOverrides": {
+                "type": "object",
+                "description": "Names in source maps, and where these files are.",
+                "default": {
+                  "webpack:///src/*": "${webRoot}/*"
+                },
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "sourceMaps": {
+                "type": "boolean",
+                "description": "Use source maps if they exist.",
+                "default": true
+              },
+              "timeout": {
+                "type": "number",
+                "description": "Milliseconds to wait for the browser.",
+                "default": 10000
+              },
+              "cleanUp": {
+                "type": "string",
+                "enum": [
+                  "wholeBrowser",
+                  "onlyTab"
+                ],
+                "enumDescriptions": [
+                  "Close the browser",
+                  "Close the page"
+                ],
+                "description": "What to close at the end.",
+                "default": "wholeBrowser"
+              },
+              "cwd": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The folder in which the browser starts.",
+                "default": null
+              },
+              "env": {
+                "type": "object",
+                "description": "Environment variables for the browser. The value `null` removes one.",
+                "default": {},
+                "additionalProperties": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "includeDefaultArgs": {
+                "type": "boolean",
+                "description": "Start the browser with the usual arguments of the debugger. They turn off its first steps and its services.",
+                "default": true
+              },
+              "port": {
+                "type": "number",
+                "description": "A port where other tools can reach the browser, too. The debugger itself needs none.",
+                "default": 9222
+              },
+              "runtimeArgs": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Arguments for the browser.",
+                "default": []
+              },
+              "runtimeExecutable": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The edition of Edge, `stable`, `beta`, `dev` or `canary`, or the path of a program.",
+                "default": "stable"
+              },
+              "server": {
+                "type": "object",
+                "description": "A server to start before the page: a configuration with a `program` for Node.js, or with a `command` for the terminal.",
+                "default": {
+                  "command": "npm start"
+                }
+              },
+              "userDataDir": {
+                "type": [
+                  "string",
+                  "boolean"
+                ],
+                "description": "The folder with the profile of the browser. With `true` it has one of its own for each folder. With `false` it takes the usual one, which new browsers refuse to debug.",
+                "default": true
+              }
+            }
+          },
+          "attach": {
+            "required": [],
+            "properties": {
+              "address": {
+                "type": "string",
+                "description": "The computer with the browser.",
+                "default": "localhost"
+              },
+              "port": {
+                "type": "number",
+                "description": "The port of the browser. Start it with `--remote-debugging-port`.",
+                "default": 9222
+              },
+              "url": {
+                "type": "string",
+                "description": "The page to debug."
+              },
+              "urlFilter": {
+                "type": "string",
+                "description": "Which pages to debug. A star stands for any text.",
+                "default": "localhost:*/*"
+              },
+              "targetSelection": {
+                "type": "string",
+                "enum": [
+                  "automatic",
+                  "pick"
+                ],
+                "enumDescriptions": [
+                  "All pages that fit",
+                  "Ask"
+                ],
+                "description": "Which pages to debug if there are several.",
+                "default": "automatic"
+              },
+              "webRoot": {
+                "type": "string",
+                "description": "The folder that the server shows. The debugger finds the files of a page there.",
+                "default": "${workspaceFolder}"
+              },
+              "pathMapping": {
+                "type": "object",
+                "description": "Starts of addresses, and the folders where their files are.",
+                "default": {
+                  "/static": "${workspaceFolder}/static"
+                },
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "disableNetworkCache": {
+                "type": "boolean",
+                "description": "Load files again, even if the browser has them already.",
+                "default": true
+              },
+              "resolveSourceMapLocations": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "string"
+                },
+                "description": "Patterns for the files whose source maps the debugger reads.",
+                "default": null
+              },
+              "showAsyncStacks": {
+                "type": "boolean",
+                "description": "Show the async calls that led to the current call stack.",
+                "default": true
+              },
+              "skipFiles": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Patterns for files that the debugger skips. They can also be addresses.",
+                "default": [
+                  "${workspaceFolder}/node_modules/**"
+                ]
+              },
+              "smartStep": {
+                "type": "boolean",
+                "description": "Step through generated code that no source file has.",
+                "default": true
+              },
+              "sourceMapPathOverrides": {
+                "type": "object",
+                "description": "Names in source maps, and where these files are.",
+                "default": {
+                  "webpack:///src/*": "${webRoot}/*"
+                },
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "sourceMaps": {
+                "type": "boolean",
+                "description": "Use source maps if they exist.",
+                "default": true
+              },
+              "timeout": {
+                "type": "number",
+                "description": "Milliseconds to wait for the browser.",
+                "default": 10000
+              },
+              "restart": {
+                "description": "Try to connect again after the connection to the program is lost. `true` tries it once a second.",
+                "default": true,
+                "anyOf": [
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "delay": {
+                        "type": "number",
+                        "minimum": 0,
+                        "default": 1000,
+                        "description": "Milliseconds between two attempts."
+                      },
+                      "maxAttempts": {
+                        "type": "number",
+                        "minimum": 0,
+                        "default": 10,
+                        "description": "How often to try it."
+                      }
+                    }
+                  }
+                ]
+              },
+              "remoteHostHeader": {
+                "type": "string",
+                "description": "A `Host` header for the connection to the inspector."
               }
             }
           }

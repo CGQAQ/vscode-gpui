@@ -1,5 +1,21 @@
 # Milestones
 
+## 0.799.0
+
+You can [debug pages in Chrome and Edge](docs/debugging-pages.md) without an extension. Open an HTML file and press F5, or choose **Debug: Open Link** for an address. The [debugger for JavaScript](docs/debugging-javascript.md) from 0.796.0 now does this as well:
+
+- Breakpoints work in your own files, also in TypeScript and in bundles. The debugger finds them with `webRoot`, `pathMapping` and source maps.
+- Frames of other sites, new pages, workers and service workers are in the call stack, too.
+- A configuration can start the server first. The page waits until it answers.
+- It connects to a browser that runs already, if that one has a port for it.
+- A server that is ready can open its page with the debugger. See [Open the page of a server](docs/debugging.md#open-the-page-of-a-server).
+
+The browser has a profile of its own for each folder, so it doesn't touch yours.
+
+If several programs run and one of them stops, Run and Debug switches to it. Until now it stayed with the one that started last. A program that is paused already keeps its place.
+
+If several debuggers know the language of the open file, F5 asks which one you mean.
+
 ## 0.798.0
 
 [Diagrams](docs/markdown.md#diagrams) in Markdown are drawn, in the preview of a file and in notebooks. Write them as for Mermaid, in a block of code with the language `mermaid`. The app draws 22 kinds by itself: flowcharts, sequences, classes, states, plans, mind maps, charts and more. It needs no extension and no connection.

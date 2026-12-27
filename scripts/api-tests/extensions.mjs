@@ -86,7 +86,7 @@ export const extensions = {
   },
   'markdown-language-features': {
     workspace: 'test-workspace', alias: markdown,
-    packages: { markdownEditorProtocol: protocol, '@vscode/markdown-it-katex': 'throw new Error("The app does not have it.");' },
+    packages: { markdownEditorProtocol: protocol, '@vscode/markdown-it-katex': "exports.default = require('./src/formulas/markdown.mjs').formulas;" },
     left: [[/^(?:markdownEditor|lazyCodeBlock)/, editor]],
   },
   'typescript-language-features': {

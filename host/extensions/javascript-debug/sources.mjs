@@ -5,6 +5,7 @@ import { basename, dirname, isAbsolute, join, normalize, relative, resolve } fro
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { expression, matcher, slashes } from './glob.mjs';
 import { SourceMap } from './source-map.mjs';
+import { INNER, isAddress, Web } from './web.mjs';
 
 const WINDOWS = process.platform === 'win32';
 // Two names that only differ in the size of letters are one file there.
@@ -20,8 +21,10 @@ const anyCase = text => [...text].map(letter).join('');
 export class Sources {
   #byKey = new Map(); #byRef = new Map(); #there = new Map();
 
-  /** `config` is the configuration of the debugger, with whole paths. */
-  constructor(config, workspace) {
+  /** `config` is the configuration of the debugger, with whole paths. Pages have an address for each file. */
+  constructor(config, workspace, { pages } = {}) {
+    this.web = pages ? new Web(config) : undefined;
+    this.webRoot = config.webRoot;
     /** Files that somebody chose to skip or to see, whatever the configuration says. */
     this.toggled = new Map();
     this.workspace = workspace;
@@ -30,12 +33,12 @@ export class Sources {
     this.overrides = Object.entries(config.sourceMapPathOverrides ?? {});
     const whole = glob => {
       const [, not, rest] = /^(!?)(.*)$/s.exec(slashes(glob));
-      return not + (/^(\*\*|\/|[a-z]:|<)/i.test(rest) || !workspace ? rest : slashes(workspace) + '/' + rest.replace(/^\.\//, ''));
+      return not + (/^(\*\*|\/|[a-z]:|<|[a-z][\w+.-]+:\/\/)/i.test(rest) || !workspace ? rest : slashes(workspace) + '/' + rest.replace(/^\.\//, ''));
     };
     this.skip = (config.skipFiles ?? []).filter(glob => typeof glob === 'string').map(whole);
     this.skips = matcher(this.skip);
     this.useMaps = config.sourceMaps !== false;
-    this.maps = matcher((config.resolveSourceMapLocations ?? ['**', '!**/node_modules/**']).map(whole));
+    this.maps = matcher((config.resolveSourceMapLocations ?? (pages ? ['**'] : ['**', '!**/node_modules/**'])).map(whole));
   }
 
   static key(path) {
@@ -53,6 +56,8 @@ export class Sources {
   /** The file for the address of a script, if it is one. */
   pathOf(url) {
     let path;
+    if (this.web && isAddress(url)) path = this.web.pathOf(url);
+    if (path) return this.#clean(path);
     if (url.startsWith('file:')) {
       const { pathname, host } = new URL(url);
       // A program on another system has paths that this one can't read.
@@ -83,24 +88,28 @@ export class Sources {
       const real = realpathSync.native(path);
       if (there === path && Sources.key(real) !== Sources.key(path)) names.push(url(real));
     } catch { /* It isn't on this computer. */ }
-    return `^(?:${names.map(anyCase).join('|')})(?:\\?.*)?$`;
+    const pages = this.web?.addresses(path, anyCase) ?? [];
+    return `^(?:${[...names.map(anyCase), ...pages].join('|')})(?:[?#].*)?$`;
   }
 
   /** What V8 must pass over by itself: the scripts whose address fits. */
   get hiddenScripts() {
     const chosen = [...this.toggled].filter(([source]) => source.path).map(([source, skip]) => ({ not: !skip, text: this.addresses(source.path).slice(1, -1) }));
-    if (!this.skip.length && !chosen.length) return [];
+    const inner = this.web ? ['^' + INNER] : [];
+    if (!this.skip.length && !chosen.length) return inner;
     const parts = [...this.skip.map(glob => {
       const not = glob.startsWith('!'), text = not ? glob.slice(1) : glob;
       if (text.startsWith(INTERNALS)) return { not, text: 'node:.*' };
-      const start = text.startsWith('**') ? '' : text.startsWith('/') ? 'file:\\/\\/' : 'file:\\/\\/\\/';
-      return { not, text: start + expression(text, c => anyCase(/[a-z:/]/i.test(c) ? c : encodeURI(c))) };
+      const start = text.startsWith('**') || isAddress(text) ? '' : text.startsWith('/') ? 'file:\\/\\/' : 'file:\\/\\/\\/';
+      const letter = c => anyCase(/[a-z:/]/i.test(c) ? c : encodeURI(c));
+      const all = [start + expression(text, letter), ...this.web?.patterns(text, letter) ?? []];
+      return { not, text: all.length > 1 ? `(?:${all.join('|')})` : all[0] };
     }), ...chosen];
     // The last one that fits decides.
-    return parts.flatMap(({ not, text }, i) => {
+    return [...inner, ...parts.flatMap(({ not, text }, i) => {
       const later = parts.slice(i + 1).filter(part => part.not).map(part => `(?!${part.text}$)`);
       return not ? [] : [`^${later.join('')}${text}$`];
-    });
+    })];
   }
 
   #keep(key, make) {
@@ -120,6 +129,12 @@ export class Sources {
   ofScript(script) {
     const { url, path, target, id } = script;
     if (path) return this.#keep(Sources.key(path), () => ({ path, name: basename(path), key: Sources.key(path), text: () => target.textOf(id) }));
+    if (isAddress(url)) {
+      const source = this.#ofAddress(url);
+      // The page can have loaded it again. A part of a page has the text of the whole page.
+      if (!source.made) source.text = () => script.inside ? target.pageOf(script) : target.textOf(id);
+      return source;
+    }
     const name = url.startsWith('node:') ? `${INTERNALS}/${url.slice(5)}` : `<eval>/${url || 'VM' + id}`;
     return this.#keep(url.startsWith('node:') ? url : `${target.id}:${id}`, () => ({
       name: name.replace(/^.*\//, m => m === '<eval>/' ? '' : m).trim(), shown: name, url, script, inner: url.startsWith('node:'),
@@ -127,18 +142,45 @@ export class Sources {
     }));
   }
 
+  /** A source that is only somewhere on the web. */
+  #ofAddress(url, text) {
+    const key = 'web:' + url;
+    return this.#keep(key, () => {
+      const { pathname, host } = URL.parse(url) ?? { pathname: url, host: url };
+      return { name: pathname.split('/').findLast(Boolean) ?? host, shown: url, url, key, text: async () => text };
+    });
+  }
+
   /** The source that a map names. */
   ofMap(map, index) {
     const { name, text } = map.sources[index];
     map.found ??= [];
     return map.found[index] ??= (() => {
-      const path = this.#resolve(name, map.base);
+      const path = isAddress(map.base) ? this.#resolveOnPage(name, map) : this.#resolve(name, map.base);
+      if (isAddress(path)) {
+        const source = this.#ofAddress(path, text);
+        // No script has this address, so only the map leads to it.
+        source.made = true;
+        source.text = async () => text;
+        return source;
+      }
       return this.#keep(Sources.key(path), () => ({ path, name: basename(path), key: Sources.key(path), text: async () => text }));
     })();
   }
 
-  #resolve(name, base) {
-    const root = this.workspace ?? dirname(base);
+  /** A name of a map on a page. The files can be beside the one that was built, or on the server. */
+  #resolveOnPage(name, { base, beside }) {
+    const known = this.#named(name, this.webRoot ?? this.workspace);
+    if (known) return known;
+    if (isAbsolute(name) && this.#exists(name)) return this.#clean(name);
+    const local = beside && this.#clean(resolve(dirname(beside), name));
+    if (local && this.#exists(local)) return local;
+    const url = URL.parse(name, base)?.href ?? name;
+    return this.pathOf(url) ?? local ?? url;
+  }
+
+  /** The file for a name that says where it is, or that a tool has made. */
+  #named(name, root) {
     for (const [pattern, place] of this.overrides) {
       const [head, tail] = pattern.split('*');
       if (tail === undefined ? name !== pattern : !name.startsWith(head) || !name.endsWith(tail)) continue;
@@ -147,9 +189,17 @@ export class Sources {
     const [, packed] = /^(?:webpack|turbopack|rspack):\/\/[^/]*\/(.*?)(?:\?\w*)?$/.exec(name) ?? [];
     if (packed !== undefined) {
       if (/^([a-z]:)?\//i.test(packed) || /^[a-z]:/i.test(packed)) return this.#clean(packed);
-      return this.#clean(resolve(root, packed.replace(/^\.\/~\//, 'node_modules/').replace(/^(\[project]|\(\w+\))\//, '')));
+      const way = packed.replace(/^\.\/~\//, 'node_modules/').replace(/^(\[project]|\(\w+\))\//, '');
+      const path = this.#clean(resolve(root, way)), other = this.workspace && this.#clean(resolve(this.workspace, way));
+      // The folder that a server shows is often not the one with the sources.
+      return other && !this.#exists(path) && this.#exists(other) ? other : path;
     }
     if (/^file:/.test(name)) return this.pathOf(name) ?? name;
+  }
+
+  #resolve(name, base) {
+    const known = this.#named(name, this.workspace ?? dirname(base));
+    if (known) return known;
     const path = resolve(dirname(base), name);
     let decoded = path;
     try { decoded = resolve(dirname(base), decodeURIComponent(name)); } catch { /* The name has a percent sign. */ }
@@ -163,19 +213,28 @@ export class Sources {
 
   /** The map of a script, if it has one and may use it. */
   async load(script) {
-    const { mapUrl, path } = script;
-    if (!mapUrl || !this.useMaps || !path || !this.maps(path)) return;
+    const { mapUrl, path, url } = script, onPage = this.web && isAddress(url);
+    if (!mapUrl || !this.useMaps || !(path || onPage) || !this.maps(path ?? url)) return;
     try {
-      let text, base = path;
+      let text, base = onPage ? url : path, beside = path;
       const [, coded, data] = /^data:[^,]*?(;base64)?,(.*)$/s.exec(mapUrl) ?? [];
       if (data !== undefined) text = coded ? Buffer.from(data, 'base64').toString() : decodeURIComponent(data);
-      else if (/^https?:/.test(mapUrl)) return;
+      else if (onPage) {
+        base = new URL(mapUrl, url).href;
+        beside = this.pathOf(base) ?? (path && resolve(dirname(path), decodeURI(mapUrl)));
+        text = await script.target.fetch(base).catch(error => {
+          // The server doesn't always send what the build has written.
+          if (beside && existsSync(beside)) return readFileSync(beside, 'utf8');
+          throw error;
+        });
+      } else if (/^https?:/.test(mapUrl)) return;
       else {
         base = /^file:/.test(mapUrl) ? this.pathOf(mapUrl) : resolve(dirname(path), decodeURI(mapUrl));
         text = readFileSync(base, 'utf8');
       }
       const map = new SourceMap(JSON.parse(text.replace(/^\)]}'[^\n]*\n/, '')));
       map.base = base;
+      map.beside = beside;
       return map;
     } catch (error) {
       return { problem: `Could not read source map for ${script.url}: ${error.message}` };

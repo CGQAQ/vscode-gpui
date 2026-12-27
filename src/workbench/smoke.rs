@@ -998,6 +998,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = js_debug_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_PAGE_DEBUG_PROBE").is_some() {
+        let launch = page_debug_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_NPM_SCRIPTS_PROBE").is_some() {
         let launch = npm_scripts_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -3100,6 +3104,8 @@ mod offline_rollback;
 mod output_views;
 #[path = "smoke/own_notebooks.rs"]
 mod own_notebooks_probe;
+#[path = "smoke/page_debug.rs"]
+mod page_debug_probe;
 #[path = "smoke/page_diffs.rs"]
 mod page_diffs_probe;
 #[path = "smoke/page_rights.rs"]
@@ -4695,6 +4701,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_JS_DEBUG_PROBE").is_some() {
         js_debug_probe::exercise(&view, cx, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_PAGE_DEBUG_PROBE").is_some() {
+        page_debug_probe::exercise(&view, cx, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_NPM_SCRIPTS_PROBE").is_some() {

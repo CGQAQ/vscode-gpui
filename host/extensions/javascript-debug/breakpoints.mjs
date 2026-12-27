@@ -101,6 +101,20 @@ export class Breakpoints {
     for (const { points } of this.files.values()) for (const point of points) point.places.delete(target);
   }
 
+  /** A page has another document now. The places in the scripts of the old one are gone. */
+  cleared(target, scripts) {
+    for (const { points } of this.files.values()) {
+      for (const { places } of points) {
+        const ids = places.get(target);
+        for (const [id, { at }] of ids ?? []) {
+          if (!scripts.has(at?.scriptId)) continue;
+          ids.delete(id);
+          void target.channel.tell('Debugger.removeBreakpoint', { breakpointId: id });
+        }
+      }
+    }
+  }
+
   #ids(target, point) {
     if (!point.places.has(target)) point.places.set(target, new Map());
     return point.places.get(target);
@@ -109,7 +123,7 @@ export class Breakpoints {
   async #place(target, point) {
     if (point.problem) return;
     const { source, condition } = point, jobs = [];
-    const where = source.path ? { urlRegex: this.sources.addresses(source.path) } : source.url && { url: source.url };
+    const where = source.path ? { urlRegex: this.sources.addresses(source.path) } : source.url && !source.made && { url: source.url };
     if (where) {
       jobs.push(target.channel.call('Debugger.setBreakpointByUrl', { ...where, lineNumber: point.line, columnNumber: point.column, condition })
         .then(({ breakpointId, locations }) => {
@@ -117,7 +131,7 @@ export class Breakpoints {
           return Promise.all(locations.map(place => this.#bound(target, point, place, true)));
         }));
     }
-    if (source.path && !/\.[cm]?js$/i.test(source.path)) jobs.push(this.#early(target, source));
+    if (source.path && !target.page && !/\.[cm]?js$/i.test(source.path)) jobs.push(this.#early(target, source));
     for (const script of target.scripts.values()) if (script.map?.sources) jobs.push(this.#inMap(target, script, point));
     // The same place can have a breakpoint already, which then stops there.
     await Promise.allSettled(jobs);

@@ -1,4 +1,4 @@
-# Debug JavaScript and TypeScript
+# Debug JavaScript and TypeScript in Node.js
 
 - [Start](#start)
 - [The debug terminal](#the-debug-terminal)
@@ -8,7 +8,7 @@
 - [Files that you don't want to see](#files-that-you-dont-want-to-see)
 - [What is missing](#what-is-missing)
 
-The app has its own debugger for programs that run in [Node.js](https://nodejs.org). You need Node.js on your `PATH`, but no extension. The page [Debugging](debugging.md) explains breakpoints, values and the Debug Console.
+The app has its own debugger for programs that run in [Node.js](https://nodejs.org). You need Node.js on your `PATH`, but no extension. The page [Debugging](debugging.md) explains breakpoints, values and the Debug Console. For what runs in a browser, see [Debug pages in Chrome and Edge](debugging-pages.md).
 
 The debugger is in the list of [built-in extensions](built-in-extensions.md) as **JavaScript Debugger**. It is off in [Restricted Mode](trust.md), because it runs the code of the folder. If you install the debugger of VS Code (`ms-vscode.js-debug`), that one takes its place.
 
@@ -91,6 +91,5 @@ Right-click a line of the call stack and choose **Toggle Skipping this File** to
 
 ## What is missing
 
-- The debugger is only for Node.js. For pages in Chrome and Edge, install an extension that can debug them.
 - If a file is an ES module, an exception outside of its functions doesn't count as uncaught. Node.js catches it first and prints it. Turn on **Caught Exceptions** to stop there.
 - There are no performance profiles.

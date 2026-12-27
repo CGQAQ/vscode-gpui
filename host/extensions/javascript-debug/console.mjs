@@ -9,7 +9,7 @@ export class Console {
   constructor(debug) { this.debug = debug; }
 
   /** The first place of a stack that is code of the user. */
-  async #place(target, stack) {
+  async place(target, stack) {
     for (const frame of stack?.callFrames ?? []) {
       if (frame.url.startsWith(OWN) || frame.url.startsWith('node:')) continue;
       const at = await target.locate(frame);
@@ -25,7 +25,7 @@ export class Console {
     if (type === 'table') return void (this.table = true);
     if (again && !this.table) return;
     this.table = false;
-    const place = await this.#place(target, stackTrace);
+    const place = await this.place(target, stackTrace);
     const say = body => debug.output({ ...place, ...body });
     switch (type) {
       case 'clear': return say({ category: 'console', output: '\x1b[2J' });
@@ -59,7 +59,7 @@ export class Console {
     let output = `${text}${said ? ' ' + said : ''}`;
     if (exception?.subtype !== 'error') output += await this.#lines(target, stackTrace);
     output = await this.mapped(target, output);
-    let place = await this.#place(target, stackTrace);
+    let place = await this.place(target, stackTrace);
     if (!place && url) {
       const path = this.debug.sources.pathOf(url);
       if (path) place = { source: { path, name: path.split(/[\\/]/).pop() }, line: lineNumber + 1, column: columnNumber + 1 };
@@ -71,12 +71,13 @@ export class Console {
   async mapped(target, text) {
     const scripts = new Map();
     for (const script of target.scripts.values()) {
-      if (!script.path || !script.mapUrl) continue;
+      // A page only knows addresses. Those of files say where they are.
+      if (!script.path || !(script.mapUrl || (target.page && script.url !== script.path))) continue;
       scripts.set(script.url, script);
       scripts.set(slashes(script.path).toLowerCase(), script);
     }
     if (!scripts.size) return text;
-    const parts = await Promise.all(text.split(/((?:file:\/\/)?(?:[a-z]:)?[\\/][^\n()]*?:\d+:\d+)/i).map(async (part, i) => {
+    const parts = await Promise.all(text.split(/((?:https?:\/\/[^\s()/]+|(?:file:\/\/)?(?:[a-z]:)?)[\\/][^\n()]*?:\d+:\d+)/i).map(async (part, i) => {
       if (!(i % 2)) return part;
       const [, url, line, column] = /^(.*):(\d+):(\d+)$/.exec(part);
       const script = scripts.get(url) ?? scripts.get(slashes(url).toLowerCase());

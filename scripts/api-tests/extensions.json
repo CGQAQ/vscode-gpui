@@ -42,12 +42,6 @@
     ]
   },
   {
-    "why": "The preview shows no formulas yet.",
-    "tests": [
-      "markdown-language-features/pasteUrl.test.ts > createEditAddingLinksForUriList > shouldInsertMarkdownLinkByDefault > Smart should be disabled in math blocks"
-    ]
-  },
-  {
     "why": "A file that opens again counts its versions from another number than in VS Code. What TypeScript answers is the same.",
     "tests": [
       "typescript-language-features/smoke/documentSymbol.test.ts > TypeScript Document Symbols > should refresh symbols when a document is reopened after an external edit",

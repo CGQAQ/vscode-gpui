@@ -2,120 +2,22 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { createServer } from 'node:net';
-import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { buildSync, transformSync } from 'esbuild';
-import { Debug } from '../extensions/javascript-debug/adapter.mjs';
 import { logCode } from '../extensions/javascript-debug/breakpoints.mjs';
 import { ownerBefore } from '../extensions/javascript-debug/completions.mjs';
 import { matcher } from '../extensions/javascript-debug/glob.mjs';
 import { listenFor, newAddress, readEnvironment, variables, words } from '../extensions/javascript-debug/launch.mjs';
 import { SourceMap } from '../extensions/javascript-debug/source-map.mjs';
 import { format } from '../extensions/javascript-debug/values.mjs';
+import { Client, files } from './js-debug-client.mjs';
 
 const require = createRequire(import.meta.url);
 const same = path => process.platform === 'win32' ? path.toLowerCase() : path;
-
-/** A folder with these files. */
-function files(t, texts) {
-  const dir = realpathSync.native(mkdtempSync(join(tmpdir(), 'gpui-js-debug-')));
-  t.after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 }));
-  for (const [name, text] of Object.entries(texts)) {
-    mkdirSync(dirname(join(dir, name)), { recursive: true });
-    writeFileSync(join(dir, name), text);
-  }
-  return { dir, at: name => join(dir, name) };
-}
-
-class Client {
-  events = []; output = ''; asked = []; #seq = 0; #waiting = new Map(); #at = new Map(); #look = new Set();
-
-  constructor(t, host) {
-    this.debug = new Debug(message => {
-      if (message.type === 'response') return this.#waiting.get(message.request_seq)(message);
-      if (message.type === 'request') return this.onRequest(message);
-      this.events.push(message);
-      if (message.event === 'output') this.output += message.body.output;
-      for (const look of [...this.#look]) look();
-    }, host);
-    t.after(() => this.debug.config && this.send('disconnect', { terminateDebuggee: true }).catch(() => {}));
-  }
-
-  send(command, args) {
-    return new Promise((resolve, reject) => {
-      const seq = ++this.#seq;
-      this.#waiting.set(seq, ({ success, body, message }) => success ? resolve(body) : reject(new Error(message)));
-      void this.debug.receive({ seq, type: 'request', command, arguments: args });
-    });
-  }
-
-  until(find) {
-    return new Promise((resolve, reject) => {
-      const look = () => {
-        const found = find();
-        if (found === undefined) return;
-        this.#look.delete(look);
-        clearTimeout(limit);
-        resolve(found);
-      };
-      const limit = setTimeout(() => reject(new Error('Waited in vain. Output: ' + this.output)), 20000);
-      this.#look.add(look);
-      look();
-    });
-  }
-
-  /** The next event of a kind. */
-  next(name) {
-    return this.until(() => {
-      const from = this.#at.get(name) ?? 0, i = this.events.findIndex((event, i) => i >= from && event.event === name);
-      if (i < 0) return;
-      this.#at.set(name, i + 1);
-      return this.events[i].body ?? {};
-    });
-  }
-
-  says(text) { return this.until(() => this.output.includes(text) || undefined); }
-
-  async start(config, { breakpoints = {}, filters = [], filterOptions } = {}) {
-    await this.send('initialize', {});
-    const begun = this.send(config.request, { type: 'node', skipFiles: ['<node_internals>/**'], ...config });
-    begun.catch(() => {});
-    await this.next('initialized');
-    for (const [path, rows] of Object.entries(breakpoints)) await this.breakpoints(path, rows);
-    await this.send('setExceptionBreakpoints', { filters, filterOptions });
-    await this.send('configurationDone');
-    await begun;
-  }
-
-  async breakpoints(path, rows) {
-    const all = rows.map(row => typeof row === 'number' ? { line: row } : row);
-    return (await this.send('setBreakpoints', { source: { path }, breakpoints: all })).breakpoints;
-  }
-
-  /** The next stop, with its frames. */
-  async stop() {
-    const event = await this.next('stopped');
-    const { stackFrames } = await this.send('stackTrace', { threadId: event.threadId });
-    const [top] = stackFrames;
-    return { ...event, frames: stackFrames, top, frameId: top.id, place: `${top.name} ${top.source?.name}:${top.line}` };
-  }
-
-  async go(command, stop) {
-    await this.send(command, { threadId: stop.threadId });
-    return this.stop();
-  }
-
-  async value(expression, frameId, context = 'watch') { return (await this.send('evaluate', { expression, frameId, context })).result; }
-
-  async inside(variablesReference, more) {
-    const { variables } = await this.send('variables', { variablesReference, ...more });
-    return Object.fromEntries(variables.map(({ name, value }) => [name, value]));
-  }
-}
 
 test('a program stops where it should and shows what it knows', async t => {
   const { dir, at } = files(t, { 'app.js': `const list = [1, 2, 3];

@@ -166,7 +166,7 @@ Ctrl+Shift+F [searches all files](docs/search.md), and Ctrl+Shift+H replaces. A 
 
 ### Run and debug
 
-Open a file for Node.js, press F9 for a breakpoint and F5 to start. [JavaScript and TypeScript](docs/debugging-javascript.md) need no extension. For other languages, install one with a debugger. The [debugging guide](docs/debugging.md) covers breakpoints, values, the call stack, the console and several programs at once.
+Open a file for Node.js, press F9 for a breakpoint and F5 to start. [JavaScript and TypeScript](docs/debugging-javascript.md) need no extension, and neither do [pages in Chrome and Edge](docs/debugging-pages.md). For other languages, install one with a debugger. The [debugging guide](docs/debugging.md) covers breakpoints, values, the call stack, the console and several programs at once.
 
 ![Local Counter debugging session with breakpoints, stack, variables and console](docs/debug.png)
 

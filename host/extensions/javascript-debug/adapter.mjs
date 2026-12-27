@@ -1,9 +1,12 @@
-// A debugger for programs that run in Node.js. It speaks the Debug Adapter
-// Protocol to the editor and the protocol of the inspector to the program.
+// A debugger for programs that run in Node.js, and for pages in a browser. It
+// speaks the Debug Adapter Protocol to the editor and the protocol of the
+// inspector to the program.
 import { Breakpoints } from './breakpoints.mjs';
+import { kindOfBrowser } from './browser.mjs';
 import { connect } from './channel.mjs';
 import { completions } from './completions.mjs';
 import { Console } from './console.mjs';
+import { Pages } from './pages.mjs';
 import { Program } from './program.mjs';
 import { Sources } from './sources.mjs';
 import { Target } from './target.mjs';
@@ -85,12 +88,13 @@ export class Debug {
   /** Takes the configuration, and waits until the editor has sent all breakpoints. */
   async begin(config, start) {
     this.config = config;
-    this.sources = new Sources(config, config.__workspace ?? config.cwd);
+    const pages = Boolean(kindOfBrowser(config.type));
+    this.sources = new Sources(config, config.__workspace ?? config.cwd, { pages });
     this.console = new Console(this);
     this.breakpoints = new Breakpoints(this.sources, () => [...this.targets].filter(target => target.started), breakpoint => this.event('breakpoint', { reason: 'changed', breakpoint }));
     // Whether a mistake in a condition is a reason to stop.
     this.breakpoints.stops = config.breakOnConditionalError;
-    this.program = new Program(this);
+    this.program = pages ? new Pages(this) : new Program(this);
     this.event('initialized');
     await this.configured;
     try {
@@ -102,10 +106,10 @@ export class Debug {
   }
 
   /** A new thread. `about` has what is known of its program. */
-  async join(channel, about) {
-    const target = new Target(this, channel, about);
+  async join(channel, about, Kind = Target) {
+    const target = new Kind(this, channel, about);
     const name = about.script?.replace(/^file:\/+/, '').split(/[\\/]/).pop();
-    target.name = about.parent ? about.title && name ? `${about.title} ${name}` : about.title || name || 'Worker'
+    target.name ??= about.parent ? about.title && name ? `${about.title} ${name}` : about.title || name || 'Worker'
       : `${name || (about.port ? 'Remote Process' : 'node')}${about.pid ? ` [${about.pid}]` : about.port ? ` [${about.port}]` : ''}`;
     this.targets.add(target);
     this.event('thread', { reason: 'started', threadId: target.id });
@@ -129,7 +133,7 @@ export class Debug {
     this.breakpoints.drop(target);
     this.left(target);
     this.event('thread', { reason: 'exited', threadId: target.id });
-    for (const script of target.scripts.values()) this.#unload(script);
+    for (const script of target.scripts.values()) this.unload(script);
     if (!target.parent) void this.program.gone();
   }
 
@@ -162,7 +166,7 @@ export class Debug {
     }
   }
 
-  #unload(script) {
+  unload(script) {
     // Files stay in the list, and texts without a file go with their thread.
     const source = script.path ? undefined : this.sources.ofScript(script);
     if (source && !source.inner && this.#known.delete(source)) this.event('loadedSource', { reason: 'removed', source: this.sources.describe(source) });
@@ -421,7 +425,10 @@ const requests = {
     await Promise.all([...this.targets].filter(target => target.started).map(target => target.pauseOnExceptions()));
     return {};
   },
-  threads() { return { threads: [...this.targets].map(({ id, name }) => ({ id, name })) }; },
+  async threads() {
+    await Promise.all([...this.targets].map(target => target.rename?.()));
+    return { threads: [...this.targets].map(({ id, name }) => ({ id, name })) };
+  },
   stackTrace(args) { return this.stack(args); },
   scopes(args) { return this.scopes(args); },
   variables(args) { return this.variables(args); },

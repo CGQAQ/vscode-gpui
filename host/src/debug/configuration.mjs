@@ -7,6 +7,7 @@ import { folderAround } from '../tasks/computer.mjs';
 import { programPaths, unresolved } from '../tasks/configuration.mjs';
 import { hostTokens } from '../tasks/inputs.mjs';
 import { isSame, platformOptions, targetOf, visible } from './choices.mjs';
+import { isServerOf, showsPage } from './pages.mjs';
 
 // DAP startDebugging reuses the requesting adapter. Apply platform overrides
 // first so they cannot silently switch the reviewed request or debugger type.
@@ -117,12 +118,15 @@ function problemOf({ type, request }, types) {
 export function launchPicker({ workspace, computer, contributions, types, isOn, adapterFor, request, resolveInputs, resolveVariables, activate, api, providers, sessions, choices, chosen, language }) {
   const { scopeLabel, options: optionsOf } = choices;
 
-  /** The debugger for the open file, if only one knows its language and can start without a configuration. */
-  async function guess() {
-    const [found, other] = contributions.filter(item => isOn(item) && item.languages?.includes(language()));
-    if (!found || other) return;
-    await activate('onDebugResolve:' + found.type);
-    return [...providers.values()].some(({ resolve, type }) => resolve && type === found.type) ? found.type : undefined;
+  /** The debugger for the open file that can start without a configuration. With several of them the user chooses, and `null` means none. */
+  async function guess(token) {
+    const known = contributions.filter(item => isOn(item) && item.languages?.includes(language()));
+    for (const { type } of known) await activate('onDebugResolve:' + type);
+    const found = known.filter(item => [...providers.values()].some(({ resolve, type }) => resolve && type === item.type));
+    if (found.length < 2) return found.length === known.length ? found[0]?.type : undefined;
+    const items = found.map(({ label, type }, handle) => ({ label: label || type, handle }));
+    const answer = await request({ type: 'pick', title: 'Select debugger', items }, token);
+    return answer.ok ? found[answer.value]?.type ?? null : null;
   }
 
   return async ({ file: key, requested, folderUri, noDebug, startedByUser, wanted, fills, written, browses, query }, token) => {
@@ -141,7 +145,8 @@ export function launchPicker({ workspace, computer, contributions, types, isOn, 
     let guessed;
     if (!options.length && !requested) {
       await activate('onDebug');
-      guessed = browses || !language() ? undefined : await guess();
+      guessed = browses || !language() ? undefined : await guess(token);
+      if (guessed === null) return;
     }
     if (!options.length && !requested && !guessed) {
       await activate('onDebugInitialConfigurations');
@@ -160,8 +165,10 @@ export function launchPicker({ workspace, computer, contributions, types, isOn, 
       : visible(options);
     if (!shown.length && !browses && !guessed) throw new Error('Add a configuration to .vscode/launch.json for your debugger extension.');
     // The user started this one by its name, or wrote it in a shortcut, so there is nothing to ask.
-    // The debugger of this project attaches to a program that somebody has started in its terminal.
-    const own = requested?.__program && requested.request === 'attach' && SCRIPTS.includes(requested.type);
+    // The debugger of this project attaches to a program that somebody has started in its terminal,
+    // shows the page of a server that is ready, and starts the server of a page.
+    const own = showsPage(requested) || [...sessions.values()].some(({ dto }) => isServerOf(dto.configuration, requested)) ||
+      requested?.__program && requested.request === 'attach' && SCRIPTS.includes(requested.type);
     const choice = guessed ? { config: {}, folder: active, guessed } : written || own ? shown[0] : shown.find(item => isSame(item, wanted)) ?? await choices.choose(shown, {
       browses, query, placeholder: 'Choose a trusted configuration to start' }, token);
     if (!choice) return;

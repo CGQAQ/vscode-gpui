@@ -9,7 +9,7 @@
 
 Shortcuts are for Windows unless noted. The settings below are also in Settings and can differ for each language.
 
-[JavaScript and TypeScript](debugging-javascript.md) work at once. For another language, install an extension with a debugger first.
+[JavaScript and TypeScript](debugging-javascript.md) work at once, also [in pages](debugging-pages.md) in Chrome and Edge. For another language, install an extension with a debugger first.
 
 ## Breakpoints
 
@@ -415,12 +415,13 @@ A server often writes its address when it is ready, such as `listening on port 3
 }
 ```
 
-The part in parentheses replaces `%s`. You are asked before the page opens.
+The part in parentheses replaces `%s`. You are asked before a page opens without the debugger.
 
 | `action` | What happens |
 | --- | --- |
 | `openExternally` | The page opens in your browser |
 | `openIntegratedBrowser` | The page opens in a [browser tab](browser.md) of the editor |
+| `debugWithChrome`, `debugWithEdge` | The page opens in that browser [with the debugger](debugging-pages.md). `webRoot` can name its folder |
 | `startDebugging` | The configuration with the name in `name` starts |
 
-The other actions of VS Code open the page in Chrome or Edge with a debugger. They need an extension that can debug pages.
+With `"killOnServerStop": true`, the last two end together with the server.

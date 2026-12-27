@@ -106,7 +106,7 @@ export class Session {
   /** The epoch from which on the console evaluates at the same place. */
   #place = 0;
 
-  constructor({ api, send, computer, menus, visualizers, terminals, generated, handle, config, folderUri, scope, publish, focused, setInlineFrame, startChild, showsLazy, configure, syncSource, changing, breakpointEvent, pointHit, revealSource, registerModes, createLoadedSources, createExceptions, ended }) {
+  constructor({ api, send, computer, menus, visualizers, terminals, generated, handle, config, folderUri, scope, publish, focused, claim, setInlineFrame, startChild, showsLazy, configure, syncSource, changing, breakpointEvent, pointHit, revealSource, registerModes, createLoadedSources, createExceptions, ended }) {
     this.api = api;
     // The one that the program runs on.
     this.computer = computer;
@@ -118,6 +118,7 @@ export class Session {
     this.scope = scope;
     this.publish = publish;
     this.focused = focused;
+    this.claim = claim;
     this.setInlineFrame = setInlineFrame;
     this.startChild = startChild;
     this.configure = configure;
@@ -490,6 +491,13 @@ export class Session {
     if (preserveFocusHint && this.#thread !== threadId && this.#threads.stops.has(this.#thread)) {
       this.#publishThreads();
       return;
+    }
+    // It comes to the front if nothing else is paused there.
+    if (!preserveFocusHint && this.claim()) {
+      this.exceptions.publish();
+      this.#publishDataSupport();
+      await this.api.$acceptDebugSessionActiveChanged(this.#started ? this.wire : undefined);
+      if (this.#stopping || transition !== this.#transition) return;
     }
     // A focus change replays the paused state, but only a fresh breakpoint
     // can automatically reveal Run and Debug.

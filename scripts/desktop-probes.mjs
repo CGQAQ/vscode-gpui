@@ -860,6 +860,8 @@ export const probes = [
     'Verified names, texts, values and problems in the files for settings, shortcuts, launch configurations and tasks.'],
   ['extensions', 'JS_DEBUG', 'smoke/js_debug.rs',
     'Verified a script that is debugged without a configuration, its values, console and stack, and a program in the terminal of the debugger.'],
+  ['extensions', 'PAGE_DEBUG', 'smoke/page_debug.rs',
+    'Verified a page in a browser that stops at a breakpoint, its values, its answers in the console and its end.'],
   ['extensions', 'NPM_SCRIPTS', 'smoke/npm_scripts.rs',
     'Verified the scripts of a package in the view of the built-in extension, running one, the missing debugger and links in a hover.'],
   ['extensions', 'PHP', 'smoke/php.rs',
