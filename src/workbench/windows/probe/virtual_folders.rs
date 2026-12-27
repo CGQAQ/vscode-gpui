@@ -278,7 +278,6 @@ pub(super) async fn exercise(tmp: &Path, cx: &mut AsyncApp) {
     // What would use this computer says so.
     for (id, words) in [
         ("workbench.action.tasks.build", "A task"),
-        ("workbench.action.findInFiles", "Search"),
         (file_commands::SHELL, "A terminal"),
         (file_commands::REVEAL_ACTIVE, file_commands::REVEAL_TITLE),
     ] {

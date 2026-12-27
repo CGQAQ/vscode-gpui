@@ -5,11 +5,11 @@ import { searchProviders } from './providers.mjs';
 import { textSearch } from './text.mjs';
 import { searchThere } from './there.mjs';
 
-/** `place` has the folders of the window on another computer. */
+/** `place` has the folders of the window that are not on this computer. */
 export function createSearch({ workspace, configuration, docs, ext, semantic, send, place }) {
   const virtual = searchProviders(ext, semantic);
-  const there = place && searchThere({ ...place, configuration, virtual, ext, send });
-  const isThere = folder => there && (!folder || folder.scheme === 'vscode-remote');
+  const there = searchThere({ ...place, configuration, virtual, ext, send });
+  const isThere = folder => there.has(folder);
   const findText = textSearch({ workspace, configuration, docs, ext });
   const active = new Set();
   async function local(token, fn) {
@@ -32,20 +32,26 @@ export function createSearch({ workspace, configuration, docs, ext, semantic, se
     }
     return files;
   }
+  /** Without a folder, those here and those elsewhere can both be meant. */
+  const everywhere = async (folder, here, elsewhere) => (await Promise.all([
+    !folder && there.isAlone() ? [] : here(), !folder && isThere() ? elsewhere() : []])).flat();
 
   const methods = {
     $startFileSearch(folder, options, token) {
-      if (isThere(folder)) return there.files(folder, options, token);
+      if (folder && isThere(folder)) return there.files(folder, options, token);
       if (folder && folder.scheme !== 'file') return virtual.run(folder, options, token);
       return local(token, async current => {
-        const files = await findFiles(folder, options, current);
-        return current.isCancellationRequested ? [] : files;
+        const files = await everywhere(folder, () => findFiles(folder, options, current), () => there.files(folder, options, current));
+        return current.isCancellationRequested ? [] : files.slice(0, options.maxResults ?? Infinity);
       });
     },
     $startTextSearch(query, folder, options, requestId, token) {
-      if (isThere(folder)) return there.text(query, folder, options, requestId, token);
+      if (folder && isThere(folder)) return there.text(query, folder, options, requestId, token);
       if (folder && folder.scheme !== 'file') return virtual.run(folder, options, token, query, requestId);
-      return local(token, current => findText(query, folder, options, requestId, current));
+      return local(token, async current => {
+        const ends = await everywhere(folder, () => findText(query, folder, options, requestId, current), () => there.text(query, folder, options, requestId, current));
+        return { limitHit: ends.some(({ limitHit }) => limitHit), messages: ends.flatMap(({ messages }) => messages ?? []) };
+      });
     },
     $checkExists(folders, includes, token) {
       if (folders.length && folders.every(isThere)) return there.exists(folders, includes, token);

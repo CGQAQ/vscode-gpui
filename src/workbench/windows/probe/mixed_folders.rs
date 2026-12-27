@@ -134,12 +134,32 @@ pub(super) async fn exercise(tmp: &Path, cx: &mut AsyncApp) {
     })
     .await;
 
-    // Files that are open count in searches, and all others here.
+    // One search goes through both, and Quick Open knows the names in both.
+    let later = json!(["drawer:/notes/later.txt", "needle\n"]);
+    run(cx, &item, "change", later);
     command(cx, &item, find_view::FIND);
-    let found = ["All/notes/today.txt", "here/paper.txt"];
+    let found = [
+        "All/notes/later.txt",
+        "All/notes/today.txt",
+        "here/paper.txt",
+    ];
     let found = found.map(|name| name.replace('/', std::path::MAIN_SEPARATOR_STR));
     search(cx, &item, "", &found.each_ref().map(|name| &**name)).await;
     draw(cx, &item, "mixed-folders-search");
+    with(cx, &item, |app, w, cx| app.quick_open("", w, cx));
+    with(cx, &item, |app, w, cx| {
+        let query = app.query.clone();
+        query.update(cx, |query, cx| query.replace_all("er txt", w, cx));
+    });
+    draw(cx, &item, "");
+    until(cx, &item, "names in both folders", |app, _| {
+        let rows = app.choices.iter().map(|row| &*row.title);
+        let mut rows: Vec<_> = rows.collect();
+        rows.sort_unstable();
+        app.picker.is_some() && rows == ["later.txt", "paper.txt"]
+    })
+    .await;
+    with(cx, &item, |app, w, cx| app.dismiss(w, cx));
     command(cx, &item, "explorer");
 
     // Programs start in the folder that is on a disk, without a question.
@@ -174,7 +194,6 @@ pub(super) async fn exercise(tmp: &Path, cx: &mut AsyncApp) {
     });
     for (id, words) in [
         (file_commands::SHELL, "A terminal"),
-        (file_commands::FIND, "Search"),
         (file_commands::REVEAL, file_commands::REVEAL_TITLE),
     ] {
         with(cx, &item, |app, w, cx| {
@@ -185,6 +204,13 @@ pub(super) async fn exercise(tmp: &Path, cx: &mut AsyncApp) {
             app.notices.list.clear();
         });
     }
+
+    with(cx, &item, |app, w, cx| {
+        app.file_command(file_commands::FIND, Some(today.clone()), w, cx);
+        let include = app.search.include.read(cx).value();
+        assert_eq!(include.as_ref(), "./All/notes");
+    });
+    command(cx, &item, "explorer");
 
     // Copies and moves go both ways.
     let copied = "drawer:/notes/paper.txt";
@@ -205,7 +231,7 @@ pub(super) async fn exercise(tmp: &Path, cx: &mut AsyncApp) {
         !app.explorer.busy() && later.is_file() && !row(app, "drawer:/notes/later.txt")
     })
     .await;
-    assert_eq!(fs::read_to_string(&later).unwrap(), "Paint\n");
+    assert_eq!(fs::read_to_string(&later).unwrap(), "needle\n");
     select_here(cx, &item, &later);
     with(cx, &item, |app, w, cx| app.undo_files(false, w, cx));
     draw(cx, &item, "");

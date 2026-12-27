@@ -165,20 +165,22 @@ impl Workbench {
         let revision = self.folder_changes.revision;
         let exclusions = self.workspace.excludes.clone();
         cx.spawn(async move |this, cx| {
-            let (mut names, mut problem) = (None, None);
-            if root.authority().is_some() {
-                match Self::names_there(&this, cx).await {
-                    Ok(found) => names = Some(found),
-                    Err(error) => problem = Some(format!("{error:#}")),
-                }
+            let mut names = distant::search::Names::default();
+            if root.authority().is_some() || root.has_provided() {
+                names = (Self::names_there(&this, cx).await).unwrap_or_else(|error| {
+                    distant::search::Names {
+                        note: Some(format!("{error:#}")),
+                        ..Default::default()
+                    }
+                });
             }
-            let fails = problem.is_some();
+            let problem = names.note.take();
             let index = cx.background_spawn(async move {
-                let files = match names {
-                    Some(files) => files,
-                    None if fails => vec![],
+                let mut files = match root.authority() {
+                    Some(_) => vec![],
                     None => workspace::list_files(&root, &exclusions),
                 };
+                files.append(&mut names.paths);
                 let files = files.into_iter().map(|path| Known::new(&root, path));
                 (files.collect::<Vec<_>>(), exclusions)
             });
@@ -198,6 +200,11 @@ impl Workbench {
             });
         })
         .detach();
+    }
+
+    /// Why files are missing in the lists.
+    pub(in crate::workbench) fn quick_problem(&self) -> Option<&str> {
+        self.quick.files.problem.as_deref()
     }
 
     /// The visits that can still be shown, with the texts of their rows.
@@ -241,15 +248,10 @@ impl Workbench {
         let start = list.rows.len();
         self.list_recent(&query, &mut list);
         list.group(start, "recently opened");
-        if self.is_virtual() {
-            self.quick.files.cancel();
-            if !query.is_empty() {
-                let text = "Files of a virtual folder can't be found by name yet. The Explorer shows them.";
-                list.add(Row::Note, text, "");
-            }
-            return self.show_rows(list, cx);
-        }
-        if let Some(problem) = self.quick.files.problem.clone() {
+        let problem = self.quick.files.problem.clone();
+        if let Some(problem) = &problem
+            && self.authority().is_some()
+        {
             self.quick.files.cancel();
             list.add(Row::Note, problem, "");
             return self.show_rows(list, cx);
@@ -283,6 +285,10 @@ impl Workbench {
             false => "file results",
         };
         list.group(start, label);
+        // Other folders and symbols can still have something.
+        if let Some(problem) = &problem {
+            list.add(Row::Note, problem, "");
+        }
         self.show_rows(list, cx);
     }
 

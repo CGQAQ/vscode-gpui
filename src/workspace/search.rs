@@ -189,6 +189,8 @@ pub struct Results {
     pub files: usize,
     pub lines: Option<Vec<SourceLine>>,
     pub modified: HashMap<PathBuf, SystemTime>,
+    /// Where nobody could search, and why.
+    pub note: Option<String>,
 }
 
 impl Results {
@@ -196,6 +198,21 @@ impl Results {
         Self {
             lines: query.editor.as_ref().map(|_| Vec::new()),
             ..Default::default()
+        }
+    }
+
+    /// Add what a search somewhere else has found.
+    pub fn join(&mut self, mut more: Self) {
+        let first = self.hits.len();
+        self.hits.append(&mut more.hits);
+        self.files += more.files;
+        self.truncated |= more.truncated;
+        self.modified.extend(more.modified);
+        if let Some(lines) = &mut self.lines {
+            lines.extend(more.lines.into_iter().flatten().map(|line| SourceLine {
+                file: first + line.file,
+                ..line
+            }));
         }
     }
 

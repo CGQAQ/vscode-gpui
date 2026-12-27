@@ -115,12 +115,18 @@ impl Workbench {
         if let Some(error) = &state.error {
             return error.clone();
         }
-        if !state.matches.is_empty() {
-            return format!("Search returned {}", state.result_summary());
+        let mut words = match state.matches.is_empty() {
+            true => {
+                let include = state.include.read(cx).value();
+                let exclude = state.exclude.read(cx).value();
+                nothing_found(state.only_open, include.trim(), exclude.trim())
+            }
+            false => format!("Search returned {}", state.result_summary()),
+        };
+        if let Some(note) = &state.note {
+            words = format!("{}. {note}", words.trim_end_matches('.'));
         }
-        let include = state.include.read(cx).value();
-        let exclude = state.exclude.read(cx).value();
-        nothing_found(state.only_open, include.trim(), exclude.trim())
+        words
     }
 
     /// What the view says about the search, above its results.
@@ -158,6 +164,9 @@ impl Workbench {
                 true => message.link("Search again in all files", Link::Everywhere),
                 false => message.link("Open Settings", Link::Settings),
             });
+        }
+        if let Some(note) = state.note.as_ref().filter(|_| !term.is_empty()) {
+            messages.push(Message::new(note.clone()));
         }
         if state.ignore_excludes && !term.is_empty() {
             let text = "Exclude settings and ignore files are disabled (";

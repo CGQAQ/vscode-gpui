@@ -33,6 +33,20 @@ pub struct Answer {
     /// The open files that the search counts. Their texts are here.
     pub open: Vec<PathBuf>,
     pub limited: bool,
+    /// Schemes that no extension can search.
+    pub unable: Vec<String>,
+}
+
+impl Answer {
+    /// Open files are searched together with those on this computer. Tells
+    /// which count, and what is left of the answer.
+    pub fn divide(mut self, buffers: &Buffers) -> (Buffers, Self) {
+        let open: HashSet<_> = self.open.drain(..).collect();
+        let counts = |path: &PathBuf| !remote::is(path) || open.contains(path);
+        let buffers = buffers.iter().filter(|(path, _)| counts(path));
+        let buffers = buffers.map(|(path, text)| (path.clone(), text.clone()));
+        (buffers.collect(), self)
+    }
 }
 
 /// Where a line and a column of UTF-16 units are in a text.

@@ -913,7 +913,8 @@ async function execute(id, args = [], current) {
 }
 
 const saves = workspaceSaves({ docs, notebooks, custom, saveAsPrompt: ui.saveAsPrompt, report });
-const search = createSearch({ workspace: init.workspace, configuration, docs, ext, semantic, send, place: mode.remote !== undefined ? { workspace: openWorkspace } : undefined });
+const search = createSearch({ workspace: init.workspace, configuration, docs, ext, semantic, send, place: { workspace: openWorkspace,
+  provided: mode.remote === undefined ? { files: () => docs.files, wake: scheme => Promise.all([docs.files.activateProvider(scheme), activate('onSearch:' + scheme)]) } : undefined } });
 const workspaceReady = Promise.withResolvers();
 const trust = await workspaceTrust({ workspace: init.workspace, ext, modalMessage: ui.modalMessage, mode,
   ask: () => send({ type: 'requestTrust' }) });
@@ -1181,7 +1182,7 @@ const events = {
   workspaceChanged: folderChanges.accept,
   trusted,
   editorInset: editorInsets.event,
-  ...docs.events, ...ui.events, ...dataChannels.events, ...search.there?.events,
+  ...docs.events, ...ui.events, ...dataChannels.events, ...search.there.events,
   windowState(event) {
     ui.events.windowState(event);
     if (typeof event.reader === 'boolean') notebooks.readerChanged(event.reader);

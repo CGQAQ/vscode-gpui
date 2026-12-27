@@ -104,7 +104,7 @@ test('a schema from a server helps with its parts, is asked again with its mark,
   let doc = first.edit('test.json', source, inside(source));
   assert.match(await first.ask('language', doc, { feature: 'hover' }), /From the server/);
   const [issue] = await first.problems(doc, /boolean/);
-  assert.equal(issue.character, source.indexOf('42'));
+  assert.equal(issue.character, source.lastIndexOf('42'));
   // A second file needs the same ones, and nobody asks for them twice.
   const other = first.edit('other.json', source, inside(source));
   assert.match(await first.ask('language', other, { feature: 'hover' }), /From the server/);

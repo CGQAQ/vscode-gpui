@@ -2046,6 +2046,9 @@ pub enum Event {
         paths: Vec<PathBuf>,
         #[serde(default)]
         limited: bool,
+        /// Schemes that no extension can search.
+        #[serde(default)]
+        unable: Vec<String>,
         #[serde(default)]
         notes: Vec<String>,
         error: Option<String>,

@@ -98,14 +98,15 @@ pub(super) fn header(query: &Query) -> String {
     out
 }
 
+pub(super) const PART: &str = "The result set only contains a subset of all matches. Be more specific in your search to narrow down the results.";
+
 /// The text with the results, and where the matches are in it.
 pub(super) fn results(
     matches: &[Match],
     lines: &[SourceLine],
     project: &workspace::Project,
-    truncated: bool,
+    notes: &[&str],
 ) -> (String, Vec<Range<usize>>) {
-    const PART: &str = "The result set only contains a subset of all matches. Be more specific in your search to narrow down the results.";
     let mut marks = Vec::with_capacity(matches.len());
     let mut out = match (
         matches.len(),
@@ -118,8 +119,8 @@ pub(super) fn results(
             if files == 1 { "" } else { "s" }
         ),
     };
-    if truncated {
-        out.push_str(PART);
+    for note in notes {
+        out.push_str(note);
         out.push('\n');
     }
     for file in lines.chunk_by(|a, b| a.file == b.file) {
@@ -214,7 +215,7 @@ mod tests {
             lines.iter().map(|line| line.number).collect::<Vec<_>>(),
             [0, 1, 2, 3, 4, 6, 7, 8]
         );
-        let (text, marks) = results(&result.hits, &lines, &project, false);
+        let (text, marks) = results(&result.hits, &lines, &project, &[]);
         assert_eq!(
             text,
             concat!(
@@ -225,10 +226,10 @@ mod tests {
         );
         assert_eq!(marks.len(), 4);
         assert!(marks.iter().all(|mark| &text[mark.clone()] == "hit"));
-        let (text, _) = results(&result.hits, &lines, &project, true);
+        let (text, _) = results(&result.hits, &lines, &project, &[PART]);
         assert!(text.starts_with("4 results - 1 file\nThe result set only contains"));
         assert!(text.contains("your search to narrow down the results.\n\nnotes.txt:\n"));
-        let nothing = results(&[], &[], &project, false);
+        let nothing = results(&[], &[], &project, &[]);
         assert_eq!(nothing, ("No Results\n".to_owned(), Vec::new()));
         assert_eq!(fs::read_to_string(&path)?, "unchanged on disk");
         Ok(())
@@ -270,7 +271,7 @@ mod tests {
         let result = run(&query)?;
         assert_eq!(result.files, 2);
         let lines = result.lines.unwrap();
-        let (text, _) = results(&result.hits, &lines, &project, false);
+        let (text, _) = results(&result.hits, &lines, &project, &[]);
         assert!(text.contains("api • same.txt:\n  1: item\n\nweb • same.txt:\n  1: item open\n"));
         query.only_open = true;
         let open = run(&query)?;
@@ -294,7 +295,7 @@ mod tests {
         assert_eq!(lines.len(), 2);
         assert!(lines.iter().all(SourceLine::matched));
         let project = workspace::Project::single(root);
-        let (text, marks) = results(&found.hits, &lines, &project, false);
+        let (text, marks) = results(&found.hits, &lines, &project, &[]);
         assert_eq!(
             text,
             "1 result - 1 file\n\nword.txt:\n  2: start _\n  3: end\n"

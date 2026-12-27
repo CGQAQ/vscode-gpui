@@ -67,12 +67,16 @@ export function searchProviders(ext, semantic) {
   }
 
   /** The provider for a scheme, also if it comes a little later. */
-  async function find(providers, scheme, token) {
+  async function look(providers, scheme, token, patience) {
     const known = () => providers.has(scheme);
-    if (!known()) await raceTimeout(raceCancellation(Event.toPromise(Event.filter(added.event, known)), token), PATIENCE);
+    if (!known()) await raceTimeout(raceCancellation(Event.toPromise(Event.filter(added.event, known)), token), patience);
     if (token.isCancellationRequested) throw new CancellationError();
-    if (!known()) throw new Error(NOBODY);
     return providers.get(scheme);
+  }
+  async function find(providers, scheme, token) {
+    const handle = await look(providers, scheme, token, PATIENCE);
+    if (handle === undefined) throw new Error(NOBODY);
+    return handle;
   }
   const wait = providers => async (scheme, query, token, report) => ask(providers, await find(providers, scheme, token), scheme, query, token, report);
 
@@ -99,5 +103,9 @@ export function searchProviders(ext, semantic) {
     return found.slice(0, maxResults ?? Infinity);
   }
 
-  return { service, run, files: wait(files), text: wait(text) };
+  return {
+    service, run, files: wait(files), text: wait(text),
+    /** Whether someone can search in the files or the texts of a scheme. */
+    async has(kind, scheme, token, patience) { return await look(kind === 'text' ? text : files, scheme, token, patience) !== undefined; },
+  };
 }

@@ -140,9 +140,6 @@ fn lacks_virtual(id: &str) -> Option<&'static str> {
     Some(match id {
         terminals::profiles::local::NEW => return None,
         file_commands::SHELL | "terminalNew" | "terminal" => "A terminal",
-        file_commands::FIND => "Search",
-        // The list of files is missing.
-        file_commands::COMPARE_WITH => "Comparing with a file from a list",
         id if super::ports::handles(id) => "Port forwarding",
         _ if starts(&["workbench.action.terminal."]) => "A terminal",
         _ if starts(&["workbench.action.tasks."])
@@ -154,14 +151,6 @@ fn lacks_virtual(id: &str) -> Option<&'static str> {
         _ if starts(&["workbench.action.debug.", "debug.", "editor.debug."]) => "A debugger",
         _ if starts(&["testing."]) => "Testing",
         _ if starts(&["git."]) => "Git",
-        _ if starts(&[
-            "search.",
-            "workbench.action.findInFiles",
-            "workbench.action.replaceInFiles",
-        ]) =>
-        {
-            "Search"
-        }
         _ => return lacks(id),
     })
 }
@@ -377,8 +366,7 @@ impl Workbench {
         paths: &[PathBuf],
         cx: &mut Context<Self>,
     ) -> bool {
-        // There is a list of files here.
-        if self.is_off_disk() || id == file_commands::COMPARE_WITH {
+        if self.is_off_disk() {
             return false;
         }
         let virtual_one = |path: &&PathBuf| remote::provided::key(path).is_some();
@@ -693,17 +681,15 @@ mod tests {
             ("addFolder", None),
             ("openWith", None),
             ("save", None),
-            (
-                file_commands::COMPARE_WITH,
-                Some("Comparing with a file from a list"),
-            ),
+            (file_commands::COMPARE_WITH, None),
             ("runTask", Some("A task")),
             (tasks::CONFIGURE, Some("A task")),
             ("debug.start", Some("A debugger")),
             ("testing.runAll", Some("Testing")),
             (FORWARD_PORT, Some("Port forwarding")),
-            ("workbench.action.findInFiles", Some("Search")),
-            (file_commands::FIND, Some("Search")),
+            ("workbench.action.findInFiles", None),
+            ("search.action.openNewEditor", None),
+            (file_commands::FIND, None),
             (file_commands::SHELL, Some("A terminal")),
             ("git.commit", Some("Git")),
         ] {

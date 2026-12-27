@@ -756,6 +756,7 @@ impl Workbench {
                 id,
                 paths,
                 limited,
+                unable,
                 notes,
                 error,
             } => {
@@ -763,6 +764,7 @@ impl Workbench {
                 let end = distant::search::End {
                     open: paths,
                     limited,
+                    unable,
                 };
                 let end = error.map_or(Ok(end), |error| Err(anyhow::anyhow!(error)));
                 self.told_there(id, distant::search::Told::End(end));

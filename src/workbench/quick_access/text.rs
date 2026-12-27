@@ -21,6 +21,7 @@ pub struct State {
     pub searching: bool,
     hits: Vec<Match>,
     error: Option<String>,
+    note: Option<String>,
     accept: Option<How>,
     task: Option<Task<()>>,
 }
@@ -43,11 +44,6 @@ fn by_file<'a>(hits: &'a [Match], active: Option<&Path>) -> Vec<&'a [Match]> {
 
 impl Workbench {
     pub(super) fn list_text(&mut self, text: &str, cx: &mut Context<Self>) {
-        if self.is_virtual() {
-            let mut list = List::default();
-            list.add(Row::Note, self.not_yet(), "");
-            return self.show_rows(list, cx);
-        }
         let term = text.strip_prefix('%').unwrap_or(text);
         if self.quick.text.asked != term {
             self.ask_text(term.to_owned(), cx);
@@ -91,6 +87,9 @@ impl Workbench {
                 list.last().marks = vec![hit.highlight.clone()];
             }
         }
+        if let Some(note) = &state.note {
+            list.add(Row::Note, note, "");
+        }
         self.show_rows(list, cx);
     }
 
@@ -100,6 +99,7 @@ impl Workbench {
         state.task = None;
         state.asked = term.clone();
         state.error = None;
+        state.note = None;
         state.accept = None;
         state.searching = !term.is_empty();
         if term.is_empty() {
@@ -126,6 +126,7 @@ impl Workbench {
                 app.sort_for_editor(&mut found);
                 let state = &mut app.quick.text;
                 state.hits = found.hits;
+                state.note = found.note;
                 state.searching = false;
                 let accept = state.accept.take();
                 if matches!(app.picker, Some(Picker::Text)) {

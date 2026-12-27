@@ -245,7 +245,9 @@ impl Workbench {
             return;
         }
         let lines = found.lines.unwrap_or_default();
-        let (text, marks) = format::results(&state.matches, &lines, &project, found.truncated);
+        let part = found.truncated.then_some(format::PART);
+        let notes: Vec<_> = part.into_iter().chain(state.note.as_deref()).collect();
+        let (text, marks) = format::results(&state.matches, &lines, &project, &notes);
         let app = cx.weak_entity();
         cx.defer(move |cx| {
             let ix = |app: &Self| {

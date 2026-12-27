@@ -72,13 +72,21 @@ Folders of your computer can be in the same workspace. An extension adds its fol
 
 The first folder of your computer stands for the window. If you trust it, programs run there as usual, and nobody asks when a virtual folder comes, goes or gets another place in the list. A new terminal starts in a folder of your computer. Tasks, debugging, Git and local history only look at those folders as well.
 
-Search goes through the files of your computer, and through the files of virtual folders that are open in an editor.
+A search goes through both kinds of folders at once, as far as [an extension can search](#search) the virtual ones. The same is true for files by name in Quick Open.
 
 You can copy, move and drag files between both kinds of folders. Delete them one kind after the other, because only files of your computer go to the trash.
 
 At the next start, the editors of virtual files wait up to ten seconds for their extension. After that all editors come back, and unsaved text is there in any case.
 
 A workspace with a folder on [another computer](remote.md) can't have virtual folders yet.
+
+## Search
+
+Only an extension can look through all files of its folder. If yours can, the [Search view](search.md), Search Editors, and files and text in [Quick Open](quick-open.md) work as in a folder of your computer. You can also replace what you find, unless the files are only there to read.
+
+If it can't, a search covers the files that are open in an editor, and a line under the fields says so. Quick Open shows files that you opened before. The Explorer has all of them.
+
+Extension authors offer both with `workspace.registerFileSearchProvider` and `workspace.registerTextSearchProvider`. These are proposed parts of VS Code's API (`fileSearchProvider` and `textSearchProvider`). The editor itself leaves out what the settings and the fields of a search exclude.
 
 ## Trust
 
@@ -107,8 +115,6 @@ Commands in the menu `statusBar/remoteIndicator` need a group such as `virtualfs
 These parts say so in the window, or for the file. [Folders of your computer](#together-with-folders-of-your-computer) in the same workspace have all of them.
 
 - Tasks, debugging, testing, Git and terminals. **Terminal: Create New Integrated Terminal (Local)** opens a [shell of your own computer](remote.md#terminals) that doesn't know the folder.
-- Search in files that aren't open, and files by name in Quick Open
-- **Compare Active File With…**, because there is no list of all files
 - Local history
 
 An extension can say that it doesn't work with virtual folders. It's off in such a window, and the Extensions view says why. [You can turn it on there](extensions.md#extensions-that-need-files-on-a-disk) if you know better.

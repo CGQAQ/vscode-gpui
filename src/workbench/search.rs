@@ -62,6 +62,8 @@ pub(super) struct Search {
     pub editor: Option<search::EditorOptions>,
     pub files: usize,
     pub truncated: bool,
+    /// Where nobody could search, and why.
+    pub note: Option<String>,
     pub searching: bool,
     pub applying: bool,
     pub review: Option<Box<replacement::Review>>,
@@ -149,6 +151,7 @@ impl Search {
             editor: settings.editor,
             files: 0,
             truncated: false,
+            note: None,
             searching: false,
             applying: false,
             review: None,
@@ -313,6 +316,7 @@ impl Workbench {
             state.matches.clear();
             state.files = 0;
             state.truncated = false;
+            state.note = None;
         }
         state.error = None;
         state.searching = !query.term.is_empty();
@@ -343,6 +347,7 @@ impl Workbench {
                     state.error = Some(error.to_string());
                     Default::default()
                 });
+                state.note = found.note.take();
                 if this.search.id() == id {
                     this.search.matches = found.hits;
                     this.search.truncated = found.truncated;

@@ -233,6 +233,79 @@ test('folders of this computer and of an extension are in one workspace', async 
   await h.stop();
 });
 
+/** Ask as the window does. The files of this computer are its own matter. */
+function searching(h) {
+  let last = 0;
+  async function finish(question, kind) {
+    h.send({ ...question, id: ++last });
+    const { id, type, ...end } = await h.next('searchedThere');
+    assert.equal(id, last);
+    const found = [];
+    while (h.pendingTypes().includes(kind)) found.push(await h.next(kind));
+    return { ...end, found };
+  }
+  const query = { pattern: { pattern: 'read' }, include: '', exclude: '', open: [], most: 100 };
+  return {
+    text: async more => {
+      const { found, ...end } = await finish({ type: 'searchThere', query: { ...query, ...more } }, 'foundThere');
+      return { ...end, files: found.map(({ path }) => path).sort(), lines: found.flatMap(({ lines }) => lines) };
+    },
+    names: async () => {
+      const { found, ...end } = await finish({ type: 'listThere' }, 'namesThere');
+      return { ...end, files: found.flatMap(({ paths }) => paths).sort() };
+    },
+  };
+}
+
+test('an extension can search in the folder that it provides', async t => {
+  const { h, run } = await open(t, [{ uri: 'drawer:/', name: '/' }]);
+  const { text, names } = searching(h);
+  const bread = await text();
+  assert.deepEqual(bread, { files: ['drawer:/notes/today.txt'], lines: [{ text: 'Bread', found: [[1, 1, 1, 5, 0, 1, 0, 5]] }], paths: [], unable: [], limited: false, notes: [] });
+  const files = async more => (await text({ pattern: { pattern: 'i' }, ...more })).files;
+  assert.deepEqual(await files(), ['drawer:/.vscode/settings.json', 'drawer:/notes/later.txt', 'drawer:/notes/today.txt']);
+  assert.deepEqual(await files({ include: '*.txt', exclude: 'later*' }), ['drawer:/notes/today.txt']);
+  assert.deepEqual(await files({ include: './notes' }), ['drawer:/notes/later.txt', 'drawer:/notes/today.txt']);
+  assert.deepEqual(await files({ pattern: { pattern: '^P.+t$', isRegExp: true, isCaseSensitive: true } }), ['drawer:/notes/later.txt']);
+  assert.equal((await text({ pattern: { pattern: 'i' }, most: 1 })).limited, true);
+  // Open files are for the window. It gets what the search says about them.
+  const shown = ['drawer:/notes/today.txt', 'drawer:/read%20me.md'];
+  assert.deepEqual((await text({ open: shown, include: '*.md' })).paths, ['drawer:/read%20me.md']);
+  assert.deepEqual((await text({ open: shown, onlyOpen: true })).files, []);
+  assert.equal((await text({ pattern: { pattern: 'stuck' } })).error, 'This drawer is stuck.');
+
+  const all = ['drawer:/.vscode/settings.json', 'drawer:/notes/later.txt', 'drawer:/notes/today.txt', 'drawer:/read%20me.md'];
+  assert.deepEqual(await names(), { files: all, unable: [] });
+  run('find');
+  assert.deepEqual(await h.message(), ['drawer:/notes/later.txt', 'drawer:/notes/today.txt']);
+  await h.stop();
+});
+
+test('a search tells where nobody can search, and finds the rest', async t => {
+  const env = ({ root }) => {
+    writeFileSync(join(root, 'here.txt'), 'Read\n');
+    return { CODE_GPUI_WORKSPACE_FOLDERS: JSON.stringify([{ path: 'drawer:/', name: 'All' }, { path: root, name: 'Here' }, { path: 'glass:/', name: 'Glass' }]) };
+  };
+  const { h, p, run } = await open(t, undefined, { env });
+  const { text, names } = searching(h);
+  for (let turn = 0; turn < 2; turn++) {
+    const { files, unable } = await text({ open: ['glass:/notes/today.txt'] });
+    assert.deepEqual([files, unable], [['drawer:/notes/today.txt'], ['glass']]);
+  }
+  assert.deepEqual((await text({ include: './Here' })).unable, []);
+  assert.deepEqual((await names()).unable, ['glass']);
+  // Extensions find files in all folders with one question.
+  run('find');
+  const here = pathToFileURL(join(p.root, 'here.txt')).toString().toLowerCase();
+  assert.deepEqual((await h.message()).map(uri => uri.replace('%3A', ':').toLowerCase()), ['drawer:/notes/later.txt', 'drawer:/notes/today.txt', here]);
+  // They can come later, and go.
+  run('leave');
+  assert.deepEqual((await text({ include: './All' })).unable, ['drawer']);
+  run('return');
+  assert.deepEqual((await text({ include: './All' })).files, ['drawer:/notes/today.txt']);
+  await h.stop();
+});
+
 test('trust counts for all folders of a workspace, wherever they are', async t => {
   const env = ({ root }) => {
     mkdirSync(join(root, '.vscode'));

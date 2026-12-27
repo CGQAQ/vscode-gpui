@@ -1,5 +1,13 @@
 # Milestones
 
+## 0.788.0
+
+Search looks through [folders that an extension provides](docs/virtual-folders.md#search), if that extension can search in them. The Search view, Search Editors, replacements and **%** in Quick Open show what it finds, and Quick Open lists the files by name. **Compare Active File With…** has that list as well. In a workspace that also has folders of your computer, one search goes through all of them.
+
+If no extension can search there, the open files are searched, and a line under the fields says that the others are not.
+
+`workspace.findFiles` and searches of other extensions find files in these folders, too. Extensions need the proposed API `fileSearchProvider` and `textSearchProvider` to search.
+
 ## 0.787.0
 
 If an extension knows which tests belong to which code, the right click in an editor has **Go to Related Test** and **Peek Related Test**, and in a file with tests **Go to Related Code** and **Peek Related Code**. Several places show below the line. **Run Test at Cursor** in such code runs its tests. Extensions need the proposed API `testRelatedCode` for this.

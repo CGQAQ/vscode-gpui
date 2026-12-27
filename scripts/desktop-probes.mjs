@@ -135,6 +135,8 @@ export const probes = [
     'Verified folders of an extension: from the command line and the extension, files that open, change, get new names and go, settings, two folders and two windows, a restart, and folders that nobody can change or read.'],
   ['layout', 'VIRTUAL_FILES', 'windows/probe/virtual_files.rs',
     'Verified work in folders of an extension: copies, moves, drops and downloads, undo, dialogs to save and open files, editors of other extensions, settings of each folder, and files that nobody can change.'],
+  ['layout', 'VIRTUAL_SEARCH', 'windows/probe/virtual_search.rs',
+    'Verified searches in folders of an extension: closed and open files, replacements, one folder, a Search Editor, files and texts in lists, a comparison, an error, and a folder where only open files can be searched.'],
   ['layout', 'MIXED_FOLDERS', 'windows/probe/mixed_folders.rs',
     'Verified a window with a folder of this computer and one of an extension: settings and files of both, a search, a task, a shell and a repository in the first, copies and moves between them, restarts with and without the extension, and the first one alone.'],
   ['terminals', 'REMOTE_SESSIONS', 'windows/probe/computer_shells.rs',

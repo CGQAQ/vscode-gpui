@@ -1,8 +1,8 @@
-// Files that are only in memory. `drawer:` can be changed, `glass:` can't,
-// and nobody provides `nobody:`.
+// Files that are only in memory. `drawer:` can be changed and searched,
+// `glass:` can't, and nobody provides `nobody:`.
 const vscode = require('vscode');
 const { posix } = require('node:path');
-const { FileType, FileChangeType, FileSystemError, Uri, workspace, window } = vscode;
+const { FileType, FileChangeType, FileSystemError, Range, Uri, workspace, window } = vscode;
 
 const FILES = {
   '/': null,
@@ -91,6 +91,13 @@ function drawers(readonly, copies) {
         tell([FileChangeType.Created, to]);
       },
     },
+    /** Every file in a folder with its text. */
+    below(folder) {
+      find(folder);
+      const start = key(folder).replace(/\/?$/, '/');
+      return [...all].filter(([name, { text }]) => text && name.startsWith(start))
+        .map(([name, { text }]) => [folder.with({ path: name.slice(folder.authority.length) }), text.toString()]);
+    },
     /** Something changes that nobody in the window has done. */
     put(uri, text) {
       const old = at(uri);
@@ -100,12 +107,29 @@ function drawers(readonly, copies) {
   };
 }
 
+/** Finds everything, and leaves it to the editor to pass over what a search leaves out. */
+const searches = files => ({
+  provideFileSearchResults: (_, { folder }) => files.below(folder).map(([uri]) => uri),
+  provideTextSearchResults({ pattern, isRegExp, isCaseSensitive }, { folder }, progress) {
+    if (pattern === 'stuck') throw new Error('This drawer is stuck.');
+    const sought = new RegExp(isRegExp ? pattern : pattern.replace(/[^\w\s]/g, '\\$&'), isCaseSensitive ? 'g' : 'gi');
+    for (const [uri, text] of files.below(folder)) for (const [line, words] of text.split('\n').entries()) {
+      const found = [...words.matchAll(sought)].map(({ index, 0: { length } }) => [index, index + length]);
+      if (!found.length) continue;
+      progress.report({ uri, ranges: found.map(([from, to]) => new Range(line, from, line, to)),
+        preview: { text: words, matches: found.map(([from, to]) => new Range(0, from, 0, to)) } });
+    }
+    return { limitHit: false };
+  },
+});
+
 exports.activate = context => {
   const copies = [];
   const schemes = { drawer: drawers(false), glass: drawers(true), chest: drawers(false, copies) };
   let registered = [];
   const bring = () => {
     registered = Object.entries(schemes).map(([scheme, files]) => workspace.registerFileSystemProvider(scheme, files, { isReadonly: files.readonly && new vscode.MarkdownString('Look, but don\'t touch.'), isCaseSensitive: true }));
+    registered.push(workspace.registerFileSearchProvider('drawer', searches(schemes.drawer)), workspace.registerTextSearchProvider('drawer', searches(schemes.drawer)));
   };
   const leave = () => registered.splice(0).forEach(one => one.dispose());
   bring();
@@ -127,6 +151,7 @@ exports.activate = context => {
     const uri = Uri.parse(address, true);
     says(await workspace.getConfiguration('drawers', uri).update('label', label, vscode.ConfigurationTarget.WorkspaceFolder).then(() => 'done', error => error.message));
   });
+  command('find', async (pattern = '**/*.txt') => says((await workspace.findFiles(pattern)).map(String).sort()));
   command('leave', leave);
   command('return', bring);
   context.subscriptions.push(workspace.onDidChangeWorkspaceFolders(({ added, removed }) => says({ added: added.map(({ uri }) => uri.toString()), removed: removed.map(({ uri }) => uri.toString()) })));

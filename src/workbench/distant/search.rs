@@ -1,10 +1,14 @@
-//! Searches in the folder over there. The extension host of the server does
-//! them and tells piece by piece what it finds. Nothing here looks at files of
-//! this computer.
+//! Searches in folders that are not on this computer. The extension host of the
+//! server does them, or the extension that provides the folder, and tells piece
+//! by piece what it finds. Many extensions can't search.
 use super::*;
-use crate::workspace::search::{
-    self, Buffers, Query, Results,
-    there::{self, Answer},
+use crate::remote::provided;
+use crate::workspace::{
+    Project,
+    search::{
+        self, Buffers, Query, Results,
+        there::{self, Answer},
+    },
 };
 use anyhow::{Context as _, Result, anyhow, bail, ensure};
 use async_channel::{Receiver, Sender};
@@ -30,11 +34,34 @@ pub(in crate::workbench) enum Told {
 pub(in crate::workbench) struct End {
     pub open: Vec<PathBuf>,
     pub limited: bool,
+    pub unable: Vec<String>,
+}
+
+/// The files of the folders over there, and what is missing.
+#[derive(Default)]
+pub(in crate::workbench) struct Names {
+    pub paths: Vec<PathBuf>,
+    pub note: Option<String>,
+}
+
+/// The names of the folders with these schemes, as a part of a sentence, and
+/// whether there are more than one.
+fn named(project: &Project, schemes: &[String]) -> Option<(String, bool)> {
+    let folders = project.folders.iter().filter(|folder| {
+        let scheme = provided::scheme(&folder.path);
+        scheme.is_some_and(|own| schemes.iter().any(|scheme| scheme == own))
+    });
+    let mut names: Vec<_> = folders.map(|folder| format!("“{}”", folder.name)).collect();
+    let last = names.pop()?;
+    Some(match names.is_empty() {
+        true => (last, false),
+        false => (format!("{} and {last}", names.join(", ")), true),
+    })
 }
 
 /// The question for a search. Open files are searched here.
 fn question(query: &Query, buffers: &Buffers) -> Value {
-    let mut open: Vec<_> = buffers.keys().collect();
+    let mut open: Vec<_> = buffers.keys().filter(|path| remote::is(path)).collect();
     open.sort();
     let context = query.editor.as_ref().map_or(0, |editor| editor.context);
     json!({"type": "searchThere", "query": {
@@ -49,10 +76,13 @@ fn question(query: &Query, buffers: &Buffers) -> Value {
 impl Workbench {
     fn ask_there(&mut self, mut question: Value) -> Result<Receiver<Told>> {
         ensure!(self.distant.reach() != Reach::Lost, self.unconnected());
-        let place = remote::place(self.authority().unwrap_or_default());
+        let place = match self.authority() {
+            Some(authority) => format!("on {}", remote::place(authority)),
+            None => "here".to_owned(),
+        };
         ensure!(
             !self.runs_none_there() && self.host.is_some(),
-            "No extensions run on {place}, and only they can search there."
+            "No extensions run {place}, and only they can search in this folder."
         );
         self.forget_searches();
         let questions = &mut self.distant.questions;
@@ -115,6 +145,7 @@ impl Workbench {
                         let end = end?;
                         answer.open = end.open;
                         answer.limited = end.limited;
+                        answer.unable = end.unable;
                         return Ok(answer);
                     }
                 }
@@ -130,47 +161,90 @@ impl Workbench {
         cx: &mut AsyncApp,
     ) -> Result<Results> {
         let known = this.read_with(cx, |app, _| {
-            ensure!(!app.is_virtual(), app.not_yet());
-            let (project, excludes) = (&app.workspace.project, &app.workspace.excludes);
-            let buffers = app.search_buffers(query.only_open);
-            Ok((
-                project.clone(),
-                excludes.clone(),
-                buffers,
+            (
+                app.workspace.project.clone(),
+                app.workspace.excludes.clone(),
+                app.search_buffers(query.only_open),
                 app.settings.clone(),
-            ))
+            )
         });
-        let (project, excludes, buffers, settings) = known??;
-        let answer = match project.authority() {
-            Some(_) => {
-                query.check()?;
-                Some(Self::answer_there(this, question(&query, &buffers), cx).await?)
+        let (project, excludes, buffers, settings) = known?;
+        let is_far = project.authority().is_some();
+        let (mut answer, mut note) = (None, None);
+        if is_far || project.has_provided() {
+            query.check()?;
+            match Self::answer_there(this, question(&query, &buffers), cx).await {
+                Ok(found) => answer = Some(found),
+                Err(error) if is_far => return Err(error),
+                // The other folders and open files can still have something.
+                Err(error) => note = Some(format!("{error:#}")),
             }
-            None => None,
-        };
+        }
+        if let Some(found) = &answer
+            && let Some((names, many)) = named(&project, &found.unable)
+        {
+            let its = if many { "their" } else { "its" };
+            note = Some(format!(
+                "No extension can search in {names}, so only {its} open files were searched."
+            ));
+        }
         // Dropping the search also asks a walk that is under way to stop.
         let guard = Arc::new(());
         let weak = Arc::downgrade(&guard);
         let found = cx.background_spawn(async move {
             let stopped = || weak.strong_count() == 0;
             let encoding = |path: &Path| settings.default_encoding(Some(path)).encoding;
-            match answer {
-                Some(answer) => there::results(&query, answer, &buffers, stopped),
-                None => search::find_all(&project, &excludes, &query, &buffers, encoding, stopped),
-            }
+            let mut results = match answer {
+                Some(answer) if is_far => there::results(&query, answer, &buffers, stopped)?,
+                Some(answer) => {
+                    let (open, more) = answer.divide(&buffers);
+                    let mut results =
+                        search::find_all(&project, &excludes, &query, &open, encoding, stopped)?;
+                    let mut rest = query.clone();
+                    rest.rules.limit = rest.rules.limit.saturating_sub(results.hits.len());
+                    results.join(there::results(&rest, more, &buffers, stopped)?);
+                    results
+                }
+                None => search::find_all(&project, &excludes, &query, &buffers, encoding, stopped)?,
+            };
+            results.note = note;
+            Ok(results)
         });
         let found = found.await;
         drop(guard);
         found
     }
 
-    /// The names of all files that Quick Open can show.
+    /// All files over there that Quick Open can show.
     pub(in crate::workbench) async fn names_there(
         this: &WeakEntity<Self>,
         cx: &mut AsyncApp,
-    ) -> Result<Vec<PathBuf>> {
+    ) -> Result<Names> {
         let answer = Self::answer_there(this, json!({"type": "listThere"}), cx).await?;
-        Ok(answer.names)
+        let mut names = Names {
+            paths: answer.names,
+            note: None,
+        };
+        this.read_with(cx, |app, _| {
+            let project = &app.workspace.project;
+            let Some((folders, _)) = named(project, &answer.unable) else {
+                return;
+            };
+            names.note = Some(format!(
+                "No extension can find files in {folders} by name. Explorer shows them."
+            ));
+            // The ones in editors are known without anybody's help.
+            let open = app.tabs.iter().filter_map(Tab::file);
+            let open = open.filter(|path| {
+                let scheme = provided::scheme(path);
+                scheme.is_some_and(|own| answer.unable.iter().any(|scheme| scheme == own))
+                    && project.folder(path).is_some()
+            });
+            names.paths.extend(open.map(Into::into));
+            names.paths.sort();
+            names.paths.dedup();
+        })?;
+        Ok(names)
     }
 }
 

@@ -348,7 +348,7 @@ impl Workbench {
             let mut found = look.await;
             if far && found.is_none() && !word.is_empty() {
                 let files = Self::names_there(&this, cx).await.unwrap_or_default();
-                found = only(files, inside(&word)).map(|path| Target::File(path, None));
+                found = only(files.paths, inside(&word)).map(|path| Target::File(path, None));
             }
             let _ = this.update_here(cx, |app, w, cx| match found {
                 Some(Target::File(path, _)) => app.open_printed(&path, place, w, cx),

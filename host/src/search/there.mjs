@@ -1,6 +1,8 @@
-// Searches in the folders of another computer. VS Code's own builder makes the
-// queries from the settings and the fields of a search. Its extension host
-// over there answers them with ripgrep.
+// Searches in folders that are not on this computer. VS Code's own builder
+// makes the queries from the settings and the fields of a search. On another
+// computer, its extension host answers them with ripgrep. In the folder of an
+// extension only an extension can, and many can't.
+import { homedir } from 'node:os';
 import { raceCancellationError, raceTimeout } from 'vs/base/common/async.js';
 import { CancellationTokenSource } from 'vs/base/common/cancellation.js';
 import { isCancellationError } from 'vs/base/common/errors.js';
@@ -8,19 +10,34 @@ import { OperatingSystem } from 'vs/base/common/platform.js';
 import { ExtUri } from 'vs/base/common/resources.js';
 import { URI } from 'vs/base/common/uri.js';
 import { WorkbenchState } from 'vs/platform/workspace/common/workspace.js';
+import { FileSystemProviderCapabilities } from 'vs/platform/files/common/files.js';
+import { ownScheme } from '../remote/authorities.mjs';
 import { QueryBuilder } from 'vs/workbench/services/search/common/queryBuilder.js';
 import { createQueryResourceFilter, deserializeSearchError } from 'vs/workbench/services/search/common/search.js';
 import { filesExclude, searchExclude } from './files.mjs';
 import { NOBODY, PATIENCE } from './providers.mjs';
 
-const scheme = 'vscode-remote';
+const remote = 'vscode-remote';
+// An extension that provides files has started before anybody searches in them.
+const SOON = 1500;
 
-/** `folders` are those of the window, and `virtual` knows who can search. */
-export function searchThere({ workspace: { folders }, configuration, virtual, ext, send }) {
-  const active = new Map(), known = Promise.withResolvers();
+/**
+ * `virtual` knows who can search. `provided` is there for a window whose
+ * folders are on this computer or come from extensions: the files, and how to
+ * wake an extension that searches.
+ */
+export function searchThere({ workspace, configuration, virtual, ext, send, provided }) {
+  const active = new Map(), known = Promise.withResolvers(), unable = new Set();
   let server;
+  if (provided) {
+    server = { userHome: URI.file(homedir()) };
+    known.resolve();
+  }
+  const isOurs = uri => provided ? uri.scheme !== 'file' : uri.scheme === remote;
+  const minds = uri => provided ? provided.files().hasCapability(uri, FileSystemProviderCapabilities.PathCaseSensitive) : server?.os === OperatingSystem.Linux;
+  const own = () => workspace.folders.filter(({ uri }) => isOurs(uri));
 
-  const folderOf = uri => folders.filter(folder => extUri.isEqualOrParent(uri, folder.uri)).sort((a, b) => b.uri.path.length - a.uri.path.length)[0] ?? null;
+  const folderOf = uri => workspace.folders.filter(folder => extUri.isEqualOrParent(uri, folder.uri)).sort((a, b) => b.uri.path.length - a.uri.path.length)[0] ?? null;
 
   /** Each of several folders can leave out something else. */
   function getValue({ resource } = {}) {
@@ -33,32 +50,51 @@ export function searchThere({ workspace: { folders }, configuration, virtual, ex
     await raceTimeout(raceCancellationError(known.promise, token), PATIENCE);
     if (!server) throw new Error(NOBODY);
   }
-  const extUri = new ExtUri(() => server?.os !== OperatingSystem.Linux);
+  const extUri = new ExtUri(uri => !minds(uri));
   const builder = new QueryBuilder({ getValue }, {
-    getWorkspace: () => ({ folders }), getWorkbenchState: () => folders.length > 1 ? WorkbenchState.WORKSPACE : folders.length ? WorkbenchState.FOLDER : WorkbenchState.EMPTY,
+    getWorkspace: () => ({ folders: workspace.folders }), getWorkbenchState: () => [WorkbenchState.EMPTY, WorkbenchState.FOLDER][workspace.folders.length] ?? WorkbenchState.WORKSPACE,
     getWorkspaceFolder: folderOf,
-  }, { groups: [] }, { trace() {} }, { defaultUriScheme: scheme, get resolvedUserHome() { return server?.userHome; } }, { extUri });
+  }, { groups: [] }, { trace() {} }, { get defaultUriScheme() { return provided ? ownScheme() ?? 'file' : remote; }, get resolvedUserHome() { return server?.userHome; } }, { extUri });
 
   /** The builder doesn't know that a file system over there can have other rules than the one here. */
-  const rules = options => ({ ignoreGlobCase: server?.os !== OperatingSystem.Linux, ...options });
-  const uris = given => given ? [URI.revive(given)] : folders.map(({ uri }) => uri);
+  const rules = options => ({ ignoreGlobCase: !own().some(({ uri }) => minds(uri)), ...options });
+  const uris = given => given ? [URI.revive(given)] : own().map(({ uri }) => uri);
+
+  async function isAble(kind, scheme, token) {
+    if (!provided) return true;
+    await provided.wake(scheme);
+    // It can still come, but not every search waits for it.
+    const name = kind + ' ' + scheme;
+    const able = await virtual.has(kind, scheme, token, unable.has(name) ? 0 : SOON);
+    unable[able ? 'delete' : 'add'](name);
+    return able;
+  }
+  /** Ask for each scheme by itself, as VS Code does. A place that the fields name can also be on this computer. */
+  async function ask(kind, query, token, report) {
+    const folders = query.folderQueries.filter(({ folder }) => isOurs(folder));
+    const schemes = [...new Set(folders.map(({ folder }) => folder.scheme))];
+    const ends = await Promise.all(schemes.map(async scheme => await isAble(kind, scheme, token)
+      && virtual[kind](scheme, { ...query, folderQueries: folders.filter(({ folder }) => folder.scheme === scheme) }, token, report)));
+    const done = ends.filter(Boolean);
+    return { limitHit: done.some(({ limitHit }) => limitHit), messages: done.flatMap(({ messages }) => messages), unable: schemes.filter((_, ix) => !ends[ix]) };
+  }
 
   const methods = {
     async files(given, options, token) {
       await ready(token);
       const found = [];
-      await virtual.files(scheme, builder.file(uris(given), options), token, batch => { found.push(...batch); });
+      await ask('files', builder.file(uris(given), options), token, batch => { found.push(...batch); });
       return found;
     },
     async text(pattern, given, options, requestId, token) {
       await ready(token);
       const query = builder.text(pattern, uris(given), options);
-      return virtual.text(scheme, query, token, match => ext.ExtHostWorkspace.$handleTextSearchResult(match, requestId));
+      return ask('text', query, token, match => ext.ExtHostWorkspace.$handleTextSearchResult(match, requestId));
     },
     async exists(given, includes, token) {
       await ready(token);
       const query = builder.file(given.map(uri => URI.revive(uri)), { includePattern: includes, exists: true });
-      return !!(await virtual.files(scheme, query, token, () => {})).limitHit;
+      return (await ask('files', query, token, () => {})).limitHit;
     },
   };
 
@@ -78,15 +114,15 @@ export function searchThere({ workspace: { folders }, configuration, virtual, ex
     const included = createQueryResourceFilter(query);
     const paths = open.filter(uri => included(URI.parse(uri, true)));
     if (onlyOpen) return { paths };
-    const { limitHit, messages } = await virtual.text(scheme, query, token, ({ resource, results }) => {
+    const { limitHit, messages, unable } = await ask('text', query, token, ({ resource, results }) => {
       send({ type: 'foundThere', id, path: resource.toString(), lines: results.map(piece) });
     });
-    return { paths, limited: !!limitHit, notes: messages.map(({ text }) => text) };
+    return { paths, unable, limited: limitHit, notes: messages.map(({ text }) => text) };
   }
 
   async function names({ id }, token) {
-    await virtual.files(scheme, builder.file(folders, rules()), token, batch => { send({ type: 'namesThere', id, paths: pathsOf(batch) }); });
-    return {};
+    const { unable } = await ask('files', builder.file(own(), rules()), token, batch => { send({ type: 'namesThere', id, paths: pathsOf(batch) }); });
+    return { unable };
   }
 
   async function answer(event, find) {
@@ -105,6 +141,10 @@ export function searchThere({ workspace: { folders }, configuration, virtual, ex
 
   return {
     ...methods,
+    /** Whether this can search in a folder that an extension names, or in any without one. */
+    has: uri => uri ? isOurs(uri) && (!provided || !!folderOf(URI.revive(uri))) : !provided || own().length > 0,
+    /** Whether no folder of the window is on this computer. */
+    isAlone: () => !provided || (own().length > 0 && own().length === workspace.folders.length),
     joined({ environment }) {
       server = environment;
       known.resolve();

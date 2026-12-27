@@ -91,7 +91,6 @@ impl Workbench {
         Some(match side {
             _ if !self.is_virtual() => return None,
             Sidebar::Git => "SOURCE CONTROL",
-            Sidebar::Search => "SEARCH",
             Sidebar::Debug => "RUN AND DEBUG",
             Sidebar::Testing => "TESTING",
             _ => return None,

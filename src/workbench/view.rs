@@ -2538,6 +2538,10 @@ impl Workbench {
                 }
                 _ => "No matching results",
             };
+            let problem = self
+                .quick_problem()
+                .filter(|_| matches!(picker, Picker::CompareFile(_)));
+            let message = problem.unwrap_or(message).to_owned();
             picker_view = picker_view.child(div().p(px(7.)).child(message));
         }
         let top = match self.quick.stored.centered {
