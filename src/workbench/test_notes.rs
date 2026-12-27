@@ -343,7 +343,7 @@ impl Workbench {
             let listed = page.into_iter().flat_map(|page| page.read_files());
             own.into_iter().chain(listed)
         });
-        let still = all.filter(|diff| !diff.is_live() && diff.cells.is_none());
+        let still = all.filter(|diff| !diff.types_modified() && diff.cells.is_none());
         still.filter_map(|diff| Some((diff.modified_path()?, diff)))
     }
 

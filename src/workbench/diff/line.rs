@@ -130,7 +130,7 @@ pub(super) struct Paint {
     pub chosen: Option<Hsla>,
     pub covered: Covered,
     /// An editor shows the modified text.
-    pub live: bool,
+    pub live: Option<Side>,
 }
 
 fn behind(color: Hsla) -> HighlightStyle {
@@ -422,12 +422,12 @@ impl Style {
     }
 
     /// Rows of the list that a wrapped line takes.
-    /// The lines of the modified text can have their own heights.
+    /// The lines of the side with an editor can have their own heights.
     pub fn height(
         &self,
         model: &Model,
         index: usize,
-        heights: Option<&[usize]>,
+        heights: Option<(Side, &[usize])>,
         wrapper: &mut Wrapper,
     ) -> usize {
         let item = model.row(index, self.layout);
@@ -445,11 +445,14 @@ impl Style {
                 wrapper.parts(side, &text).len()
             })
         };
-        let new = match heights {
-            Some(heights) => new.and_then(|i| heights.get(i)).map_or(1, |rows| *rows),
-            None => count(Side::New, new, &lost),
+        let mut height = |side: Side, line: Option<usize>, lost: &Lost| match heights {
+            Some((own, rows)) if own == side => {
+                line.and_then(|i| rows.get(i)).map_or(1, |rows| *rows)
+            }
+            _ => count(side, line, lost),
         };
-        count(Side::Old, old, &Lost::default()).max(new)
+        let new = height(Side::New, new, &lost);
+        height(Side::Old, old, &Lost::default()).max(new)
     }
 
     fn lost(&self, model: &Model, line: usize) -> Lost {
@@ -478,8 +481,11 @@ impl Style {
                 &model.new
             };
             line.map(|i| {
-                let live = side == Side::New && paint.is_some_and(|paint| paint.live);
-                if live {
+                let change = item.changed.then_some(match side {
+                    Side::Old => ("−", self.removed, self.inks.removed),
+                    Side::New => ("+", self.colors.added, self.inks.added),
+                });
+                if paint.is_some_and(|paint| paint.live == Some(side)) {
                     return Shown {
                         side,
                         line: i,
@@ -489,9 +495,7 @@ impl Style {
                         marks: Vec::new(),
                         lost: Lost::default(),
                         struck: Vec::new(),
-                        change: item
-                            .changed
-                            .then_some(("+", self.colors.added, self.inks.added)),
+                        change,
                         first: part == 0,
                     };
                 }
@@ -506,10 +510,6 @@ impl Style {
                 };
                 let (text, struck) = lost.join(&text);
                 let marks: Vec<_> = marks.iter().map(|mark| lost.range(mark)).collect();
-                let change = item.changed.then_some(match side {
-                    Side::Old => ("−", self.removed, self.inks.removed),
-                    Side::New => ("+", self.colors.added, self.inks.added),
-                });
                 let mut look =
                     paint.map_or_else(Look::default, |paint| paint.line(side, i, source, cx));
                 look = look.joined(&lost);
@@ -709,7 +709,7 @@ impl Style {
                     .children(code),
             ),
         );
-        let Some(paint) = paint.filter(|paint| !paint.live || shown.side == Side::Old) else {
+        let Some(paint) = paint.filter(|paint| paint.live != Some(shown.side)) else {
             return pane;
         };
         let state = paint.state.clone();

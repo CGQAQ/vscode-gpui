@@ -19,7 +19,7 @@ pub(super) struct Lenses {
     sides: [Option<(u64, Rc<LensRows>)>; 2],
     lines: LensLines,
     /// The modified text has an editor, which shows them itself.
-    live: bool,
+    live: Option<Side>,
     font: Option<Font>,
     size: f32,
 }
@@ -27,6 +27,14 @@ pub(super) struct Lenses {
 impl Lenses {
     pub fn lines(&self) -> LensLines {
         self.lines.clone()
+    }
+
+    /// What a newer comparison of the texts has until there is an answer.
+    pub fn kept(&self) -> Self {
+        Self {
+            lines: self.lines(),
+            ..Default::default()
+        }
     }
 }
 
@@ -39,20 +47,24 @@ impl DiffEditor {
         if !options.lenses {
             return Lenses::default();
         }
-        let Some(doc) = app.modified_doc(self) else {
-            return Lenses::default();
-        };
-        let docs = [self.text(Side::Old), Some(doc)];
+        let docs = Side::BOTH.map(|side| app.side_doc(self, side));
         let sides = docs.map(|doc| app.lenses_of(doc?));
-        let lines = docs.map(|doc| app.lens_lines_of(doc?));
-        let path = doc.key().map(sides::subject);
-        let (font, size) = (app.settings).lens_font(path, doc.language(), options.size, cx);
+        let [old, new] = self.state.lenses.borrow().lines();
+        // Nobody asks for those of the original in one column.
+        let old = old.filter(|_| self.state.layout() == Layout::Split);
+        let lines = [
+            app.compared_lens_lines(docs[0], old),
+            app.compared_lens_lines(docs[1], new),
+        ];
+        let path = docs[1].and_then(Document::key).map(sides::subject);
+        let language = docs[1].map_or("plaintext", Document::language);
+        let (font, size) = (app.settings).lens_font(path, language, options.size, cx);
         // They have one row, which is as high as the others.
         let size = size.min((options.tall / 1.1).floor());
         Lenses {
             sides,
             lines,
-            live: self.is_live(),
+            live: self.typed_side(),
             font,
             size,
         }
@@ -75,7 +87,7 @@ impl Workbench {
         let diffs = diffs.filter(|diff| diff.state.options.get().lenses);
         // One column has the lines of the modified text only.
         diffs.flat_map(|diff| {
-            let old = diff.text(Side::Old);
+            let old = self.side_doc(diff, Side::Old);
             let old = old.filter(|_| diff.state.layout() == Layout::Split);
             old.into_iter().chain(self.modified_doc(diff))
         })
@@ -89,7 +101,7 @@ impl Lines {
         let sides = Side::BOTH.map(|side| {
             let line = lines[side.index()]?;
             let shown = self.lenses.sides[side.index()].as_ref();
-            let shown = shown.filter(|_| side == Side::Old || !self.lenses.live);
+            let shown = shown.filter(|_| self.lenses.live != Some(side));
             let Some((id, actions)) = shown.and_then(|(id, rows)| Some((id, rows.get(&line)?)))
             else {
                 return Some(div());

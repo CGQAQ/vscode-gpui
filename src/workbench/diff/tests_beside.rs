@@ -1,4 +1,4 @@
-//! The tests of the modified text beside its line numbers, if it is a file.
+//! The tests of a text with an editor beside its line numbers.
 use super::*;
 use crate::workbench::{Workbench, view::test_marks::Lane};
 use gpui::{AvailableSpace, Bounds, canvas, point, size};
@@ -12,7 +12,7 @@ pub(super) fn layer(
     style: Style,
     cx: &mut Context<Workbench>,
 ) -> Option<Div> {
-    let editor = right.editor.entity_id();
+    let (editor, side) = (right.editor.entity_id(), right.side);
     let marks = app.tests_beside(editor)?.clone();
     if style.gutter == px(0.) || marks.is_empty() {
         return None;
@@ -26,10 +26,10 @@ pub(super) fn layer(
     let layer = canvas(
         move |area, w, cx| {
             let (model, layout) = (state.model(), state.layout());
-            let left = state.area(Side::New).left() + before;
+            let left = state.area(side).left() + before;
             let top = state.top();
             let place = |line: usize| {
-                let row = rows.display(model.modified_row(line, layout)?);
+                let row = rows.display(model.side_row(side, line, layout)?);
                 Some(area.top() + tall * (row as f32 - top))
             };
             let folded = rows.folded();

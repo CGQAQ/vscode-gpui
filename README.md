@@ -151,7 +151,7 @@ Ctrl+Shift+F [searches all files](docs/search.md), and Ctrl+Shift+H replaces. A 
 <a id="resolve-a-deletion-or-file-mode-change"></a>
 
 - [Resolve conflicts](docs/merging.md) in the merge editor, also of [renamed](docs/merging.md#files-that-both-sides-renamed) and [deleted](docs/merging.md#files-that-one-side-deleted) files.
-- [Compare](docs/comparisons.md) two texts, edit the modified side, and see many files in one tab.
+- [Compare](docs/comparisons.md) two texts, type in both sides, and see many files in one tab.
 - [Comments](docs/comments.md) of extensions, such as those on a pull request.
 
 <a id="choose-a-terminal-profile"></a>

@@ -22,7 +22,7 @@ pub(super) struct Gutter {
 impl DiffEditor {
     /// The modified text and what is selected there. It can be an editor.
     fn modified_selection(&self, cx: &App) -> Option<(Rope, Vec<Range<usize>>)> {
-        let editor = match &self.right {
+        let editor = match self.right_on(Side::New) {
             Some(right) => &right.editor,
             None => &self.text(Side::New)?.editor,
         };
@@ -132,6 +132,7 @@ impl Gutter {
             .map(|place| match style.layout {
                 Layout::Split => {
                     let end = state.middle() - style.lanes - px(1. + own);
+                    // An editor in the original leaves room for them.
                     place.left((end - self.width()).max(px(0.)))
                 }
                 Layout::Unified => place.right(px(16. + own)),

@@ -57,10 +57,11 @@ impl State {
             return None;
         }
         let mut wrapper = style.wrap.then(|| Wrapper::new(self.letters(), widths, cx));
-        let heights = extra.heights.clone();
+        let (heights, typed) = (extra.heights.clone(), extra.typed);
         Some(Rows::new(model.clone(), layout, extra, |row| {
             wrapper.as_mut().map_or(1, |wrapper| {
-                style.height(&model, row, heights.as_deref(), wrapper)
+                let heights = heights.as_deref().map(|rows| (typed, rows));
+                style.height(&model, row, heights, wrapper)
             })
         }))
     }

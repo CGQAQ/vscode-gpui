@@ -27,6 +27,13 @@ pub(super) struct Inks {
 }
 
 impl Inks {
+    pub fn of(&self, side: Side) -> Ink {
+        match side {
+            Side::Old => self.removed,
+            Side::New => self.added,
+        }
+    }
+
     pub fn new(cx: &App) -> Self {
         let named = |name: &str| theme::ink(cx, name, 0, 0);
         let or = |color: u32, other: u32| if color == 0 { other } else { color };

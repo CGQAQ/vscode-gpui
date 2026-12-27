@@ -521,7 +521,8 @@ impl Workbench {
         let inner = self
             .groups
             .inner(ix)
-            .and_then(|inner| self.tabs[inner].doc());
+            .and_then(|inner| self.tabs[inner].doc())
+            .filter(|doc| doc.path == editor.modified_path());
         let at = inner.map(|doc| doc.selection.1);
         let Tab::Diff(diff, _) = &mut self.tabs[ix] else {
             return;

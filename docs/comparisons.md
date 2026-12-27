@@ -64,18 +64,19 @@ Drag with the middle button to select columns, or [choose what this button does]
 
 A right-click has the commands for the text: its definition and references, those of Git and of your extensions, and **Copy**.
 
-## Edit the modified side
+## Edit both sides
 
-When the modified side is a text file on your computer, you can type there. It is the same text as in the tab of the file, with the same Undo. Suggestions, quick fixes, **Rename Symbol**, several cursors, Find and the right-click menu are those of an editor. The comparison follows while you type, and lines stay beside those of the original.
+When the modified side is a text file on your computer, you can type there. If you compare two files, you can also type in the original one: click it, or go there with **Diff Editor: Switch Side**. It is the same text as in the tab of the file, with the same Undo. Suggestions, quick fixes, **Rename Symbol**, several cursors, Find and the right-click menu are those of an editor. The comparison follows while you type, and lines stay beside those of the original.
 
-- **Ctrl+S** saves the file. The tab has a dot while there are unsaved changes, and closing it asks about them unless the file is open in another tab.
+- **Ctrl+S** saves the file of the side with the cursor. The tab has a dot while there are unsaved changes, and closing it asks about them unless the file is open in another tab.
+- Each side has its own Undo.
 - In a comparison with Git, the buttons to stage or revert come back a moment after you save. They work with the change or the line at the cursor, or with the lines that you have selected.
 - **Alt+F5** and **Shift+Alt+F5** move the cursor to the next or previous change.
 - Drag over the line numbers to select lines.
 - The class or function around the text stays at the top, as in other editors. This does not work while unchanged lines are hidden. Set `editor.stickyScroll.enabled` to `false` to turn it off.
 - A comparison of files or with Git opens again after a restart, with its unsaved changes.
 
-The modified side can only be read in a notebook. In [a list of several files](#see-the-changes-of-several-files-in-one-tab) you can type, too.
+The original can only be read if it is not the file as it is now: a text from Git, the saved version of a file, or an entry of the timeline. It can also only be read in one column. Notebooks can only be read on both sides. In [a list of several files](#see-the-changes-of-several-files-in-one-tab) you can type in the modified side.
 
 ## Ask about the code
 
@@ -87,7 +88,7 @@ Both sides have the colors of their language. The language of the modified file 
 - The other places of a name that you click are marked in the same side, also beside the scroll bar.
 - Point at an inlay hint to read more about it. **Ctrl** and a click follow its link.
 
-A place in the modified file stays in the comparison. Other places open in their own tab, and several places open in a list. The status bar shows the line and column of the cursor. Click it to go to a line of the modified side.
+A place in the file of the side with the cursor stays in the comparison. Other places open in their own tab, and several places open in a list. The status bar shows the line and column of the cursor. Click it to go to a line of that side.
 
 The original side works in the same way when the language knows its text. CSS and HTML also know texts from Git, but JavaScript and TypeScript only know files on your computer. Extensions decide for themselves.
 
@@ -105,7 +106,7 @@ Spaces and tabs at the start and end of lines do not count as a change. Click **
 
 Click **Toggle Collapse Unchanged Regions** to hide lines that are far from a change. A bar shows how many lines are missing. Its buttons show all of them, or more at one end. A double-click on the bar shows all, too. Then a button beside the first line hides them again. **Diff Editor: Show All Unchanged Regions** and **Diff Editor: Collapse All Unchanged Regions** do this for the whole comparison.
 
-You can type in the modified side then, too. The same lines stay hidden while you do. Arrow keys go over them, and hidden lines come into sight when the cursor goes there in another way: with Find, **Go to Line**, **Ctrl+Home** or Undo.
+You can type then, too. The same lines stay hidden while you do. Arrow keys go over them, and hidden lines come into sight when the cursor goes there in another way: with Find, **Go to Line**, **Ctrl+Home** or Undo.
 
 | Setting | Default | What it does |
 | --- | --- | --- |
@@ -179,7 +180,7 @@ Files are read when they come into sight, so a list can have thousands of them. 
 - Click a header, or press **Enter**, to close or open a file. **Collapse All Diffs** and **Expand All Diffs** do it for all of them.
 - A click on the name in the header, or on the button at its right end, opens the file.
 - Click a line to [select and copy text](#select-copy-and-find-text) there. The keys go to the text until you click a header.
-- Click the modified side to type in it, if it is a file on your computer. It becomes [an editor](#edit-the-modified-side), and you can go on in another file with another click. Staged changes, commits and stashes can only be read.
+- Click the modified side to type in it, if it is a file on your computer. It becomes [an editor](#edit-both-sides), and you can go on in another file with another click. Staged changes, commits and stashes can only be read.
 - **Ctrl+F** searches in the side of the file that you clicked.
 - A file with unsaved changes gets a tab beside the list after a moment. So the list closes without a question, and the changes are still there after a restart.
 - The arrow between the columns takes a change back, as in other comparisons.
@@ -209,7 +210,7 @@ An extension opens such a tab with the command `vscode.changes`, also for docume
 
 ## Limits
 
-- You cannot type in the original side, or in a side that is not a file. Open the document to edit it.
+- You cannot type in a side that is not a file, or in the original while the comparison has one column. Open the document to edit it.
 - In one column, the original lines have no inlay hints.
 - **Reopen Editor With…** does not work for one file in a list of several files.
 - Each side can have up to 50 MB and 1,000,000 lines, whatever `diffEditor.maxFileSize` says. A text from an extension can have 16 MB.

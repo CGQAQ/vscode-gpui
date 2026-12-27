@@ -5,10 +5,17 @@ impl DiffEditor {
     /// The selected text, and whether it is in the original side.
     pub(in crate::workbench) fn selected_text(&self, cx: &App) -> (bool, String) {
         let side = self.state.side.get();
-        let doc = self.chosen_text().expect("texts");
-        let text = doc.editor.read(cx).text();
-        let ranges = self.selections(side, cx).into_iter();
-        let parts = ranges.map(|(range, _)| text.slice(range).to_string());
+        let live = self.right_on(side).map(|right| right.editor.read(cx));
+        let ranges = match live {
+            Some(editor) => editor.selections(),
+            None => self.selections(side, cx),
+        };
+        let text = match live {
+            Some(editor) => editor.text(),
+            None => self.chosen_text().expect("texts").editor.read(cx).text(),
+        };
+        let parts = ranges.into_iter();
+        let parts = parts.map(|(range, _)| text.slice(range).to_string());
         (side == Side::Old, parts.collect::<Vec<_>>().join("|"))
     }
 

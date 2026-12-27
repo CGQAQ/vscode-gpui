@@ -199,6 +199,30 @@ pub(super) async fn exercise(
     beside(cx, &[(0, 0), (1, 2), (3, 4), (5, 6), (6, 7)]);
     press(cx, 0, true).await;
     press(cx, 4, false).await;
+    // The rows stay while the editor goes to the other side and back.
+    let on_left = |app: &Workbench, _: &App| diff(app).letter(true, 0, 0).is_none();
+    let mut is_left = view.read_with(cx, on_left);
+    for _ in 0..2 {
+        run(cx, "diffEditor.switchSide");
+        is_left = !is_left;
+        for _ in 0..100 {
+            view.read_with(cx, |app, _| assert_eq!(lenses(app), both));
+            if view.read_with(cx, on_left) == is_left {
+                break;
+            }
+            draw(cx, "");
+            let pause = Duration::from_millis(20);
+            cx.background_executor().timer(pause).await;
+        }
+        assert_eq!(view.read_with(cx, on_left), is_left);
+        view.read_with(cx, |app, _| assert_eq!(lenses(app), both));
+    }
+    // A click on the text brings the editor there, too, if the code lenses
+    // had no commands just then.
+    if is_left {
+        run(cx, "diffEditor.switchSide");
+    }
+    wait_for!(|app: &Workbench, cx: &App| !on_left(app, cx));
     // The rows stay while someone types, until there are other lenses.
     let typed = |cx: &mut AsyncApp, text: &str| {
         view.downgrade()

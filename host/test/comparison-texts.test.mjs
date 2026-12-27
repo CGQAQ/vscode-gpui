@@ -142,6 +142,21 @@ test('the modified text in an editor is the active editor of extensions', async 
   await h.stop();
 });
 
+test('the original of two files can be the active editor', async t => {
+  const other = join(project(t).root, 'old.notes');
+  const { h, path, compare, run } = await open(t, {
+    original: fileUri(other), editor: () => ({ path: other, view: 'text:9', typesOriginal: true }),
+  });
+  const doc = { type: 'document', path: other, languageId: 'notes', version: 1, text: before, dirty: false, active: true };
+  h.send(doc);
+  compare(7);
+  const { texts } = await h.next('comparison');
+  assert.deepEqual(texts.map(text => text?.path ?? null), [null, 'comparison:7:new:' + path]);
+  assert.equal(await run('active'), fileUri(other));
+  assert.deepEqual(await run('visible'), [[fileUri(other), 1]]);
+  await h.stop();
+});
+
 test('the file that somebody edits in a list is the active editor of extensions', async t => {
   const { h, path, run } = await open(t);
   h.send({ type: 'document', path, languageId: 'notes', version: 1, text: after, dirty: false, active: true });

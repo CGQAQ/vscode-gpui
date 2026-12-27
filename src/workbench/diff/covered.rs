@@ -22,17 +22,16 @@ pub(super) struct Covered {
 impl DiffEditor {
     /// A file that a side shows without an editor for changes.
     fn file_of(&self, side: Side) -> Option<PathBuf> {
-        match side {
-            Side::New if self.is_live() => None,
-            Side::New => commands::file_uri(&self.modified),
-            Side::Old => commands::file_uri(&self.original),
-        }
+        let is_still = self.typed_side() != Some(side);
+        is_still
+            .then(|| commands::file_uri(self.uri(side)))
+            .flatten()
     }
 
     pub(super) fn coverage(&self, app: &Workbench) -> Covered {
-        let hits = Side::BOTH.map(|side| match (side, &self.right) {
-            (Side::New, Some(right)) => app.coverage.hits(&right.editor).cloned(),
-            _ => app.covered_side((self.version, side.index())).cloned(),
+        let hits = Side::BOTH.map(|side| match self.right_on(side) {
+            Some(right) => app.coverage.hits(&right.editor).cloned(),
+            None => app.covered_side((self.version, side.index())).cloned(),
         });
         Covered {
             hits,

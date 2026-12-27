@@ -91,7 +91,11 @@ pub(super) async fn exercise(
     }
     let press = |cx: &mut AsyncApp, spot: Spot| {
         let place = view.read_with(cx, |app, _| diff(app).unwrap().spot(spot));
-        let (x, y) = place.expect("in view");
+        let (x, y) = place.unwrap_or_else(|| {
+            let shown = shown(cx);
+            draw(cx, "comparison-out-of-view");
+            panic!("not in view: {} of {}", shown.current, shown.changes)
+        });
         click(cx, x, y, 1);
         draw(cx, "");
         draw(cx, "");
@@ -269,8 +273,12 @@ pub(super) async fn exercise(
     assert!(!shown(cx).original_side);
     run(cx, ids::SWITCH);
     assert!(shown(cx).original_side);
-    key(cx, "alt-f5");
-    draw(cx, "");
+    // The cursor came along from a line above both changes.
+    for current in 0..2 {
+        key(cx, "alt-f5");
+        draw(cx, "");
+        assert_eq!(shown(cx).current, current);
+    }
     press(cx, Spot::Line(1, false));
     assert!(!shown(cx).original_side);
     key(cx, "cmd-k");
@@ -329,10 +337,11 @@ pub(super) async fn exercise(
     assert_eq!(shown(cx).changes, 4);
 
     // Exchange the sides in the same tab.
-    let tabs = view.read_with(cx, |app, _| app.tabs.len());
+    let strip = |app: &Workbench| app.groups.indices(0).len();
+    let tabs = view.read_with(cx, |app, _| strip(app));
     run(cx, ids::SWAP);
     view.read_with(cx, |app, _| {
-        assert_eq!(app.tabs.len(), tabs);
+        assert_eq!(strip(app), tabs);
         let diff = diff(app).unwrap();
         assert_eq!(diff.title, "right.js ↔ left.js");
         assert_eq!(diff.new_text(), left);

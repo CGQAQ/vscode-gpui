@@ -9,7 +9,6 @@ use gpui::{
     AsyncApp, Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, Pixels, PlatformInput, Point,
     point,
 };
-use gpui_kit::component::input::RopeExt as _;
 
 fn folder(root: &Path) -> PathBuf {
     root.with_file_name("diff-moves")
@@ -104,12 +103,7 @@ pub(super) async fn exercise(
     let letter = |cx: &mut AsyncApp, old: bool, line: usize, byte: usize| {
         view.read_with(cx, |app, cx| {
             let diff = app.compared().unwrap();
-            let Some(right) = diff.right_editor().filter(|_| !old) else {
-                return diff.letter(old, line, byte);
-            };
-            let right = right.read(cx);
-            let at = right.text().line_start_offset(line) + byte;
-            Some(right.range_to_bounds(&(at..at + 1))?.center())
+            diff.letter_in(old, line, byte, cx)
         })
     };
     let cursor = |cx: &mut AsyncApp| {
@@ -206,8 +200,10 @@ pub(super) async fn exercise(
         |cx: &mut AsyncApp| view.read_with(cx, |app, _| app.compared().unwrap().takes_back());
     assert!(!reverts(cx));
     // The cursor can go to other lines of the block, and to its other side.
-    let at = letter(cx, false, PLACE + 5, 4).unwrap();
-    click(cx, at);
+    // Nothing scrolls while the editor goes there.
+    let place = letter(cx, false, PLACE + 5, 4);
+    click(cx, place.unwrap());
+    assert!(near(letter(cx, false, PLACE + 5, 4), place));
     press(cx, "down");
     assert_eq!(cursor(cx), (false, PLACE + 6));
     assert_eq!(facts(cx).1, Some(edited));

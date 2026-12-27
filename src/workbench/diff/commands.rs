@@ -395,7 +395,13 @@ impl Workbench {
                     }
                 }
             }
-            SWITCH | OTHER => state.side.set(state.side.get().other()),
+            SWITCH | OTHER => {
+                let side = state.side.get();
+                if let Some(diff) = self.comparison(version).filter(|_| id == SWITCH) {
+                    diff.meet(side, cx);
+                }
+                state.side.set(side.other());
+            }
             PRIMARY => state.side.set(Side::New),
             SECONDARY => state.side.set(Side::Old),
             REVERT => self.revert_comparison_change(version, state.current.get(), w, cx),
@@ -443,11 +449,7 @@ impl Workbench {
         let Some(diff) = self.comparison(version) else {
             return;
         };
-        let uri = match diff.state.side.get() {
-            Side::Old => &diff.original,
-            Side::New => &diff.modified,
-        };
-        match file_uri(uri) {
+        match file_uri(diff.uri(diff.state.side.get())) {
             Some(path) => {
                 self.open_file(&path, None, w, cx);
             }

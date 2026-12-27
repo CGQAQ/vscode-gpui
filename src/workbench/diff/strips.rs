@@ -7,7 +7,7 @@ use super::{
 };
 use crate::workbench::decorations::hints::Key;
 use gpui::{Bounds, Pixels, Point, TextLayout, point, px, size};
-use std::ops::Range;
+use std::{ops::Range, sync::Arc};
 
 /// The text of a pane in one row.
 pub(super) struct Strip {
@@ -125,6 +125,10 @@ pub(super) fn end_of(pieces: &[(usize, TextLayout)], at: usize) -> Option<Pixels
 
 impl State {
     pub(super) fn source(&self, side: Side) -> &Source {
+        self.shared(side)
+    }
+
+    pub(super) fn shared(&self, side: Side) -> &Arc<Source> {
         match side {
             Side::Old => &self.old,
             Side::New => &self.new,

@@ -1,7 +1,8 @@
-//! The modified text of a comparison in a real editor, if it is a file. The
-//! list of the comparison draws everything beside and behind the text. The
-//! editor lies on top of it, and empty rows keep its lines where they belong.
-//! It is a tab like any other, inside of the tab of the comparison.
+//! A text of a comparison in a real editor, if it is a file: usually the
+//! modified one, and the original while the user works there. The list of the
+//! comparison draws everything beside and behind the text. The editor lies on
+//! top of it, and empty rows keep its lines where they belong. It is a tab like
+//! any other, inside of the tab of the comparison.
 use super::*;
 use crate::{
     document::{self, Document, Encoding},
@@ -29,11 +30,17 @@ const EDGE: f32 = 2.;
 
 /// How far a text is scrolled, across and down.
 type Place = (Pixels, f64);
+/// The version of a text, and whether it was saved.
+type Compared = (u64, bool);
+/// The length of a text, and what is selected there.
+type Chosen = (usize, Vec<(Range<usize>, bool)>);
 
 pub(in crate::workbench) struct Right {
     pub(super) editor: Entity<EditorState>,
+    /// Whose text it has.
+    pub(super) side: Side,
     words: TextDecorationCollection,
-    /// Where only the original has text.
+    /// Where only the other side has text.
     lost: RefCell<Rc<[usize]>>,
     spacers: RefCell<Option<Rc<Spacers>>>,
     /// Rows that the editor has below a line for something else.
@@ -43,6 +50,8 @@ pub(in crate::workbench) struct Right {
     laid_out: Cell<Option<usize>>,
     /// The version of the text that was compared, and whether it was saved.
     pub(super) compared: Cell<Option<(u64, bool)>>,
+    /// The same for the other side, if its file is open.
+    beside: Cell<Option<(u64, bool)>>,
     source: RefCell<Option<Arc<Source>>>,
     busy: Cell<bool>,
     /// The comparison whose words are marked, and the colors for that.
@@ -157,7 +166,7 @@ fn differ(a: Place, b: Place) -> bool {
 }
 
 impl Right {
-    fn new(editor: Entity<EditorState>, w: &mut Window, cx: &mut App) -> Self {
+    fn new(editor: Entity<EditorState>, side: Side, w: &mut Window, cx: &mut App) -> Self {
         let words = editor.update(cx, |state, cx| {
             // Hidden lines are folded away.
             state.set_folding(true, w, cx);
@@ -165,6 +174,7 @@ impl Right {
         });
         Self {
             editor,
+            side,
             words,
             lost: RefCell::new(Rc::from([])),
             spacers: Default::default(),
@@ -172,6 +182,7 @@ impl Right {
             heights: Default::default(),
             laid_out: Default::default(),
             compared: Default::default(),
+            beside: Default::default(),
             source: Default::default(),
             busy: Default::default(),
             marked: Default::default(),
@@ -203,7 +214,11 @@ impl Right {
     /// What the rows of the list need to know about the editor.
     pub(super) fn extra(&self, model: &Model, extra: Extra) -> Extra {
         let spaces = self.spaces.borrow();
-        let count = model.new.len();
+        let count = model.side(self.side).len();
+        let extra = Extra {
+            typed: self.side,
+            ..extra
+        };
         let own = spaces.iter().find(|space| space.0 == count);
         let own = own.map_or(0, |space| space.1);
         Extra {
@@ -256,8 +271,20 @@ impl Right {
     }
 
     pub(super) fn cursor_line(&self, cx: &App) -> usize {
+        self.place(cx).line
+    }
+
+    /// Where the cursor is.
+    fn place(&self, cx: &App) -> Pos {
         let editor = self.editor.read(cx);
-        Pos::at(editor.text(), editor.cursor()).line
+        Pos::at(editor.text(), editor.cursor())
+    }
+
+    fn put(&self, at: Pos, cx: &mut App) {
+        self.editor.update(cx, |state, cx| {
+            let at = at.byte(state.text());
+            state.set_selected_range_with_direction(at..at, false, cx);
+        });
     }
 
     /// The line with the cursor, and all lines with selected text.
@@ -272,8 +299,9 @@ impl Right {
         let at = event.position;
         let editor = self.editor.read(cx);
         let text = editor.input_bounds().left() + editor.line_number_width();
-        let numbers = state.area(Side::New).left()..text;
-        let Some(line) = state.line_at(at.y).filter(|_| numbers.contains(&at.x)) else {
+        let numbers = state.area(self.side).left()..text;
+        let line = state.line_at(self.side, at.y);
+        let Some(line) = line.filter(|_| numbers.contains(&at.x)) else {
             return;
         };
         state.select.take_click();
@@ -282,7 +310,7 @@ impl Right {
             Some(anchor) => anchor..anchor,
             None => whole_line(editor.text(), line),
         };
-        state.select.drag_lines(from.clone(), at);
+        state.select.drag_lines(self.side, from.clone(), at);
         self.select_lines(&from, line, cx);
     }
 
@@ -329,7 +357,7 @@ impl Right {
             let start = text.line_start_offset(spot.line);
             text.floor_char_boundary((start + spot.column).min(text.len()))
         };
-        let words = model.words().into_iter();
+        let words = model.words(self.side).into_iter();
         let words: Vec<_> = words
             .map(|word| offset(word.start)..offset(word.end))
             .collect();
@@ -431,7 +459,7 @@ impl Right {
             self.seen.set([own; 2]);
         }
         if self.told.take() || resized {
-            // Its lines can be shorter than those of the original, which goes on.
+            // Its lines can be shorter than those of the other side, which goes on.
             let [mut own_seen, list] = self.seen.get();
             own_seen.0 = own_seen.0.min(own.0);
             self.seen.set([own_seen, list]);
@@ -443,7 +471,8 @@ impl Right {
 /// The empty line after the last line end has a row, too, for somebody can
 /// type in it.
 pub(super) fn tail(model: &Model, extra: &Extra) -> Option<usize> {
-    (model.new.ends_line() && !hiding::hides_end(model, extra)).then_some(1)
+    let ends = model.side(extra.typed).ends_line();
+    (ends && !hiding::hides_end(model, extra)).then_some(1)
 }
 
 impl State {
@@ -465,8 +494,8 @@ impl State {
         scroll.base_handle.set_offset(to);
     }
 
-    /// Go on from a line of the modified text.
-    fn aim(&self, line: usize, next: bool) {
+    /// Go on from a line of a side.
+    fn aim(&self, side: Side, line: usize, next: bool) {
         let model = self.model();
         let changes = &model.changes;
         let count = changes.len();
@@ -474,10 +503,10 @@ impl State {
             return;
         }
         let current = if next {
-            changes.partition_point(|change| change.ranges().1.start <= line) + count - 1
+            changes.partition_point(|change| change.on(side).start <= line) + count - 1
         } else {
             changes.partition_point(|change| {
-                let lines = change.ranges().1;
+                let lines = change.on(side);
                 lines.end.max(lines.start + 1) <= line
             })
         };
@@ -485,10 +514,10 @@ impl State {
     }
 
     /// The cursor of the editor went to another line.
-    fn enter(&self, line: usize, chooses: bool) {
+    fn enter(&self, side: Side, line: usize, chooses: bool) {
         let layout = self.layout();
         let model = self.model();
-        let row = model.modified_row(line, layout);
+        let row = model.side_row(side, line, layout);
         let change = row.and_then(|row| Some((row, model.change_at(row, layout)?)));
         if let Some((_, change)) = change {
             self.current.set(change);
@@ -498,12 +527,12 @@ impl State {
         self.select.rows.take();
     }
 
-    /// The line of the modified text at a height in the window.
-    fn line_at(&self, y: Pixels) -> Option<usize> {
+    /// The line of a side at a height in the window.
+    fn line_at(&self, side: Side, y: Pixels) -> Option<usize> {
         let index = self.index_at(y);
         let rows = self.rows.borrow();
         let index = (index >= 0. && (index as usize) < rows.len()).then_some(index as usize)?;
-        self.line_of(&rows, index)
+        self.line_of(side, &rows, index)
     }
 
     fn index_at(&self, y: Pixels) -> f32 {
@@ -511,29 +540,45 @@ impl State {
         ((y - self.origin.get().y - scrolled) / px(self.tall())).floor()
     }
 
-    /// The last line of the modified text down to this place, or the first one.
-    pub(super) fn line_near(&self, y: Pixels) -> Option<usize> {
+    /// The last line of a side down to this place, or the first one.
+    pub(super) fn line_near(&self, side: Side, y: Pixels) -> Option<usize> {
         let rows = self.rows.borrow();
         let last = rows.len().checked_sub(1)?;
         let index = (self.index_at(y).max(0.) as usize).min(last);
         let mut near = (0..=index).rev().chain(index + 1..=last);
-        near.find_map(|index| self.line_of(&rows, index))
+        near.find_map(|index| self.line_of(side, &rows, index))
     }
 
-    fn line_of(&self, rows: &Rows, index: usize) -> Option<usize> {
+    fn line_of(&self, side: Side, rows: &Rows, index: usize) -> Option<usize> {
         let (model, layout) = (self.model(), self.layout());
         match rows.item(index) {
-            rows::Item::Line { row, .. } => line::sides(layout, &model.row(row, layout))[1],
-            rows::Item::Tail(_) => Some(model.new.len()),
+            rows::Item::Line { row, .. } => {
+                line::sides(layout, &model.row(row, layout))[side.index()]
+            }
+            rows::Item::Tail(_) => Some(model.side(side).len()),
             _ => None,
         }
     }
 }
 
 impl DiffEditor {
-    /// Whether an editor shows the modified text.
+    /// Whether an editor shows one of the texts.
     pub(in crate::workbench) fn is_live(&self) -> bool {
         self.right.is_some()
+    }
+
+    /// The side with the editor.
+    pub(super) fn typed_side(&self) -> Option<Side> {
+        self.right.as_ref().map(|right| right.side)
+    }
+
+    pub(super) fn right_on(&self, side: Side) -> Option<&Rc<Right>> {
+        self.right.as_ref().filter(|right| right.side == side)
+    }
+
+    /// Whether the modified text has an editor.
+    pub(in crate::workbench) fn types_modified(&self) -> bool {
+        self.right_on(Side::New).is_some()
     }
 
     /// An editor has no room for words of the original in its lines.
@@ -542,16 +587,21 @@ impl DiffEditor {
         options
     }
 
-    /// The editor stays with another comparison of the same file.
+    /// The editor stays with another comparison of the same file, and so does
+    /// what is known about the other side.
     pub(super) fn pass_right(&mut self, next: &mut Self) {
         let Some(right) = self.right.take() else {
             return;
         };
-        next.known = std::mem::take(&mut self.known);
-        next.subjects = std::mem::take(&mut self.subjects);
-        next.texts = self.texts.take();
-        next.state.colors[0].swap(&self.state.colors[0]);
-        next.state.brackets[0].swap(&self.state.brackets[0]);
+        let other = right.side.other();
+        if same_text(&self.state, &next.state, other) {
+            next.known = std::mem::take(&mut self.known);
+            next.subjects = std::mem::take(&mut self.subjects);
+            next.texts = self.texts.take();
+            let other = other.index();
+            next.state.colors[other].swap(&self.state.colors[other]);
+            next.state.brackets[other].swap(&self.state.brackets[other]);
+        }
         right.estimate(None);
         right.lines.set(None);
         right.leads.set(true);
@@ -559,14 +609,14 @@ impl DiffEditor {
     }
 
     /// The place of the first change for a cursor.
-    fn first_place(&self) -> Pos {
-        if let Some(at) = self.state.cursors[Side::New.index()].get() {
+    fn first_place(&self, side: Side) -> Pos {
+        if let Some(at) = self.state.cursors[side.index()].get() {
             return at;
         }
         let model = self.state.model();
         let change = model.changes.get(self.state.current.get());
         Pos {
-            line: change.map_or(0, |change| change.ranges().1.start),
+            line: change.map_or(0, |change| change.on(side).start),
             character: 0,
         }
     }
@@ -574,18 +624,34 @@ impl DiffEditor {
     /// Moved code asks the comparison where the cursor is.
     pub(super) fn follow_editor(&self, cx: &App) {
         if let Some(right) = &self.right {
-            let editor = right.editor.read(cx);
-            let at = Pos::at(editor.text(), editor.cursor());
-            self.state.cursors[Side::New.index()].set(Some(at));
+            self.state.cursors[right.side.index()].set(Some(right.place(cx)));
+        }
+    }
+
+    /// The cursor of the other side goes beside the one of this side.
+    pub(super) fn meet(&self, side: Side, cx: &mut App) {
+        let (state, other) = (&self.state, side.other());
+        let at = match self.right_on(side) {
+            Some(right) => Some(right.place(cx)),
+            None => state.cursors[side.index()].get(),
+        };
+        let Some(at) = at.and_then(|at| state.across(side, at)) else {
+            return;
+        };
+        state.cursors[other.index()].set(Some(at));
+        if let Some(right) = self.right_on(other) {
+            right.put(at, cx);
+        } else if let Some(doc) = self.text(other) {
+            let offset = at.byte(doc.editor.read(cx).text());
+            self.set_cursor(other, offset, cx);
         }
     }
 
     /// The change that a command goes to depends on the cursor.
     pub(super) fn aim(&self, next: bool, cx: &App) {
-        if let Some(right) = &self.right
-            && self.state.side.get() == Side::New
-        {
-            self.state.aim(right.cursor_line(cx), next);
+        let side = self.state.side.get();
+        if let Some(right) = self.right_on(side) {
+            self.state.aim(side, right.cursor_line(cx), next);
         }
     }
 
@@ -595,10 +661,10 @@ impl DiffEditor {
         right.set_folds(rows, cx);
         right.set_spacers(rows, cx);
         let model = self.state.model();
-        right.mark(&model, style.empty_marks, style.inks.added, cx);
+        right.mark(&model, style.empty_marks, style.inks.of(right.side), cx);
     }
 
-    /// The editor for the modified text, on top of the list.
+    /// The editor for a text, on top of the list.
     pub(super) fn right_layer(
         &self,
         workbench: &Workbench,
@@ -609,7 +675,13 @@ impl DiffEditor {
         let right = self.right.clone()?;
         let split = style.layout == Layout::Split;
         let room = ROOM[usize::from(!split)];
-        let width = style.text_widths(self.state.width.get())[1].into();
+        let side = right.side;
+        let width = style.text_widths(self.state.width.get())[side.index()].into();
+        // The buttons of extensions are at the end of the original.
+        let tools = match side {
+            Side::Old => self.state.tools.get(),
+            Side::New => style.tools,
+        };
         let numbers = match split {
             true => style.gutter,
             false => style.old_gutter + style.gutter,
@@ -622,13 +694,13 @@ impl DiffEditor {
             .top_0()
             .bottom_0()
             .left(numbers + px(line::SIGN) - edge)
-            .right(px(room) + style.tools);
+            .right(px(room) + tools);
         let (before, after, target) = (right.clone(), right.clone(), right.editor.clone());
         let states = [self.state.clone(), self.state.clone(), self.state.clone()];
         let [first, last, rows] = states;
         let (wrap, version) = (style.wrap, self.version);
         let lost = right.clone();
-        let ink = style.inks.added;
+        let ink = style.inks.of(side);
         let color = if ink.text == 0 { ink.edge } else { ink.text };
         // The list has the scroll bar, so there is no track in the editor.
         let text = div().absolute().inset_0().right(-Scrollbar::width());
@@ -684,9 +756,11 @@ impl DiffEditor {
                 .inset_0(),
             );
         let layer = layer.child(inner);
-        let layer = match split {
-            true => style.over(div(), div().relative().h_full().child(layer)),
-            false => layer,
+        let pane = |layer| div().relative().h_full().child(layer);
+        let layer = match (split, side) {
+            (true, Side::Old) => style.over(pane(layer), div(), div()),
+            (true, Side::New) => style.over(div(), div(), pane(layer)),
+            (false, _) => layer,
         };
         Some(layer.into_any_element())
     }
@@ -699,7 +773,7 @@ fn whole_line(text: &Rope, line: usize) -> Range<usize> {
 }
 
 impl Right {
-    /// Thin lines where only the original has something.
+    /// Thin lines where only the other side has something.
     fn paint_lost(&self, area: gpui::Bounds<Pixels>, color: u32, w: &mut Window, cx: &App) {
         let lost = self.lost.borrow();
         let state = self.editor.read(cx);
@@ -785,10 +859,13 @@ impl Workbench {
         }
     }
 
-    /// Whether the user works with the modified side of a tab.
+    /// Whether the user works with the side of a tab that has an editor.
     fn types_in(&self, ix: usize) -> bool {
         match self.tabs.get(ix) {
-            Some(Tab::Diff(diff, _)) => diff.state.side.get() == Side::New,
+            Some(Tab::Diff(diff, _)) => {
+                let typed = self.typed_in(diff).map_or(Side::New, |(side, _)| side);
+                diff.state.side.get() == typed
+            }
             Some(Tab::Changes(page)) => page.list.types(),
             _ => false,
         }
@@ -806,8 +883,13 @@ impl Workbench {
         &'a self,
         diff: &'a DiffEditor,
     ) -> Option<&'a Document> {
-        let Some(right) = &diff.right else {
-            return diff.text(Side::New);
+        self.side_doc(diff, Side::New)
+    }
+
+    /// The same for each side.
+    pub(super) fn side_doc<'a>(&'a self, diff: &'a DiffEditor, side: Side) -> Option<&'a Document> {
+        let Some(right) = diff.right_on(side) else {
+            return diff.text(side);
         };
         let mut tabs = self.tabs.iter();
         self.text_of(tabs.position(|tab| tab.editor() == Some(&right.editor))?)
@@ -835,27 +917,56 @@ impl Workbench {
         let editor = editor.read(cx);
         let line = Pos::at(editor.text(), editor.cursor()).line;
         let (model, layout) = (diff.state.model(), diff.state.layout());
-        let row = model.modified_row(line, layout);
+        let side = diff.typed_side().unwrap_or_default();
+        let row = model.side_row(side, line, layout);
         row.is_some_and(|row| model.change_at(row, layout).is_some())
     }
 
     /// The file whose text can be edited in this comparison.
     pub(super) fn edited_path(&self, diff: &DiffEditor) -> Option<PathBuf> {
+        self.typed_in(diff).map(|(_, path)| path)
+    }
+
+    /// The side that has an editor, or gets one, and its file. It is the one
+    /// where the user is, if its text can change, and else the other one.
+    pub(super) fn typed_in(&self, diff: &DiffEditor) -> Option<(Side, PathBuf)> {
         #[cfg(feature = "smoke")]
         if self.rights.1 {
             return None;
         }
         // The cells of a notebook, or its text beside them, cannot change here.
-        if diff.state.stuck.get()
-            || diff.cells.is_some()
+        if diff.cells.is_some()
             || diff.as_text
-            || !diff.writable()
             || diff.state.model.borrow().limited
             || self.compared_type(diff).is_some()
         {
             return None;
         }
-        let path = diff.modified_path()?;
+        let (state, now) = (&diff.state, diff.typed_side());
+        // The mouse finishes what it does before an editor takes the place of
+        // the text, and the viewer has a line of its own.
+        let waits = state.select.holds() || state.viewer.is_open();
+        let chosen = (!waits).then(|| state.side.get());
+        let sides = [chosen, now, Some(Side::New)].into_iter().flatten();
+        let mut sides = sides.map(|side| Some((side, self.side_file(diff, side)?)));
+        sides.find_map(|side| side)
+    }
+
+    /// The file of a side whose text can change here.
+    fn side_file(&self, diff: &DiffEditor, side: Side) -> Option<PathBuf> {
+        if diff.state.stuck[side.index()].get() {
+            return None;
+        }
+        let writable = match side {
+            // One column has no place for its editor, and neither has a list.
+            Side::Old => {
+                diff.original_writable()
+                    && diff.state.layout() == Layout::Split
+                    && self.listed(diff.version).is_none()
+            }
+            Side::New => diff.writable(),
+        };
+        let path = diff.side_path(side).filter(|_| writable)?;
         // Its cells can have changes that the text of the file doesn't have.
         if self.notebook_index(&path).is_some() {
             return None;
@@ -895,11 +1006,49 @@ impl Workbench {
         }
         self.choose_custom_side(ix);
         if let Some(diff) = self.seated(outer) {
-            diff.state.side.set(Side::New);
+            diff.state.side.set(self.side_inside(diff, ix));
         }
         if let Some(Tab::Changes(page)) = self.tabs.get(outer) {
             page.list.enter_live();
         }
+    }
+
+    /// Which side of a comparison this editor inside of it has.
+    fn side_inside(&self, diff: &DiffEditor, inner: usize) -> Side {
+        let path = self.tabs[inner].path();
+        let is_original = path.is_some()
+            && diff.original_writable()
+            && path == diff.side_path(Side::Old).as_deref();
+        if is_original { Side::Old } else { Side::New }
+    }
+
+    /// The editor of a comparison goes to its modified side. Returns the
+    /// version that it has now.
+    pub(super) fn type_modified(
+        &mut self,
+        version: u64,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> u64 {
+        let ix = self
+            .tabs
+            .iter()
+            .position(|tab| matches!(tab, Tab::Diff(diff, _) if diff.version == version));
+        let is_original = |diff: &DiffEditor| diff.right_on(Side::Old).is_some();
+        let (Some(ix), Some(seat)) = (ix, ix.and_then(|ix| self.seat(ix))) else {
+            return version;
+        };
+        let Some(diff) = self.seated(ix).filter(|diff| is_original(diff)) else {
+            return version;
+        };
+        if self.side_file(diff, Side::New).is_none() {
+            return version;
+        }
+        diff.state.side.set(Side::New);
+        self.sync_right(seat, w, cx);
+        let ix = self.seat_index(seat);
+        let diff = ix.and_then(|ix| self.seated(ix));
+        diff.map_or(version, |diff| diff.version)
     }
 
     /// What the editors of comparisons have between their lines.
@@ -982,54 +1131,134 @@ impl Workbench {
         {
             return self.read_kept(*id, w, cx);
         }
-        let path = self.seated(ix).and_then(|diff| self.edited_path(diff));
+        let typed = self.seated(ix).and_then(|diff| self.typed_in(diff));
+        let path = typed.as_ref().map(|(_, path)| path.as_path());
         if let Some(inner) = self.groups.inner(ix)
-            && (path.is_none() || self.tabs[inner].path() != path.as_deref())
+            && (path.is_none() || self.tabs[inner].path() != path)
         {
-            self.release_right(seat, w, cx);
+            match typed.clone().filter(|_| self.turns(ix, inner)) {
+                Some(to) => self.turn_right(seat, to, w, cx),
+                None => self.release_right(seat, w, cx),
+            }
             let Some(now) = self.seat_index(seat) else {
                 return;
             };
             ix = now;
         }
         if self.groups.inner(ix).is_none()
-            && let Some(path) = path
+            && let Some(to) = typed
             && self.seated(ix).is_some()
-            && !self.attach_right(ix, path, w, cx)
-            && let Some(diff) = self.seated(ix)
         {
-            diff.state.stuck.set(true);
+            self.attach_right(ix, to, w, cx);
         }
         self.follow_right(ix, w, cx);
     }
 
-    /// Open the file inside of its comparison.
-    fn attach_right(
-        &mut self,
-        ix: usize,
-        path: PathBuf,
-        w: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> bool {
-        let Some(diff) = self.seated(ix) else {
+    /// Whether the editor inside of a tab has the other side of the same
+    /// comparison.
+    fn turns(&self, ix: usize, inner: usize) -> bool {
+        let Some(Tab::Diff(diff, _)) = self.tabs.get(ix) else {
             return false;
         };
-        let at = diff.first_place();
-        // What was chosen while the text was only to be read stays chosen.
-        let chosen = diff.text(Side::New).map(|doc| {
+        let path = self.tabs[inner].path();
+        let is_mine = |side| diff.side_path(side).as_deref() == path;
+        path.is_some() && diff.original_writable() && Side::BOTH.into_iter().any(is_mine)
+    }
+
+    /// The user goes to the other side. The editor that they leave stays
+    /// inside with its changes and their Undo.
+    fn turn_right(
+        &mut self,
+        seat: Seat,
+        (side, path): (Side, PathBuf),
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(ix) = self.seat_index(seat) else {
+            return;
+        };
+        let was_active = self.groups.inner(ix) == Some(self.active);
+        if let Some(diff) = self.seated(ix)
+            && was_active
+            && diff.state.side.get() != side
+        {
+            // One column has no place for the editor that somebody was in.
+            diff.meet(side.other(), cx);
+            diff.state.side.set(side);
+        }
+        let mut inside = self.groups.inside(ix);
+        let known = inside.find(|&own| self.tabs[own].path() == Some(&*path));
+        drop(inside);
+        match known {
+            Some(own) => {
+                let (at, chosen) = self.chosen_on(ix, side, cx);
+                self.groups.lead_inside(own);
+                self.choose_again(own, at, chosen, cx);
+            }
+            None => self.attach_right(ix, (side, path), w, cx),
+        }
+        if was_active {
+            self.active = ix;
+        }
+        self.renew_sides(seat, w, cx);
+    }
+
+    /// The place of a cursor in a side, and what was chosen while its text was
+    /// only to be read.
+    fn chosen_on(&self, ix: usize, side: Side, cx: &App) -> (Pos, Option<Chosen>) {
+        let Some(diff) = self.seated(ix) else {
+            return Default::default();
+        };
+        let chosen = diff.text(side).map(|doc| {
             let last = doc.editor.read(cx);
             (last.text().len(), last.selections())
         });
+        (diff.first_place(side), chosen)
+    }
+
+    fn choose_again(
+        &mut self,
+        own: usize,
+        at: Pos,
+        chosen: Option<Chosen>,
+        cx: &mut Context<Self>,
+    ) {
+        self.set_selection(own, at, at, cx);
+        if let Some((length, chosen)) = chosen
+            && let Some(editor) = self.tabs[own].editor()
+            && editor.read(cx).text().len() == length
+        {
+            editor.update(cx, |state, cx| state.set_selections(chosen, cx));
+        }
+    }
+
+    /// Open the file inside of its comparison. A side whose file can't be read
+    /// is only to be read.
+    fn attach_right(
+        &mut self,
+        ix: usize,
+        (side, path): (Side, PathBuf),
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let (at, chosen) = self.chosen_on(ix, side, cx);
+        let Some(diff) = self.seated(ix) else {
+            return;
+        };
         let own = match self.index(&path) {
             Some(open) => self.add_linked_view(open, w, cx),
             None => {
                 // It has to be the text that is on the screen already.
-                let fallback = match diff.encoding.fallback() {
+                let known = match side {
+                    Side::Old => self.comparison_encoding(&path),
+                    Side::New => diff.encoding.fallback(),
+                };
+                let fallback = match known {
                     Encoding::Utf8 => self.settings.default_encoding(Some(&path)).encoding,
                     known => known,
                 };
                 let Ok(file) = document::read_as(&path, None, fallback) else {
-                    return false;
+                    return diff.state.stuck[side.index()].set(true);
                 };
                 let own = self.add_doc(Some(path), file, w, cx);
                 if let Some(doc) = self.tabs[own].doc() {
@@ -1038,15 +1267,9 @@ impl Workbench {
                 own
             }
         };
-        self.groups.put_inside(own, ix);
-        self.set_selection(own, at, at, cx);
-        if let Some((length, chosen)) = chosen
-            && let Some(editor) = self.tabs[own].editor()
-            && editor.read(cx).text().len() == length
-        {
-            editor.update(cx, |state, cx| state.set_selections(chosen, cx));
-        }
-        true
+        // Another one can be there with the text of the other side.
+        self.groups.put_side(own, ix, true);
+        self.choose_again(own, at, chosen, cx);
     }
 
     /// The comparison is only to be read from now on. Changes that are not
@@ -1057,24 +1280,43 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(ix) = self.seat_index(seat) else {
-            return;
-        };
-        let Some(inner) = self.groups.inner(ix) else {
-            return;
-        };
-        let path = self.seated(ix).and_then(DiffEditor::modified_path);
-        // A file can leave a list.
-        let same = path.as_deref() == self.tabs[inner].path() || matches!(seat, Seat::List(_));
-        let was_active = self.active == inner;
-        if self.unsaved_inside(inner) || !same {
-            self.groups.take_outside(inner);
-        } else {
-            self.discard_tab(inner, w, cx);
-            if self.active != super::super::NO_EDITOR && self.active > inner {
-                self.active -= 1;
+        let mut was_active = false;
+        // There are two after the user has typed in both sides.
+        while let Some(ix) = self.seat_index(seat)
+            && let Some(inner) = self.groups.inner(ix)
+        {
+            let sides = self.seated(ix).map(|diff| {
+                let original = diff.original_writable().then(|| diff.side_path(Side::Old));
+                [diff.modified_path(), original.flatten()]
+            });
+            let path = self.tabs[inner].path();
+            let is_mine = |side: &Option<PathBuf>| side.as_deref() == path;
+            // A file can leave a list.
+            let same =
+                matches!(seat, Seat::List(_)) || sides.is_some_and(|s| s.iter().any(is_mine));
+            was_active |= self.active == inner;
+            if self.unsaved_inside(inner) || !same {
+                self.groups.take_outside(inner);
+            } else {
+                self.discard_tab(inner, w, cx);
+                if self.active != super::super::NO_EDITOR && self.active > inner {
+                    self.active -= 1;
+                }
             }
         }
+        self.renew_sides(seat, w, cx);
+        if was_active && let Some(ix) = self.seat_index(seat) {
+            self.active = ix;
+            cx.defer_here(w, move |app, w, cx| {
+                if let Some(ix) = app.seat_index(seat).filter(|ix| *ix == app.active) {
+                    app.activate_below_list(ix, w, cx);
+                }
+            });
+        }
+    }
+
+    /// Another side can be typed in, or none.
+    fn renew_sides(&mut self, seat: Seat, w: &mut Window, cx: &mut Context<Self>) {
         self.version += 1;
         let version = self.version;
         let Some(ix) = self.seat_index(seat) else {
@@ -1094,14 +1336,6 @@ impl Workbench {
             // Its discussions stay where they are.
             self.make_compared_texts(version, w, cx);
         }
-        if was_active {
-            self.active = ix;
-            cx.defer_here(w, move |app, w, cx| {
-                if let Some(ix) = app.seat_index(seat).filter(|ix| *ix == app.active) {
-                    app.activate_below_list(ix, w, cx);
-                }
-            });
-        }
     }
 
     /// Compare the text again when it has changed.
@@ -1113,18 +1347,21 @@ impl Workbench {
             return;
         };
         let version = diff.version;
+        let side = self.side_inside(diff, inner);
         let Some(editor) = self.tabs[inner].editor().cloned() else {
             return;
         };
         let right = match self.rights.0.get(&seat) {
-            Some(right) if right.editor == editor => right.clone(),
+            Some(right) if right.editor == editor && right.side == side => right.clone(),
             last => {
+                // A list of files stays where it is, and so do both sides when
+                // the editor goes to the other one.
+                let stays = last.is_some() || side == Side::Old || matches!(seat, Seat::List(_));
                 if let Some(last) = last {
                     last.leave(w, cx);
                 }
-                let right = Rc::new(Right::new(editor, w, cx));
-                // A list of files stays where it is.
-                right.trails.set(matches!(seat, Seat::List(_)));
+                let right = Rc::new(Right::new(editor, side, w, cx));
+                right.trails.set(stays);
                 self.rights.0.insert(seat, right.clone());
                 right
             }
@@ -1146,14 +1383,25 @@ impl Workbench {
         let state = &diff.state;
         let now = (doc.version, !doc.dirty());
         let known = right.source.borrow().clone();
-        let is_known = known.is_some_and(|source| Arc::ptr_eq(&source, &state.new));
+        let is_known = known.is_some_and(|source| Arc::ptr_eq(&source, state.shared(side)));
+        // The other side follows its file, too, while that is open.
+        let beside = self.doc_beside(diff, side);
+        let beside_now = beside.map(|doc| (doc.version, !doc.dirty()));
+        let is_known = is_known && (beside.is_none() || right.beside.get() == beside_now);
         if !(is_known && right.compared.get() == Some(now)) {
-            let text = current_text(doc);
-            if state.new.text == text {
+            let mut texts = [None, None];
+            let other = side.other();
+            for (side, doc) in [(side, Some(doc)), (other, beside)] {
+                let text = doc.map(current_text);
+                let text = text.filter(|text| state.source(side).text != *text);
+                texts[side.index()] = text.map(str::to_owned);
+            }
+            if texts.iter().all(Option::is_none) {
                 right.compared.set(Some(now));
-                *right.source.borrow_mut() = Some(state.new.clone());
+                right.beside.set(beside_now);
+                *right.source.borrow_mut() = Some(state.shared(side).clone());
             } else if !right.busy.get() {
-                self.compare_right(seat, version, now, text.to_owned(), &right, cx);
+                self.compare_right(seat, version, (now, beside_now), texts, &right, cx);
             }
         } else if is_front && !state.viewer.is_open() {
             // The viewer has its own line.
@@ -1161,9 +1409,9 @@ impl Workbench {
             if right.lines.replace(Some(chosen)) != Some(chosen) {
                 let (line, lines) = chosen;
                 let has_git = diff.partial.is_some();
-                state.enter(line, has_git);
+                state.enter(side, line, has_git);
                 if has_git && lines[0] < lines[1] {
-                    state.choose_lines(Side::New, lines);
+                    state.choose_lines(side, lines);
                 }
             }
         }
@@ -1175,18 +1423,28 @@ impl Workbench {
         let last = right.heard.replace(heard);
         if right.parked.get() && is_front && last.is_some() && last != heard {
             // Nobody types where they can't see it.
-            self.bring_cursor(version, Side::New, Pos::default());
+            self.bring_cursor(version, side, Pos::default());
         }
         self.reveal_cursors(ix, &right, now, cx);
         self.review_right(ix, cx);
+    }
+
+    /// The document of the side without an editor. Its text can change in
+    /// another tab, or in the editor that the user has left.
+    fn doc_beside(&self, diff: &DiffEditor, side: Side) -> Option<&Document> {
+        if !diff.original_writable() || self.listed(diff.version).is_some() {
+            return None;
+        }
+        let ix = self.index(&diff.side_path(side.other())?)?;
+        self.tabs[ix].doc()
     }
 
     fn compare_right(
         &mut self,
         seat: Seat,
         version: u64,
-        now: (u64, bool),
-        text: String,
+        (now, beside): (Compared, Option<Compared>),
+        texts: [Option<String>; 2],
         right: &Rc<Right>,
         cx: &mut Context<Self>,
     ) {
@@ -1194,9 +1452,18 @@ impl Workbench {
             return;
         };
         let options = diff.fitting(self.diff_options(&diff.modified));
-        let (old, rules) = (diff.state.old.clone(), options.rules);
-        let work = cx
-            .background_spawn(async move { Model::with(old, Arc::new(Source::new(text)), rules) });
+        let (state, rules) = (&diff.state, options.rules);
+        let sides = [state.old.clone(), state.new.clone()];
+        let work = cx.background_spawn(async move {
+            let mut sides = sides.into_iter().zip(texts);
+            let mut next = || {
+                let (last, text) = sides.next()?;
+                Some(text.map_or(last, |text| Arc::new(Source::new(text))))
+            };
+            let (old, new) = (next()?, next()?);
+            Some(Model::with(old, new, rules))
+        });
+        right.beside.set(beside);
         match cx.foreground_executor().block_with_timeout(PATIENCE, work) {
             Ok(model) => self.right_compared(seat, now, model, right),
             Err(work) => {
@@ -1224,17 +1491,31 @@ impl Workbench {
         }
     }
 
-    fn right_compared(&mut self, seat: Seat, now: (u64, bool), model: Model, right: &Rc<Right>) {
+    fn right_compared(
+        &mut self,
+        seat: Seat,
+        now: Compared,
+        model: Option<Model>,
+        right: &Rc<Right>,
+    ) {
+        let newer = self.version + 1;
         let ix = self.seat_index(seat);
-        let Some(diff) = ix.and_then(|ix| self.seated_mut(ix)) else {
+        let diff = ix.and_then(|ix| self.seated_mut(ix));
+        let (Some(diff), Some(model)) = (diff, model) else {
             return;
         };
         let mut next = diff.renewed(Prepared(model));
-        next.version = diff.version;
+        let other = right.side.other();
+        // A version always means the same text to extensions.
+        let same = same_text(&diff.state, &next.state, other);
+        next.version = if same { diff.version } else { newer };
         diff.pass_right(&mut next);
         right.compared.set(Some(now));
-        *right.source.borrow_mut() = Some(next.state.new.clone());
+        *right.source.borrow_mut() = Some(next.state.shared(right.side).clone());
         *diff = next;
+        if !same {
+            self.version = newer;
+        }
     }
 
     /// Git can stage parts of the text again after it was saved.
@@ -1285,7 +1566,7 @@ impl Workbench {
         let Some(diff) = self.comparison(version) else {
             return;
         };
-        diff.state.side.set(Side::New);
+        diff.state.side.set(diff.typed_side().unwrap_or_default());
         let is_mine = |tab: &Tab| match tab {
             Tab::Diff(diff, _) => diff.version == version,
             Tab::Changes(page) => page.list.comparison(version).is_some(),
@@ -1336,13 +1617,19 @@ impl Workbench {
             return false;
         };
         if let Some(diff) = self.seated(ix) {
-            diff.state.side.set(Side::New);
-            diff.reveal(at, at, 2);
+            let side = self.side_inside(diff, inner);
+            diff.state.side.set(side);
+            diff.reveal_in(side == Side::New, at, at, 2);
         }
         self.set_selection(inner, at, at, cx);
         cx.notify();
         true
     }
+}
+
+fn same_text(last: &State, next: &State, side: Side) -> bool {
+    let (last, next) = (last.shared(side), next.shared(side));
+    Arc::ptr_eq(last, next) || last.text == next.text
 }
 
 /// The text as Git and the disk have it, if it is saved. All line ends of a
@@ -1375,18 +1662,28 @@ mod tests {
     }
 
     #[test]
+    fn the_other_side_has_a_place_beside_each_one() {
+        let state = editor("a\nb\ngone\ngone\nc\n", "a\nB\nc\nnew\n").state;
+        let old = [0, 1, 2, 3, 4].map(|line| state.across(Side::Old, Pos { line, character: 1 }));
+        let old = old.map(|at| at.map(|at| (at.line, at.character)));
+        assert_eq!(old, [0, 1, 1, 1, 2].map(|line| Some((line, 1))));
+        let new = [0, 1, 2, 3].map(|line| state.across(Side::New, Pos { line, character: 0 }));
+        assert_eq!(new.map(|at| at.map(|at| at.line)), [0, 1, 4, 5].map(Some));
+    }
+
+    #[test]
     fn commands_go_on_from_the_line_of_the_cursor() {
         let sample = sample();
         let state = &sample.state;
         assert_eq!(state.model().changes.len(), 3);
         for (line, next, previous) in [(0, 0, 2), (2, 1, 2), (3, 1, 0), (5, 2, 1), (9, 0, 2)] {
-            state.aim(line, true);
+            state.aim(Side::New, line, true);
             assert_eq!((state.current.get() + 1) % 3, next, "after {line}");
-            state.aim(line, false);
+            state.aim(Side::New, line, false);
             assert_eq!((state.current.get() + 2) % 3, previous, "before {line}");
         }
         // Two equal texts have nothing to go to.
-        editor("a\n", "a\n").state.aim(0, true);
+        editor("a\n", "a\n").state.aim(Side::New, 0, true);
     }
 
     #[test]
@@ -1401,13 +1698,13 @@ mod tests {
             let row = state.model().modified_row(8, layout);
             state.choose_lines(Side::New, [0, 8]);
             assert_eq!(state.chosen_rows(), row.map(|row| 0..row + 1));
-            state.enter(8, true);
+            state.enter(Side::New, 8, true);
             assert_eq!(state.chosen_rows(), row.map(|row| row..row + 1));
             assert_eq!((state.current.get(), state.selected.get()), (2, row));
             // The last change stays the current one between two of them.
-            state.enter(5, true);
+            state.enter(Side::New, 5, true);
             assert_eq!((state.current.get(), state.selected.get()), (2, None));
-            state.enter(2, false);
+            state.enter(Side::New, 2, false);
             assert_eq!((state.current.get(), state.selected.get()), (0, None));
         }
     }

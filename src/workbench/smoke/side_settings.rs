@@ -270,7 +270,13 @@ pub(super) async fn exercise(
     assert!(from < WORD && WORD < to, "{from} {to}");
     set(cx, "editor.smoothScrolling", json!(false));
 
-    // A side that can't change marks the same text, as the other one.
+    // A side that can't change marks the same text, as an editor. Those of a
+    // commit are only to be read.
+    view.update(cx, |app, cx| {
+        app.read_comparisons_only(true);
+        cx.notify();
+    });
+    wait_for!(|app: &Workbench, _: &App| app.compared().is_some_and(|diff| !diff.is_live()));
     let double = |cx: &mut AsyncApp, old: bool| {
         let at = view.read_with(cx, |app, _| {
             app.compared()
@@ -318,12 +324,6 @@ pub(super) async fn exercise(
         draw(cx, "");
         assert_eq!(selected(cx).1, inside);
     }
-    // Both sides of a commit are only to be read.
-    view.update(cx, |app, cx| {
-        app.read_comparisons_only(true);
-        cx.notify();
-    });
-    wait_for!(|app: &Workbench, _: &App| app.compared().is_some_and(|diff| !diff.is_live()));
     double(cx, false);
     assert_eq!(selected(cx), (false, "again".into()));
     assert!(echoes(cx, false) > 70, "{}", echoes(cx, false));

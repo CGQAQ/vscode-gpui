@@ -1,9 +1,9 @@
 //! Which source line, control or webview is in a row of the list. All rows are
 //! equally high, so a wrapped line and a webview take several of them.
-use super::{Layout, Model, lenses::LensLines, line, model::Side, reviews::Review};
+use super::{Layout, Model, Source, lenses::LensLines, line, model::Side, reviews::Review};
 use crate::workbench::fonts::Letters;
 use gpui::Pixels;
-use std::{collections::BTreeMap, ops::Range, rc::Rc, sync::Arc};
+use std::{collections::BTreeMap, mem::discriminant, ops::Range, rc::Rc, sync::Arc};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Item {
@@ -58,13 +58,15 @@ pub(super) struct Extra {
     pub lenses: LensLines,
     /// Empty rows above everything.
     pub top: usize,
-    /// Lines of the modified text with rows below them in its editor.
+    /// The side with an editor, if there is one.
+    pub typed: Side,
+    /// Lines of that text with rows below them in its editor.
     pub spaces: Vec<(usize, usize)>,
     /// Discussions below lines of texts without an editor, in their order.
     pub reviews: Vec<Review>,
     /// Rows of the empty line at the end.
     pub tail: usize,
-    /// How many rows the lines of the modified text take in its editor.
+    /// How many rows the lines of that text take in its editor.
     pub heights: Option<Rc<[usize]>>,
 }
 
@@ -123,7 +125,7 @@ impl Rows {
         // What is below the same line on both sides is side by side.
         let mut below = BTreeMap::<usize, [usize; 3]>::new();
         for &(line, height) in &extra.spaces {
-            if let Some(row) = model.modified_row(line, layout) {
+            if let Some(row) = model.side_row(extra.typed, line, layout) {
                 below.entry(row).or_default()[2] += height;
             }
         }
@@ -212,9 +214,13 @@ impl Rows {
         self.layout
     }
 
-    /// How many lines the modified text has.
+    /// How many lines the text with an editor has.
     pub fn lines(&self) -> usize {
-        self.model.new.len()
+        self.text().len()
+    }
+
+    fn text(&self) -> &Source {
+        self.model.side(self.extra.typed)
     }
 
     fn before(&self, index: usize) -> Option<&Gap> {
@@ -303,15 +309,20 @@ impl Rows {
             Item::Tail(row) => return (next.end() + row).min(last),
             _ => {
                 let gap = self.before(index).unwrap();
-                if let Kind::Inset(_) = gap.kind
-                    && let Some(target) = next.gaps.iter().find(|other| other.kind == gap.kind)
-                {
+                let row = self
+                    .model
+                    .carry(gap.row, self.layout, &next.model, next.layout);
+                // Something above a line stays there. A webview has a number.
+                let same = |other: &&Gap| match gap.kind {
+                    Kind::Inset(_) => other.kind == gap.kind,
+                    kind => discriminant(&other.kind) == discriminant(&kind) && other.row == row,
+                };
+                if let Some(target) = next.gaps.iter().find(same) {
                     return target.at + (index - gap.at).min(target.height - 1);
                 }
-                gap.row
+                row
             }
         };
-        let row = self.model.carry(row, self.layout, &next.model, next.layout);
         next.display(row).min(last)
     }
 
@@ -320,8 +331,8 @@ impl Rows {
         next.display(self.model.carry(row, layout, &next.model, next.layout))
     }
 
-    /// The empty rows that an editor needs above each line of the modified text
-    /// to have it in the same row, and those at its end. A line that is not in
+    /// The empty rows that an editor needs above each line of its text to have
+    /// it in the same row, and those at its end. A line that is not in
     /// the list has none, and neither have the rows that the editor has for
     /// itself below a line.
     pub fn above(&self) -> (Vec<(usize, usize)>, usize) {
@@ -337,14 +348,15 @@ impl Rows {
             at.map_or(0, |at| spaces[at].1)
         };
         let mut hidden = self.hidden().peekable();
-        for line in 0..self.model.new.len() {
+        for line in 0..self.lines() {
             while hidden.next_if(|lines| lines.end <= line).is_some() {}
             let is_hidden = hidden.peek().is_some_and(|lines| lines.contains(&line));
             // The first line is always there, below the control.
             if is_hidden && line > 0 {
                 continue;
             }
-            let Some(row) = self.model.modified_row(line, self.layout) else {
+            let row = self.model.side_row(self.extra.typed, line, self.layout);
+            let Some(row) = row else {
                 break;
             };
             let at = self.display(row);
@@ -359,26 +371,35 @@ impl Rows {
         (spaces, self.end().saturating_sub(used))
     }
 
-    fn hidden(&self) -> impl Iterator<Item = &Range<usize>> {
+    /// The hidden lines of the text with an editor.
+    fn hidden(&self) -> impl Iterator<Item = Range<usize>> {
         let lines = self.extra.hidden.iter().map(|(_, lines)| lines);
-        lines.filter(|lines| !lines.is_empty())
+        lines.filter(|lines| !lines.is_empty()).filter_map(|lines| {
+            if self.extra.typed == Side::New {
+                return Some(lines.clone());
+            }
+            // They are the same lines on both sides.
+            let row = self.model.modified_row(lines.start, self.layout)?;
+            let start = self.model.row(row, self.layout).old?;
+            Some(start..start + lines.len())
+        })
     }
 
-    /// The lines of the modified text that are not in the list, with the empty
-    /// one at the end.
+    /// The lines of this text that are not in the list, with the empty one at
+    /// the end.
     pub fn folded(&self) -> Vec<Range<usize>> {
-        let mut folded = Vec::from_iter(self.hidden().cloned());
-        let new = &self.model.new;
+        let mut folded = Vec::from_iter(self.hidden());
+        let text = self.text();
         if self.extra.tail == 0
-            && new.ends_line()
-            && let Some(last) = folded.last_mut().filter(|last| last.end == new.len())
+            && text.ends_line()
+            && let Some(last) = folded.last_mut().filter(|last| last.end == text.len())
         {
             last.end += 1;
         }
         folded
     }
 
-    /// The first line of the modified text that no control hides.
+    /// The first line of this text that no control hides.
     pub fn first(&self) -> usize {
         let first = self.hidden().next().filter(|lines| lines.start == 0);
         first.map_or(0, |lines| lines.end)
@@ -635,6 +656,36 @@ mod tests {
     }
 
     #[test]
+    fn an_editor_can_have_the_original() {
+        let model = Arc::new(Model::new(
+            "a\nb\nx\ny\nc\nd\ne\nf\n".into(),
+            "new\na\nb\nc\nd\ne\nf\ng\n".into(),
+        ));
+        let extra = Extra {
+            typed: Side::Old,
+            heights: Some(Rc::from([1, 2, 1, 1, 1, 1, 1, 1])),
+            wrap: Some((mono(), [gpui::px(80.); 2])),
+            // Lines of the modified text, which are d and e.
+            hidden: vec![(0, 4..6)],
+            spaces: vec![(7, 1)],
+            tail: 1,
+            ..Default::default()
+        };
+        let rows = Rows::new(model.clone(), Layout::Split, extra, |row| match row {
+            2 => 2,
+            _ => 1,
+        });
+        assert_eq!((rows.lines(), rows.first()), (8, 0));
+        assert_eq!(rows.folded().iter().collect::<Vec<_>>(), [&(5..7)]);
+        // One is new above a, the control is in place of d and e, and g is new.
+        let (spaces, rest) = rows.above();
+        assert_eq!(spaces, [(0, 1), (7, 1)]);
+        assert_eq!(rest, 1);
+        let place = |line| rows.display(model.original_row(line, Layout::Split).unwrap());
+        assert_eq!([0, 1, 2, 4, 7].map(place), [1, 2, 4, 6, 8]);
+    }
+
+    #[test]
     fn code_lenses_have_a_row_above_their_line() {
         let model = model();
         let extra = Extra {
@@ -661,6 +712,13 @@ mod tests {
         let plain = Rows::plain(model.clone(), Layout::Split);
         assert_eq!(plain.anchor(&rows, 5), 10);
         assert_eq!(rows.anchor(&plain, 9), 5);
+        // A lens at the top stays there while something else changes.
+        let other = Extra {
+            insets: vec![(1, 1, 6)],
+            ..extra.clone()
+        };
+        let other = Rows::new(model.clone(), Layout::Split, other, |_| 1);
+        assert_eq!((rows.anchor(&other, 0), rows.anchor(&other, 9)), (0, 13));
 
         let rows = Rows::new(model, Layout::Unified, extra, |_| 1);
         let all = (0..rows.len()).map(|index| rows.item(index));

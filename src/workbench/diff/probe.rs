@@ -2,6 +2,7 @@
 use super::{rows::Item, *};
 use crate::{host::review_comments::Key, workbench::EditorState};
 use gpui::{Bounds, Point, point};
+use gpui_kit::component::input::RopeExt as _;
 
 pub(in crate::workbench) struct Shown {
     pub split: bool,
@@ -256,7 +257,7 @@ impl DiffEditor {
         cx: &gpui::App,
     ) -> (usize, Vec<Range<usize>>) {
         let side = usize::from(!old);
-        let doc = self.texts().nth(side).unwrap();
+        let doc = self.text(Side::BOTH[side]).unwrap();
         let editor = doc.editor.read(cx);
         let range = colors::line_range(editor.text(), line).unwrap();
         let known = self.state.brackets[side].borrow();
@@ -302,27 +303,46 @@ impl DiffEditor {
         ))
     }
 
-    /// The editor of the modified text.
+    /// The same, also in a side that has an editor.
+    pub(in crate::workbench) fn letter_in(
+        &self,
+        old: bool,
+        line: usize,
+        byte: usize,
+        cx: &gpui::App,
+    ) -> Option<Point<Pixels>> {
+        let side = if old { Side::Old } else { Side::New };
+        let Some(right) = self.right_on(side) else {
+            return self.letter(old, line, byte);
+        };
+        let editor = right.editor.read(cx);
+        let at = editor.text().line_start_offset(line) + byte;
+        Some(editor.range_to_bounds(&(at..at + 1))?.center())
+    }
+
+    /// The editor of one of the texts.
     pub(in crate::workbench) fn right_editor(&self) -> Option<&gpui::Entity<EditorState>> {
         Some(&self.right.as_ref()?.editor)
     }
 
-    /// The number of a line in the editor of the modified text.
+    /// The number of a line in that editor.
     pub(in crate::workbench) fn right_number(
         &self,
         line: usize,
         cx: &gpui::App,
     ) -> Option<Point<Pixels>> {
-        let editor = self.right_editor()?.read(cx);
-        let y = editor.row_bounds(line)?.center().y;
-        Some(gpui::point(self.state.area(Side::New).left() + px(12.), y))
+        let right = self.right.as_ref()?;
+        let y = right.editor.read(cx).row_bounds(line)?.center().y;
+        let left = self.state.area(right.side).left();
+        Some(gpui::point(left + px(12.), y))
     }
 
     /// The side with the cursor and its place there.
     pub(in crate::workbench) fn cursor(&self, cx: &gpui::App) -> (bool, Pos) {
-        let old = self.state.side.get() == Side::Old;
-        if let Some(editor) = self.right_editor().filter(|_| !old) {
-            let editor = editor.read(cx);
+        let side = self.state.side.get();
+        let old = side == Side::Old;
+        if let Some(right) = self.right_on(side) {
+            let editor = right.editor.read(cx);
             return (old, Pos::at(editor.text(), editor.cursor()));
         }
         let doc = self.chosen_text().unwrap();
@@ -337,7 +357,7 @@ impl DiffEditor {
         cx: &gpui::App,
     ) -> Vec<(Range<usize>, gpui::Hsla)> {
         let side = usize::from(!old);
-        let text = self.texts().nth(side).unwrap().editor.read(cx).text();
+        let text = self.text(Side::BOTH[side]).unwrap().editor.read(cx).text();
         self.colors_in(side, text, line, cx)
     }
 
@@ -370,7 +390,7 @@ pub(in crate::workbench) struct Scrolled {
     pub down: f32,
     pub most: f32,
     pub across: f32,
-    /// The editor of the modified side, if there is one.
+    /// The editor of a side, if there is one.
     pub live: Option<(f32, f32)>,
     /// Empty rows after the last line.
     pub after: usize,
@@ -402,7 +422,7 @@ impl DiffEditor {
     /// in its file.
     pub(in crate::workbench) fn behind(&self, old: bool, app: &Workbench) -> (usize, bool) {
         let side = if old { Side::Old } else { Side::New };
-        let live = self.right.as_ref().filter(|_| !old);
+        let live = self.right_on(side);
         let still = || self.text(side).map(|doc| &doc.editor);
         let editor = live.map(|right| &right.editor).or_else(still);
         let same = editor.map_or(0, |editor| app.echoes.shown(editor.entity_id()).len());

@@ -166,7 +166,7 @@ export function createDiffDocuments({ docs, quiet, provided, add, update, send }
       let changed = !view.told;
       const texts = view.sides.map((side, i) => {
         // An editor asks about its text by itself.
-        const doc = side && !(i && view.editable) && live(side);
+        const doc = side && !(view.editable && i === (view.typed ?? 1)) && live(side);
         if (!doc) return null;
         const path = sideKey(side.version, side.side, side.path);
         gone.delete(path);

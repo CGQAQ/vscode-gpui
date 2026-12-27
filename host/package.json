@@ -1,6 +1,6 @@
 {
   "name": "gpui-extension-host",
-  "version": "0.799.0",
+  "version": "0.800.0",
   "private": true,
   "type": "module",
   "engines": { "node": ">=24" },

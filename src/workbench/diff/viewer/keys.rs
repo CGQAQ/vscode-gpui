@@ -37,7 +37,7 @@ impl DiffEditor {
     /// The line of the modified text where the cursor is.
     fn cursor_line(&self, cx: &App) -> usize {
         let state = &self.state;
-        if let Some(right) = &self.right {
+        if let Some(right) = self.right_on(Side::New) {
             return right.cursor_line(cx);
         }
         let model = state.model();

@@ -1,5 +1,5 @@
-//! The first lines of the blocks around the modified text stay at the top, as
-//! in an editor. Their numbers belong to the list.
+//! The first lines of the blocks around a text with an editor stay at the top,
+//! as in other editors. Their numbers belong to the list.
 use super::*;
 use crate::workbench::Tab;
 use gpui::{AnyElement, AvailableSpace, MouseButton, canvas};
@@ -23,7 +23,8 @@ impl DiffEditor {
         style: Style,
         cx: &mut Context<Workbench>,
     ) -> Option<impl IntoElement + use<>> {
-        let editor = self.right.as_ref()?.editor.clone();
+        let right = self.right.as_ref()?;
+        let (editor, side) = (right.editor.clone(), right.side);
         let mut panes = workbench.sticky.panes.iter();
         let pane = panes.find(|pane| pane.editor == editor)?;
         let (session, frame) = (pane.session, pane.frame.clone());
@@ -33,7 +34,7 @@ impl DiffEditor {
             move |_, w, cx| {
                 let rows = frame.borrow().rows.clone();
                 let height = rows.last()?.bounds.bottom() - rows[0].bounds.top();
-                let area = state.area(Side::New);
+                let area = state.area(side);
                 let origin = gpui::point(area.left(), rows[0].bounds.top());
                 let before = match style.layout {
                     Layout::Split => px(0.),

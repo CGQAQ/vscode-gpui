@@ -158,6 +158,10 @@ impl Workbench {
             item["dirty"] = self.has_changes(ix).into();
             item["path"] = json!(path);
             item["view"] = own.tab_id().into();
+            // Its text can be the original.
+            if let Tab::Diff(diff, _) = &self.tabs[ix] {
+                item["typesOriginal"] = (diff.is_live() && !diff.types_modified()).into();
+            }
         }
         item
     }

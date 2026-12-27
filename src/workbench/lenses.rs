@@ -37,6 +37,7 @@ struct Session {
     _timer: Task<()>,
     rows: Rc<LensRows>,
     lines: Option<Rc<[usize]>>,
+    answered: bool,
 }
 
 impl Session {
@@ -204,10 +205,12 @@ impl Workbench {
             .filter_map(|(doc, compared)| {
                 let (editor, path) = (doc.editor.clone(), doc.key()?.to_owned());
                 // The rows stay free until the answer, or the text would jump
-                // while someone types.
-                let mut last = self.lenses.visible.iter();
-                let lines = last.find(|s| s.editor == editor);
-                let lines = lines.and_then(|s| s.lines.clone());
+                // while someone types, or as the editor of a comparison goes
+                // to the other side.
+                let last = &self.lenses.visible;
+                let lines = (last.iter().find(|s| s.editor == editor))
+                    .or_else(|| last.iter().find(|s| s.path == path))
+                    .and_then(|s| s.lines.clone());
                 let language = doc.language().to_owned();
                 Some((editor, doc.version, path, language, compared, lines))
             })
@@ -246,6 +249,7 @@ impl Workbench {
                 outdated: false,
                 rows: Default::default(),
                 lines,
+                answered: false,
                 _timer: timer,
             });
         }
@@ -276,6 +280,7 @@ impl Workbench {
         }
         s.lines = (!rows.is_empty()).then(|| rows.keys().copied().collect());
         s.rows = Rc::new(rows);
+        s.answered = true;
         cx.notify();
     }
 
@@ -388,9 +393,22 @@ impl Workbench {
         (!session.rows.is_empty()).then(|| (session.id, session.rows.clone()))
     }
 
-    /// The lines of a text on the screen that have lenses above them.
-    pub(super) fn lens_lines_of(&self, doc: &Document) -> Option<Rc<[usize]>> {
-        self.lens_session(doc)?.lines.clone()
+    /// The lines of a compared text that have lenses above them. Its last ones
+    /// stay until there is an answer. Its text can be missing for a moment as
+    /// the editor of the comparison goes to the other side.
+    pub(super) fn compared_lens_lines(
+        &self,
+        doc: Option<&Document>,
+        last: Option<Rc<[usize]>>,
+    ) -> Option<Rc<[usize]>> {
+        if !self.lenses.enabled || self.host.is_none() {
+            return None;
+        }
+        let session = doc.and_then(|doc| self.lens_session(doc));
+        match session.filter(|session| session.answered) {
+            Some(session) => session.lines.clone(),
+            None => last,
+        }
     }
 
     /// Whether an editor outside of comparisons has the lenses of its text.

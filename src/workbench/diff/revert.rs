@@ -12,6 +12,12 @@ pub(super) struct Target {
     text: String,
 }
 
+/// Whether a file is on another computer of the network.
+pub(super) fn is_share(uri: &str) -> bool {
+    let rest = uri.strip_prefix("file://");
+    rest.is_some_and(|rest| !rest.starts_with('/'))
+}
+
 fn same(a: &str, b: &str) -> bool {
     a == b || a.replace("\r\n", "\n") == b.replace("\r\n", "\n")
 }
@@ -24,9 +30,35 @@ impl DiffEditor {
             && self.local_document().is_some()
     }
 
-    pub(in crate::workbench) fn modified_path(&self) -> Option<PathBuf> {
-        let path = crate::address::file(&self.modified)?;
+    /// The address of a side.
+    pub(super) fn uri(&self, side: Side) -> &str {
+        match side {
+            Side::Old => &self.original,
+            Side::New => &self.modified,
+        }
+    }
+
+    /// The file of a side.
+    pub(super) fn side_path(&self, side: Side) -> Option<PathBuf> {
+        let path = crate::address::file(self.uri(side))?;
         Some(crate::workspace::normalize(path))
+    }
+
+    pub(in crate::workbench) fn modified_path(&self) -> Option<PathBuf> {
+        self.side_path(Side::New)
+    }
+
+    /// Whether the original is a file as it is now, and another one than the
+    /// modified side.
+    pub(super) fn original_writable(&self) -> bool {
+        let is_plain = self.merge_labels.is_none()
+            && self.git.is_none()
+            && self.partial.is_none()
+            && self.history.is_none()
+            && self.conflict.is_none()
+            && self.timeline_path.is_none();
+        let path = self.side_path(Side::Old).filter(|_| is_plain);
+        path.is_some() && !is_share(&self.original) && path != self.side_path(Side::New)
     }
 
     /// The modified text as an editor would have it.
@@ -81,7 +113,7 @@ impl DiffEditor {
             goal: Cell::new(None),
             glide: Default::default(),
             measured: state.measured.clone(),
-            stuck: Cell::new(false),
+            stuck: Default::default(),
             reach: state.reach.clone(),
             origin: state.origin.clone(),
             width: state.width.clone(),
@@ -102,7 +134,7 @@ impl DiffEditor {
             hints: Default::default(),
             strips: Default::default(),
             viewer: state.viewer.next(),
-            lenses: Default::default(),
+            lenses: RefCell::new(state.lenses.borrow().kept()),
             find_rows: Cell::new(state.find_rows.get()),
             find_keeps: Default::default(),
             tools: state.tools.clone(),
@@ -166,6 +198,8 @@ impl Workbench {
         w: &mut gpui::Window,
         cx: &mut Context<Self>,
     ) {
+        // The change is taken back in the editor of the modified side.
+        let version = self.type_modified(version, w, cx);
         let Some(diff) = self.comparison(version) else {
             return;
         };
@@ -223,7 +257,7 @@ impl Workbench {
             return;
         };
         // One that can be edited follows the text of its file.
-        if diff.is_live() {
+        if diff.types_modified() {
             return cx.notify();
         }
         let next = diff.updated(Arc::new(Source::new(text)));

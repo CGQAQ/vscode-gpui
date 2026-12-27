@@ -29,10 +29,7 @@ pub(super) struct Review {
 impl Review {
     /// The row of its line in the comparison.
     pub fn row(&self, model: &Model, layout: Layout) -> Option<usize> {
-        match self.side {
-            Side::Old => model.original_row(self.line, layout),
-            Side::New => model.modified_row(self.line, layout),
-        }
+        model.side_row(self.side, self.line, layout)
     }
 }
 
@@ -61,7 +58,7 @@ impl DiffEditor {
     fn marked_sides(&self) -> impl Iterator<Item = (Side, &Entity<EditorState>)> {
         let sides = self.reviewed_sides().map(|(side, doc)| (side, &doc.editor));
         let right = self.right.as_deref();
-        sides.chain(right.map(|right| (Side::New, &right.editor)))
+        sides.chain(right.map(|right| (right.side, &right.editor)))
     }
 
     /// Whether there is something beside the numbers of these sides.

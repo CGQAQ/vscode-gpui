@@ -15,7 +15,7 @@ pub(super) fn layer(
     cx: &mut Context<Workbench>,
 ) -> Option<impl IntoElement + use<>> {
     let home = Home::Still(diff.version);
-    if diff.is_live() {
+    if diff.types_modified() {
         return None;
     }
     let notes = app.notes_at(home)?.iter();

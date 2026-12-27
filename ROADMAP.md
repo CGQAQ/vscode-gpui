@@ -1,6 +1,6 @@
 # Code GPUI roadmap
 
-**Current release** [0.799.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.800.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 This page says [what works and what is missing](#what-works-today), and [what nobody has seen working yet](#behavior-still-to-verify).
 
@@ -58,6 +58,7 @@ What comes first is at the top.
 
 ## Recent milestones
 
+- [x] **0.800** · [Type in both sides](docs/comparisons.md#edit-both-sides) of a comparison of two files.
 - [x] **0.799** · [Debug pages in Chrome and Edge](docs/debugging-pages.md) without an extension.
 - [x] **0.798** · [Diagrams in Markdown](docs/markdown.md#diagrams), in the preview and in notebooks.
 - [x] **0.797** · [Formulas in Markdown](docs/markdown.md#formulas), in the preview and in notebooks.
@@ -620,7 +621,7 @@ The [changelog](CHANGELOG.md) records earlier releases and individual fixes.
 | [Files](docs/explorer.md) | Create, rename, move and delete files, and take that back. Look at [pictures](docs/images.md), [PDF files](docs/pdf.md), [sound and videos](docs/sound-and-video.md). [Unsaved text](docs/recovery.md) and [older versions](docs/local-history.md) of a file don't get lost. | The Recycle Bin is only for files of this computer. Elsewhere, [Undo](docs/explorer.md#undo-changes-to-files) brings back smaller files. |
 | [Search](docs/search.md) | Search and replace in all files, take a replacement back, and keep results in a [Search Editor](docs/search.md#use-a-search-editor). | A replacement leaves out files that are too large for an editor, and those that don't fit their encoding. |
 | [Languages](docs/languages.md) | See all languages of VS Code with their colors. [JavaScript, TypeScript](docs/typescript.md), [JSON](docs/json.md), [HTML, CSS](docs/web-languages.md) and [Markdown](docs/markdown.md) have suggestions and find mistakes without an extension. Other languages get this from extensions. | [CSS, SCSS and Less](docs/web-languages.md#css-scss-and-less) only know the names in the same file. |
-| [Comparisons](docs/comparisons.md) | Edit the modified side, take changes back, find moved code, and compare many files or [notebooks](docs/notebooks.md) in one tab. | You [can't type](docs/comparisons.md#limits) in the original side. |
+| [Comparisons](docs/comparisons.md) | Edit both files, take changes back, find moved code, and compare many files or [notebooks](docs/notebooks.md) in one tab. | You [can't type](docs/comparisons.md#limits) in the original while the comparison has one column. |
 | [Git](docs/git.md) | [Commit](docs/commits.md), [branch](docs/branches.md), stash and sync in [several repositories](docs/repositories.md). Look into the [graph](docs/graph.md), [stage single lines](docs/changed-lines.md) and [resolve conflicts](docs/merging.md). | During a rebase, each name of a file that [both sides renamed](docs/merging.md#files-that-both-sides-renamed) has an entry of its own. Pictures and other files without text have no merge editor. |
 | [Terminal](docs/terminal.md) | Use several shells beside each other, as editors or in windows of their own. [Text and folder](docs/terminal.md#terminals-that-come-back) come back after a restart. | After a restart, a new shell starts. The programs of the old one have ended. |
 | [Tasks](docs/tasks.md) | Run the tasks of a folder, a workspace or an extension, and find their problems in the code. | Tasks that should [start with the folder](docs/tasks.md#review-folder-open-tasks) wait until you start them. |

@@ -26,7 +26,7 @@ impl DiffEditor {
         let view = self.viewport().or(self.state.sight.get());
         let sides = [(false, &self.original), (true, &self.modified)];
         let sides = sides.into_iter().filter(move |(is_new, uri)| {
-            is_ready && !uri.is_empty() && !(*is_new && self.is_live())
+            is_ready && !uri.is_empty() && self.typed_side() != Some(side(*is_new))
         });
         sides.map(move |(is_new, uri)| SideEditor {
             is_new,

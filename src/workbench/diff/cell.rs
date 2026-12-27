@@ -53,7 +53,7 @@ impl DiffEditor {
             cursor: None,
             chosen: None,
             covered: Default::default(),
-            live: false,
+            live: None,
         };
         self.show(true, None, Some(paint), cx)
     }

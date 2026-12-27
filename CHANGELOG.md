@@ -1,5 +1,18 @@
 # Milestones
 
+## 0.800.0
+
+When you compare two files, you can [type in the original](docs/comparisons.md#edit-both-sides), too. Until now only the modified side was an editor.
+
+- Click the side where you want to type. Suggestions, quick fixes, Find, several cursors and the other tools for text work there.
+- Each side has its own Undo. **Ctrl+S** saves the file of the side with the cursor, and closing the tab asks about both.
+- Lines stay beside each other while you type, also with wrapped or hidden lines, and with code lenses.
+- If the original is open in another tab, the comparison follows what you type there.
+
+The original can still only be read if it comes from Git or the timeline, or while the comparison has one column.
+
+The setup program for Windows could not be made if another program, such as a virus scanner, was still reading the new files. Making it waits for them now.
+
 ## 0.799.0
 
 You can [debug pages in Chrome and Edge](docs/debugging-pages.md) without an extension. Open an HTML file and press F5, or choose **Debug: Open Link** for an address. The [debugger for JavaScript](docs/debugging-javascript.md) from 0.796.0 now does this as well:

@@ -626,6 +626,8 @@ export const probes = [
     'Verified language features in both sides of a comparison: colors, hovers, problems, links, places in both files, the cursor, unsaved changes, wrapped lines and one column.'],
   ['editor', 'COMPARISON_EDITING', 'smoke/comparison_editing.rs',
     'Verified the modified side of a comparison as an editor: typing, suggestions, fixes, names, places, changes, layouts, wrapped lines, saving, staging, closing and the same file beside it.'],
+  ['editor', 'COMPARISON_ORIGINAL', 'smoke/comparison_original.rs',
+    'Verified the original of two files as an editor: typing, undo, a drag, hovers, fixes, suggestions, saving, changes, wrapped lines, one column, Revert, another program, the same file beside it and a restart.'],
   ['editor', 'LIST_MARKS', 'smoke/list_marks.rs',
     'Verified messages of tests and hovers over drawn texts in lists of files with changes, and messages in a single comparison.'],
   ['editor', 'LIST_EDITING', 'smoke/list_editing.rs',

@@ -23,6 +23,8 @@ const TICK: Duration = Duration::from_millis(50);
 #[derive(Default)]
 pub(super) struct Selecting {
     drag: RefCell<Option<Drag>>,
+    /// The mouse is busy in a side that gets an editor afterwards.
+    held: Cell<bool>,
     pull: Cell<Option<middle::Pull>>,
     /// The mouse selected something, so its release is no click.
     moved: Cell<bool>,
@@ -42,10 +44,20 @@ impl Selecting {
         self.drag.borrow().is_some()
     }
 
+    /// The mouse goes down in a text without an editor.
+    pub(super) fn hold(&self) {
+        self.held.set(true);
+    }
+
+    /// Whether an editor has to wait for the mouse.
+    pub(super) fn holds(&self) -> bool {
+        self.held.get() || self.drags()
+    }
+
     /// The mouse goes down on the number of a line beside an editor.
-    pub fn drag_lines(&self, from: Range<usize>, at: Point<Pixels>) {
+    pub fn drag_lines(&self, side: Side, from: Range<usize>, at: Point<Pixels>) {
         self.drag.replace(Some(Drag {
-            side: Side::New,
+            side,
             from,
             by: Unit::Line,
             button: MouseButton::Left,
@@ -274,13 +286,33 @@ impl State {
         new.unwrap_or_else(|| model.new.len().saturating_sub(1))
     }
 
-    /// The next line in this direction that is in the list.
-    fn past_hidden(&self, side: Side, line: usize, down: bool) -> usize {
-        let twin = match side {
+    /// The place in the other text that is beside this one. A place where that
+    /// has no lines is at the end of the change.
+    pub(super) fn across(&self, side: Side, at: Pos) -> Option<Pos> {
+        let (model, layout) = (self.model(), Layout::Split);
+        let other = side.other();
+        let row = model.side_row(side, at.line, layout)?;
+        let beside = line::sides(layout, &model.row(row, layout))[other.index()];
+        let line = beside.or_else(|| {
+            let lines = model.changes[model.change_at(row, layout)?].on(other);
+            Some(lines.end - usize::from(!lines.is_empty()))
+        })?;
+        Some(Pos { line, ..at })
+    }
+
+    /// The line of the modified text beside a line that can be hidden.
+    pub(super) fn modified_beside(&self, side: Side, line: usize) -> Option<usize> {
+        match side {
             Side::Old => self.twin(line),
             Side::New => Some(line),
+        }
+    }
+
+    /// The next line in this direction that is in the list.
+    fn past_hidden(&self, side: Side, line: usize, down: bool) -> usize {
+        let Some(new) = self.modified_beside(side, line) else {
+            return line;
         };
-        let Some(new) = twin else { return line };
         let regions = self.regions.borrow();
         let hidden = regions.list.iter().map(Region::hidden);
         let Some(hidden) = { hidden }.find(|lines| lines.contains(&new)) else {
@@ -297,25 +329,18 @@ impl State {
     fn row_of(&self, side: Side, line: usize) -> Option<usize> {
         let (model, layout) = (self.model(), self.layout());
         let line = line.min(self.source(side).len().checked_sub(1)?);
-        let twin = match side {
-            Side::Old => self.twin(line),
-            Side::New => Some(line),
-        };
-        if let Some(twin) = twin {
+        if let Some(twin) = self.modified_beside(side, line) {
             regions::reveal(&mut self.regions.borrow_mut().list, [twin; 2]);
         }
-        match side {
-            Side::Old => model.original_row(line, layout),
-            Side::New => model.modified_row(line, layout),
-        }
+        model.side_row(side, line, layout)
     }
 
     /// Commands of Git are about these lines of a text.
     pub(super) fn choose_lines(&self, side: Side, [first, last]: [usize; 2]) {
         let (model, layout) = (self.model(), self.layout());
-        let row = |line: usize| match side {
-            Side::Old => model.original_row(line.min(model.old.len().checked_sub(1)?), layout),
-            Side::New => model.modified_row(line.min(model.new.len().checked_sub(1)?), layout),
+        let row = |line: usize| {
+            let last = model.side(side).len().checked_sub(1)?;
+            model.side_row(side, line.min(last), layout)
         };
         if let (Some(first), Some(last)) = (row(first), row(last)) {
             self.choose_rows(first..last + 1);
@@ -444,8 +469,8 @@ impl DiffEditor {
         let Some(drag) = &mut *drag else { return false };
         drag.at = at;
         let side = drag.side;
-        if let Some(right) = self.right.as_ref().filter(|_| side == Side::New) {
-            let line = state.line_near(at.y);
+        if let Some(right) = self.right_on(side) {
+            let line = state.line_near(side, at.y);
             return line.is_some_and(|line| right.select_lines(&drag.from, line, cx));
         }
         let (Some(doc), Some((line, byte))) = (self.text(side), state.nearest(side, at)) else {
@@ -630,7 +655,14 @@ impl DiffEditor {
                 let (last, mine) = (state.clone(), owner.clone());
                 w.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
                     let button = last.select.drag.borrow().as_ref().map(|drag| drag.button);
-                    if !phase.bubble() || button.is_none() {
+                    if !phase.bubble() {
+                        return;
+                    }
+                    // A menu can take the release of the button.
+                    if event.pressed_button.is_none() && last.select.held.take() {
+                        let _ = mine.update(cx, |_, cx| cx.notify());
+                    }
+                    if button.is_none() {
                         return;
                     }
                     if event.pressed_button != button {
@@ -640,8 +672,13 @@ impl DiffEditor {
                     let at = event.position;
                     let _ = mine.update(cx, |app, cx| app.drag_selection(version, at, cx));
                 });
-                w.on_mouse_event(move |_: &MouseUpEvent, phase, _, cx| {
-                    if phase.capture() && state.select.drag.take().is_some() {
+                w.on_mouse_event(move |event: &MouseUpEvent, phase, _, cx| {
+                    if !phase.capture() {
+                        return;
+                    }
+                    let select = &state.select;
+                    let rests = event.button != MouseButton::Right && select.held.take();
+                    if select.drag.take().is_some() || rests {
                         let _ = owner.update(cx, |_, cx| cx.notify());
                     }
                 });

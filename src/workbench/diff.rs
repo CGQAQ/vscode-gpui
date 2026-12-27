@@ -184,7 +184,7 @@ struct State {
     // False before the first frame.
     measured: Cell<bool>,
     // The file could not be opened inside of the comparison.
-    stuck: Cell<bool>,
+    stuck: [Cell<bool>; 2],
     // How far the editor inside went to the right.
     reach: Cell<Pixels>,
     origin: Cell<Point<Pixels>>,
@@ -361,7 +361,7 @@ impl DiffEditor {
                 goal: Cell::new(None),
                 glide: Default::default(),
                 measured: Cell::new(false),
-                stuck: Cell::new(false),
+                stuck: Default::default(),
                 reach: Cell::new(px(0.)),
                 origin: Default::default(),
                 width: Cell::new(px(800.)),
@@ -423,9 +423,7 @@ impl DiffEditor {
 
     pub(super) fn local_document(&self) -> Option<&str> {
         crate::address::file(&self.modified)?;
-        let is_share =
-            (self.modified.strip_prefix("file://")).is_some_and(|rest| !rest.starts_with('/'));
-        (!is_share).then_some(self.state.new.text.as_str())
+        (!revert::is_share(&self.modified)).then_some(self.state.new.text.as_str())
     }
 
     pub(super) fn both_texts(&self) -> (&str, &str) {

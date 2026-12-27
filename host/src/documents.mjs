@@ -601,6 +601,7 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
         const view = previous && previous.diffVersion === diffVersion && previous.original === tab.original
           ? previous : { id: tab.id, original: tab.original, modified: tab.modified, uri: tabResource(tab), diffVersion };
         view.editable = !!groups && !!tab.view;
+        view.typed = tab.typesOriginal ? 0 : 1;
         comparisons.set(id, view);
         if (!view.editable) return id;
         const editor = editorOf(tab.path, tab.view);

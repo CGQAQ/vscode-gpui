@@ -150,11 +150,17 @@ pub(in crate::workbench) fn subject(key: &Path) -> &Path {
 
 impl DiffEditor {
     /// The texts of both sides, once the comparison has been on the screen.
-    /// An editor with the modified text is a tab of its own.
+    /// An editor with one of them is a tab of its own.
     pub(in crate::workbench) fn texts(&self) -> impl Iterator<Item = &Document> {
-        let count = if self.is_live() { 1 } else { 2 };
+        self.sided_texts().map(|(_, doc)| doc)
+    }
+
+    /// The same with their sides.
+    pub(super) fn sided_texts(&self) -> impl Iterator<Item = (Side, &Document)> {
+        let typed = self.typed_side();
         let docs = self.texts.iter().flat_map(|texts| &texts.docs);
-        docs.take(count)
+        let sides = Side::BOTH.into_iter().zip(docs);
+        sides.filter(move |(side, _)| Some(*side) != typed)
     }
 
     /// The text of the side that the user works with.
@@ -180,7 +186,8 @@ impl DiffEditor {
     }
 
     pub(super) fn text(&self, side: Side) -> Option<&Document> {
-        self.texts().nth(side.index())
+        self.sided_texts()
+            .find_map(|(own, doc)| (own == side).then_some(doc))
     }
 
     /// The extension host has these texts for the sides, or something else.
@@ -198,16 +205,13 @@ impl DiffEditor {
     pub(in crate::workbench) fn spoken_line(&self, cx: &App) -> Option<String> {
         let state = &self.state;
         let side = state.side.get();
-        let at = match &self.right {
-            Some(right) if side == Side::New => right.cursor_line(cx),
-            _ => state.cursors[side.index()].get()?.line,
+        let at = match self.right_on(side) {
+            Some(right) => right.cursor_line(cx),
+            None => state.cursors[side.index()].get()?.line,
         };
         let model = state.model();
         let layout = Layout::Unified;
-        let row = match side {
-            Side::Old => model.original_row(at, layout),
-            Side::New => model.modified_row(at, layout),
-        };
+        let row = model.side_row(side, at, layout);
         let row = row.filter(|&row| row < model.rows(layout))?;
         Some(line::spoken(&model, layout, row))
     }
@@ -229,7 +233,7 @@ impl DiffEditor {
         if let Some(doc) = self.text(side) {
             let start = line_start(doc.editor.read(cx).text(), line);
             self.set_cursor(side, start.unwrap_or(usize::MAX), cx);
-        } else if let Some(right) = self.right.as_ref().filter(|_| side == Side::New) {
+        } else if let Some(right) = self.right_on(side) {
             right.go_to(line, cx);
         }
     }
@@ -306,7 +310,7 @@ impl DiffEditor {
             chosen: chosen_letters(cx).map(|color| rgba(color).into()),
             brackets: brackets::Colors::read(cx),
             cursor: focused.then(|| cx.theme().caret),
-            live: self.is_live(),
+            live: self.typed_side(),
             covered: self.coverage(app),
         }
     }
@@ -330,14 +334,16 @@ impl DiffEditor {
                         if side.is_some() {
                             app.make_compared_texts(version, w, cx);
                         }
-                        let texts = app.comparison(version).into_iter().flat_map(Self::texts);
-                        let editors: Vec<_> = texts.map(|doc| doc.editor.clone()).collect();
+                        let texts = app.comparison(version).into_iter();
+                        let texts = texts.flat_map(Self::sided_texts);
+                        let editors: Vec<_> =
+                            texts.map(|(own, doc)| (own, doc.editor.clone())).collect();
                         // The side that the mouse left comes first.
                         let mut sides = Side::BOTH;
                         sides.sort_by_key(|own| side == Some(*own));
                         for own in sides {
                             let over = side == Some(own);
-                            if let Some(editor) = editors.get(own.index()) {
+                            if let Some((_, editor)) = editors.iter().find(|side| side.0 == own) {
                                 app.hover_mouse(editor, over, event, w, cx);
                             }
                         }
@@ -598,8 +604,8 @@ impl Workbench {
     pub(in crate::workbench) fn pane_of(&self, editor: &Entity<EditorState>) -> Option<Pane<'_>> {
         self.tabs.iter().find_map(|tab| {
             let find = |diff: &DiffEditor| {
-                let index = diff.texts().position(|doc| doc.editor == *editor)?;
-                Some(Side::BOTH[index])
+                let mut texts = diff.sided_texts();
+                texts.find_map(|(side, doc)| (doc.editor == *editor).then_some(side))
             };
             match tab {
                 Tab::Diff(diff, _) => Some(Pane {
@@ -630,7 +636,7 @@ impl Workbench {
     /// What to show in the text of a side besides its colors.
     pub(super) fn side_marks(&self, diff: &DiffEditor, side: Side, cx: &App) -> Marks {
         let Some(doc) = diff.text(side) else {
-            if diff.is_live() {
+            if diff.typed_side() == Some(side) {
                 return Marks::default();
             }
             return Marks {
@@ -742,14 +748,17 @@ impl Workbench {
         let side = side
             .or_else(|| state.half(event.position))
             .or_else(|| Some(state.numbered(event.position)?.0))
-            .or(right.is_some().then_some(Side::New));
+            .or(right.as_ref().map(|right| right.side));
         if let Some(side) = side {
             state.side.set(side);
+            if diff.right_on(side).is_none() && diff.cells.is_none() {
+                state.select.hold();
+            }
             cx.notify();
         }
         // The rest is about the editor in front.
         self.focus_comparison(version, w, cx);
-        match right.filter(|_| side == Some(Side::New)) {
+        match right.filter(|right| side == Some(right.side)) {
             Some(right) if event.button == MouseButton::Left => {
                 right.number_pressed(&state, event, cx);
             }
@@ -911,6 +920,7 @@ impl Workbench {
         at: Pos,
         cx: &mut Context<Self>,
     ) -> bool {
+        // It can be the original, if somebody types there.
         if self.active_key() == Some(path) && self.groups.is_inner(self.active) {
             return self.reveal_right(at, cx);
         }
@@ -933,7 +943,7 @@ impl Workbench {
         let Some(Tab::Diff(diff, _)) = self.front_tab() else {
             return false;
         };
-        if diff.is_live() {
+        if diff.right_on(Side::New).is_some() {
             return self.reveal_right(at, cx);
         }
         let Some(doc) = diff.modified_text() else {

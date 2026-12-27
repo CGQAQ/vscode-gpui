@@ -82,9 +82,9 @@ impl DiffEditor {
         editor: EntityId,
         mouse: Point<Pixels>,
     ) -> Option<Key> {
-        let mut texts = self.texts();
-        let index = texts.position(|doc| doc.editor.entity_id() == editor)?;
-        self.state.hint_at(Side::BOTH[index], mouse)
+        let mut texts = self.sided_texts();
+        let (side, _) = texts.find(|(_, doc)| doc.editor.entity_id() == editor)?;
+        self.state.hint_at(side, mouse)
     }
 
     /// The lines of a side on the screen.

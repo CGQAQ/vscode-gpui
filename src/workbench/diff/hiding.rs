@@ -66,7 +66,8 @@ impl Right {
         let ends = Vec::from_iter(ranges.flat_map(|range| [range.start, range.end]));
         let mut cursors = self.hiding.cursors.borrow_mut();
         let last = cursors.replace(ends);
-        let Some(count) = state.new.len().checked_sub(1) else {
+        let side = self.side;
+        let Some(count) = state.source(side).len().checked_sub(1) else {
             return;
         };
         if last.is_none() || last == *cursors {
@@ -76,22 +77,26 @@ impl Right {
         let line = |&at: &usize| editor.text().offset_to_point(at).row.min(count);
         let mut shows = false;
         for ends in cursors.iter().flat_map(|ends| ends.chunks(2)) {
-            let lines = [line(&ends[0]), line(&ends[1])];
-            shows |= regions::reveal(&mut state.regions.borrow_mut().list, lines);
+            for line in [line(&ends[0]), line(&ends[1])] {
+                // Only lines that are the same on both sides are hidden.
+                let line = state.modified_beside(side, line);
+                let regions = &mut state.regions.borrow_mut().list;
+                shows |= line.is_some_and(|line| regions::reveal(regions, [line; 2]));
+            }
         }
         if shows {
             // The place of the editor counts all lines, and the list knows better.
             self.follow_list();
-            state.bring(self.cursor_line(cx).min(count));
+            state.bring(side, self.cursor_line(cx).min(count));
         }
     }
 }
 
 impl State {
-    /// Scroll to a line of the modified text that is not on the screen.
-    fn bring(&self, line: usize) {
+    /// Scroll to a line of a side that is not on the screen.
+    fn bring(&self, side: Side, line: usize) {
         let layout = self.layout();
-        let Some(row) = self.model().modified_row(line, layout) else {
+        let Some(row) = self.model().side_row(side, line, layout) else {
             return;
         };
         self.goal.set(Some((row, layout)));

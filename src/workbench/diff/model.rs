@@ -244,6 +244,14 @@ impl Change {
         (self.old.clone(), self.new.clone())
     }
 
+    /// Its lines in one of the texts.
+    pub(super) fn on(&self, side: Side) -> Range<usize> {
+        match side {
+            Side::Old => self.old.clone(),
+            Side::New => self.new.clone(),
+        }
+    }
+
     // A split row pairs replacements. In unified order removals come
     // first, so an insertion on its own follows the old lines.
     pub(super) fn row_ranges(
@@ -303,9 +311,10 @@ impl Change {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub(super) enum Side {
     Old,
+    #[default]
     New,
 }
 
@@ -599,9 +608,9 @@ impl Model {
         parts
     }
 
-    /// All changed parts of the modified text. An empty one is where the
-    /// original has text that this one has not.
-    pub(super) fn words(&self) -> Vec<Range<Spot>> {
+    /// All changed parts of a text. An empty one is where the other side has
+    /// text that this one has not.
+    pub(super) fn words(&self, side: Side) -> Vec<Range<Spot>> {
         let mut paired = (self.changes.iter()).filter(|c| !c.old.is_empty() && !c.new.is_empty());
         if let Some(marks) = &self.marks {
             let Some(mut change) = paired.next() else {
@@ -616,14 +625,21 @@ impl Model {
                     }
                 }
                 if change.new.start <= mark.new.start.line {
-                    words.push(mark.new.clone());
+                    words.push(match side {
+                        Side::Old => mark.old.clone(),
+                        Side::New => mark.new.clone(),
+                    });
                 }
             }
             return words;
         }
         let pairs = paired.flat_map(|change| change.old.clone().zip(change.new.clone()));
-        let words = pairs.take(MOST_PAIRS).map(|(old, line)| {
-            let (_, part) = highlight(self.old.line(old).0, self.new.line(line).0);
+        let words = pairs.take(MOST_PAIRS).map(|(old, new)| {
+            let parts = highlight(self.old.line(old).0, self.new.line(new).0);
+            let (part, line) = match side {
+                Side::Old => (parts.0, old),
+                Side::New => (parts.1, new),
+            };
             let spot = |column| Spot { line, column };
             spot(part.start)..spot(part.end)
         });
@@ -804,6 +820,22 @@ impl Source {
 }
 
 impl Model {
+    /// The text of a side.
+    pub(super) fn side(&self, side: Side) -> &Arc<Source> {
+        match side {
+            Side::Old => &self.old,
+            Side::New => &self.new,
+        }
+    }
+
+    /// Display row of a line of a side.
+    pub(super) fn side_row(&self, side: Side, line: usize, layout: Layout) -> Option<usize> {
+        match side {
+            Side::Old => self.original_row(line, layout),
+            Side::New => self.modified_row(line, layout),
+        }
+    }
+
     /// Display row of a represented modified line, excluding a trailing
     /// newline's implicit empty line and anything beyond the preview limit.
     pub(super) fn modified_row(&self, line: usize, layout: Layout) -> Option<usize> {

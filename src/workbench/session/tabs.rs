@@ -66,11 +66,17 @@ impl Workbench {
     ) -> (Vec<Entry>, Vec<usize>) {
         let mut pane = vec![];
         let own = self.groups.indices(group).iter();
-        // A changed file of a list comes back in a tab.
+        // A changed file of a list comes back in a tab, and so does that of the
+        // side that somebody left.
         let listed = own.clone().flat_map(|&ix| self.groups.inside(ix));
         let listed = listed.filter(|&inner| {
-            let outer = &self.tabs[self.groups.outer(inner)];
-            matches!(outer, Tab::Changes(_) | Tab::Images(_)) && self.unsaved_inside(inner)
+            let ix = self.groups.outer(inner);
+            let comes = match &self.tabs[ix] {
+                Tab::Changes(_) | Tab::Images(_) => true,
+                Tab::Diff(..) => self.groups.text_tab(ix) != inner,
+                _ => false,
+            };
+            comes && self.unsaved_inside(inner)
         });
         let listed = listed.collect::<Vec<_>>();
         for (slot, &ix) in own.chain(&listed).chain(more).enumerate() {

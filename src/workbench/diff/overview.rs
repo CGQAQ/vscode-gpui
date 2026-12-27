@@ -21,10 +21,7 @@ pub(in crate::workbench) fn color(side: usize, cx: &App) -> Rgba {
 
 /// The rows of the list with some lines of a side.
 fn rows_of(rows: &Rows, model: &Model, side: Side, lines: &Range<usize>) -> Option<Range<usize>> {
-    let row = |line| match side {
-        Side::Old => model.original_row(line, rows.layout()),
-        Side::New => model.modified_row(line, rows.layout()),
-    };
+    let row = |line| model.side_row(side, line, rows.layout());
     let last = lines.end.max(lines.start + 1) - 1;
     let (first, last) = (row(lines.start)?, row(last)?);
     Some(rows.display(first)..rows.below(last))
@@ -61,10 +58,9 @@ impl DiffEditor {
         count: usize,
     ) -> impl IntoElement + Styled + use<> {
         let (rows, model, tall) = (rows.clone(), self.state.model(), self.state.tall());
-        let right = self.right.as_ref().map(|right| right.editor.clone());
-        let editors = Side::BOTH.map(|side| match &right {
-            Some(right) if side == Side::New => Some(right.clone()),
-            _ => self.text(side).map(|doc| doc.editor.clone()),
+        let editors = Side::BOTH.map(|side| match self.right_on(side) {
+            Some(right) => Some(right.editor.clone()),
+            None => self.text(side).map(|doc| doc.editor.clone()),
         });
         canvas(
             |_, _, _| (),

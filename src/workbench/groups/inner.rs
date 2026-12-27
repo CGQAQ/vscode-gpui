@@ -21,7 +21,8 @@ impl Groups {
         own.map(|[inner, _]| *inner)
     }
 
-    /// All editors inside of a tab. The first one is the modified side.
+    /// All editors inside of a tab. The first one is the modified side of two
+    /// pages, or the one of two texts that is on the screen.
     pub(in crate::workbench) fn inside(&self, ix: usize) -> impl Iterator<Item = usize> {
         let own = self.inner.iter().filter(move |[_, outer]| *outer == ix);
         own.map(|[inner, _]| *inner)
@@ -59,6 +60,14 @@ impl Groups {
         assert_eq!(self.known(), ix, "only a new tab can go into another one");
         let at = if modified { 0 } else { self.inner.len() };
         self.inner.insert(at, [ix, outer]);
+    }
+
+    /// An inner editor comes on the screen in place of another one.
+    pub(in crate::workbench) fn lead_inside(&mut self, ix: usize) {
+        if let Some(at) = self.inner.iter().position(|[inner, _]| *inner == ix) {
+            let own = self.inner.remove(at);
+            self.inner.insert(0, own);
+        }
     }
 
     /// The same while tabs come back that are not all in a group yet.
