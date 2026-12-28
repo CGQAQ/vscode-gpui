@@ -2,6 +2,8 @@
 //! name one in the settings or in the environment. Otherwise it is the one
 //! that the system knows, as in a browser.
 pub mod account;
+#[cfg(target_os = "macos")]
+mod cocoa;
 pub mod sign_in;
 mod tunnel;
 #[cfg(windows)]
@@ -325,15 +327,14 @@ pub fn of_system(url: &Url) -> String {
     receive.recv_timeout(PATIENCE).unwrap_or(rules)
 }
 
-#[cfg(windows)]
+/// Let the system run a script, which can come from the network.
 fn ask_script(system: &System, origin: &str) -> Option<String> {
-    windows::ask(system, origin)
-}
-
-/// Nothing here can run a script.
-#[cfg(not(windows))]
-fn ask_script(_: &System, _: &str) -> Option<String> {
-    None
+    #[cfg(windows)]
+    return windows::ask(system, origin);
+    #[cfg(target_os = "macos")]
+    return cocoa::ask(system, origin);
+    #[cfg(not(any(windows, target_os = "macos")))]
+    words::ask(system, origin)
 }
 
 /// What the user says about proxies. A folder has no say in it.
@@ -707,6 +708,43 @@ mod tests {
             }
         });
         (port, receive)
+    }
+
+    #[cfg(any(windows, target_os = "macos"))]
+    #[test]
+    fn the_system_runs_a_script() {
+        const SCRIPT: &str = "function FindProxyForURL(url, host) {
+            if (dnsDomainIs(host, '.free.invalid')) return 'DIRECT';
+            if (shExpMatch(url, 'http:*')) return 'PROXY plain.invalid:8080; PROXY second.invalid:81';
+            return 'PROXY secure.invalid:3128; DIRECT';
+        }";
+        let head = "HTTP/1.1 200 OK\r\nContent-Type: application/x-ns-proxy-autoconfig";
+        let length = SCRIPT.len();
+        let (port, _lines) = answering(format!(
+            "{head}\r\nConnection: close\r\nContent-Length: {length}\r\n\r\n{SCRIPT}"
+        ));
+        let system = System {
+            script: Some(format!("http://127.0.0.1:{port}/proxy.pac")),
+            ..Default::default()
+        };
+        let ask = |origin: &str| ask_script(&system, origin).unwrap();
+        assert_eq!(ask("https://a.free.invalid"), DIRECT);
+        assert_eq!(
+            ask("http://page.invalid"),
+            "PROXY plain.invalid:8080; PROXY second.invalid:81"
+        );
+        let answer = ask("https://page.invalid:8443");
+        assert!(answer.starts_with("PROXY secure.invalid:3128"), "{answer}");
+    }
+
+    #[cfg(any(windows, target_os = "macos"))]
+    #[test]
+    fn nobody_answers_for_a_script_that_is_gone() {
+        let system = System {
+            script: Some("http://127.0.0.1:9/proxy.pac".into()),
+            ..Default::default()
+        };
+        assert_eq!(ask_script(&system, "https://page.invalid"), None);
     }
 
     #[test]

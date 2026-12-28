@@ -135,44 +135,6 @@ pub(super) fn ask(system: &System, origin: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use crate::proxies::tests::answering;
-
-    #[test]
-    fn windows_runs_a_script() {
-        const SCRIPT: &str = "function FindProxyForURL(url, host) {
-            if (dnsDomainIs(host, '.free.invalid')) return 'DIRECT';
-            if (shExpMatch(url, 'http:*')) return 'PROXY plain.invalid:8080; PROXY second.invalid:81';
-            return 'PROXY secure.invalid:3128; DIRECT';
-        }";
-        let head = "HTTP/1.1 200 OK\r\nContent-Type: application/x-ns-proxy-autoconfig";
-        let length = SCRIPT.len();
-        let (port, _lines) = answering(format!(
-            "{head}\r\nConnection: close\r\nContent-Length: {length}\r\n\r\n{SCRIPT}"
-        ));
-        let system = System {
-            script: Some(format!("http://127.0.0.1:{port}/proxy.pac")),
-            ..Default::default()
-        };
-        let ask = |origin: &str| ask(&system, origin).unwrap();
-        assert_eq!(ask("https://a.free.invalid"), DIRECT);
-        assert_eq!(
-            ask("http://page.invalid"),
-            "PROXY plain.invalid:8080; PROXY second.invalid:81"
-        );
-        let answer = ask("https://page.invalid:8443");
-        assert!(answer.starts_with("PROXY secure.invalid:3128"), "{answer}");
-    }
-
-    #[test]
-    fn nobody_answers_for_a_script_that_is_gone() {
-        let system = System {
-            script: Some("http://127.0.0.1:9/proxy.pac".into()),
-            ..Default::default()
-        };
-        assert_eq!(ask(&system, "https://page.invalid"), None);
-    }
-
     #[test]
     fn the_settings_of_windows_can_be_read() {
         // Their values are nobody's business.

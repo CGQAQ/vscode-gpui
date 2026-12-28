@@ -38,8 +38,8 @@ Code GPUI uses the proxy of your system, like a browser. This is for extensions,
 | System | What it uses |
 | --- | --- |
 | Windows | The proxy in the settings of Windows, a script (PAC), or a script that Windows finds in the network (WPAD) |
-| macOS | A proxy with an address, but no script |
-| Linux with GNOME | A proxy with an address, but no script |
+| macOS | The proxy in the settings of macOS, a script (PAC), or the script that a network has at `http://wpad/wpad.dat` (WPAD) |
+| Linux with GNOME | The proxy in the settings of GNOME, a script (PAC), or a script in the network (WPAD) |
 
 Environment variables such as `HTTPS_PROXY` come before the system, and `http.proxy` comes before both. Search the settings for `@id:http.*` to change this.
 
@@ -53,6 +53,8 @@ Environment variables such as `HTTPS_PROXY` come before the system, and `http.pr
 These settings only count in your own settings. A folder can't send the traffic somewhere else.
 
 Some proxies look into encrypted connections and sign them with a certificate of their own. If your system trusts that certificate, Code GPUI does too.
+
+The system runs the script. On Linux this needs `gdbus` and the helper for proxies of GNOME, which most systems have in the package `glib-networking`.
 
 A script only learns the place, such as `https://open-vsx.org`, and its answer counts for five minutes. If a proxy doesn't answer, Code GPUI tries the next one of the script. If a search for extensions fails, the Extensions view says what the proxy answered.
 

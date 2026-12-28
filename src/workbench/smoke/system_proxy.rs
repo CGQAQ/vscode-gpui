@@ -115,7 +115,8 @@ pub(super) async fn exercise(
     }
     let (port, lines) = serve();
     let place = format!("127.0.0.1:{port}");
-    if cfg!(windows) {
+    let has_scripts = !cfg!(target_os = "linux");
+    if has_scripts {
         // The script knows better than the proxy beside it.
         let script = format!("http://{place}/proxy.pac");
         crate::proxies::pretend("127.0.0.1:9", Some(script));
@@ -131,10 +132,10 @@ pub(super) async fn exercise(
     wait_for!(|app: &Workbench, _: &App| app.status.iter().any(|one| one.entry.text == wanted));
     let asked: Vec<_> = lines.try_iter().collect();
     let count = |start: &str| asked.iter().filter(|line| line.starts_with(start)).count();
-    // Windows keeps the script, and the window keeps its answer.
+    // The script is only read once, and the window keeps its answer.
     assert_eq!(
         count("GET /proxy.pac "),
-        usize::from(cfg!(windows)),
+        usize::from(has_scripts),
         "{asked:?}"
     );
     assert_eq!(count("GET http://page.invalid/get "), 1, "{asked:?}");

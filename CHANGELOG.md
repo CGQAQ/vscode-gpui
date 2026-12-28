@@ -1,5 +1,13 @@
 # Milestones
 
+## 0.843.0
+
+Proxy scripts on macOS and Linux.
+
+- If the settings of macOS or GNOME name a [script for the proxy](docs/network.md#use-a-proxy) (PAC), Code GPUI asks it for the search for extensions, for new versions and for extensions themselves. Until now this worked on Windows only.
+- It also uses the script of a network (WPAD) if the system is set to look for one.
+- We could not try this on a Mac or on GNOME yet. Only the parts that read the settings and the answers were tested.
+
 ## 0.842.0
 
 Find text in PDF files on macOS.

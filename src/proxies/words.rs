@@ -1,11 +1,9 @@
 //! macOS and the desktops of Linux say their proxies through a small program.
-//! Nothing there can run a script for the app, so scripts are left out.
-#[cfg(not(any(test, windows)))]
-use super::System;
-use super::{Rules, named};
+use super::{Rules, System, named};
+#[cfg(any(target_os = "linux", not(any(test, windows))))]
+use std::process::Command;
 #[cfg(not(any(test, windows)))]
 use std::{
-    process::Command,
     sync::Mutex,
     time::{Duration, Instant},
 };
@@ -14,7 +12,7 @@ use std::{
 #[cfg(not(any(test, windows)))]
 const RECENT: Duration = Duration::from_secs(20);
 
-#[cfg(not(any(test, windows)))]
+#[cfg(any(target_os = "linux", not(any(test, windows))))]
 fn output(program: &str, arguments: &[&str]) -> Option<String> {
     let output = Command::new(program).args(arguments).output().ok()?;
     (output.status.success()).then(|| String::from_utf8_lossy(&output.stdout).into_owned())
@@ -29,22 +27,19 @@ pub(super) fn system() -> System {
     {
         return system.clone();
     }
-    let rules = if cfg!(target_os = "macos") {
+    let system = if cfg!(target_os = "macos") {
         output("/usr/sbin/scutil", &["--proxy"]).map(|words| of_mac(&words))
     } else {
         let schema = "org.gnome.system.proxy";
         output("gsettings", &["list-recursively", schema]).map(|words| of_gnome(&words))
     };
-    let system = System {
-        rules: rules.unwrap_or_default(),
-        ..Default::default()
-    };
+    let system = system.unwrap_or_default();
     *known = Some((Instant::now(), system.clone()));
     system
 }
 
 /// The lines of `scutil --proxy`, such as `HTTPPort : 8080`.
-fn of_mac(words: &str) -> Rules {
+fn of_mac(words: &str) -> System {
     let lines = || {
         words
             .lines()
@@ -66,16 +61,22 @@ fn of_mac(words: &str) -> Rules {
     if value("ExcludeSimpleHostnames") == Some("1") {
         without.push("<local>".into());
     }
-    Rules {
-        http: proxy("HTTP", "").into_iter().collect(),
-        https: proxy("HTTPS", "").into_iter().collect(),
-        others: proxy("SOCKS", "socks5").into_iter().collect(),
-        without,
+    let script = value("ProxyAutoConfigURLString");
+    let has_script = value("ProxyAutoConfigEnable") == Some("1");
+    System {
+        detects: value("ProxyAutoDiscoveryEnable") == Some("1"),
+        script: script.filter(|_| has_script).map(str::to_owned),
+        rules: Rules {
+            http: proxy("HTTP", "").into_iter().collect(),
+            https: proxy("HTTPS", "").into_iter().collect(),
+            others: proxy("SOCKS", "socks5").into_iter().collect(),
+            without,
+        },
     }
 }
 
 /// The lines of `gsettings`, such as `org.gnome.system.proxy.http port 8080`.
-fn of_gnome(words: &str) -> Rules {
+fn of_gnome(words: &str) -> System {
     let value = |group: &str, key: &str| {
         let line = words.lines().find_map(|line| {
             let line = line.strip_prefix("org.gnome.system.proxy")?;
@@ -85,8 +86,17 @@ fn of_gnome(words: &str) -> Rules {
         line.map(|value| value.trim().trim_matches('\''))
             .unwrap_or_default()
     };
-    if value("", "mode") != "manual" {
-        return Rules::default();
+    let script = value("", "autoconfig-url");
+    match value("", "mode") {
+        "manual" => {}
+        "auto" => {
+            return System {
+                detects: script.is_empty(),
+                script: Some(script.to_owned()).filter(|script| !script.is_empty()),
+                ..Default::default()
+            };
+        }
+        _ => return System::default(),
     }
     let proxy = |group: &str, kind: &str| {
         let host = Some(value(group, "host")).filter(|host| !host.is_empty())?;
@@ -96,7 +106,7 @@ fn of_gnome(words: &str) -> Rules {
     };
     let list = value("", "ignore-hosts").trim_matches(['[', ']']);
     let list = list.split(',').map(|rule| rule.trim().trim_matches('\''));
-    Rules {
+    let rules = Rules {
         http: proxy(".http", "").into_iter().collect(),
         https: proxy(".https", "").into_iter().collect(),
         others: proxy(".socks", "socks5").into_iter().collect(),
@@ -104,7 +114,45 @@ fn of_gnome(words: &str) -> Rules {
             .filter(|rule| !rule.is_empty())
             .map(str::to_ascii_lowercase)
             .collect(),
+    };
+    System {
+        rules,
+        ..Default::default()
     }
+}
+
+/// GNOME has a helper that runs scripts. Without the address of one, it looks
+/// for a script in the network.
+#[cfg(not(any(windows, target_os = "macos")))]
+pub(super) fn ask(system: &System, origin: &str) -> Option<String> {
+    let script = system.script.as_deref().unwrap_or_default();
+    let place = "/org/gtk/GLib/PACRunner";
+    let method = "org.gtk.GLib.PACRunner.Lookup";
+    let call = ["call", "--session", "--timeout", "20", "--dest"];
+    let call = [&call[..], &["org.gtk.GLib.PACRunner", "--object-path"]].concat();
+    let target = quoted(&format!("{origin}/"));
+    let script = quoted(script);
+    let call = [&call[..], &[place, "--method", method, &script, &target]].concat();
+    of_helper(&output("gdbus", &call)?)
+}
+
+/// An address as a text of `gdbus`.
+#[cfg(any(test, not(any(windows, target_os = "macos"))))]
+fn quoted(address: &str) -> String {
+    let address = address.replace('\\', "%5C").replace('\'', "%27");
+    format!("'{address}'")
+}
+
+/// The words of the helper, such as `(['http://a.example:80', 'direct://'],)`.
+#[cfg(any(test, not(any(windows, target_os = "macos"))))]
+fn of_helper(words: &str) -> Option<String> {
+    let places = words.split('\'').skip(1).step_by(2);
+    let places = places.filter_map(|place| match place {
+        "direct://" => Some(super::DIRECT.to_owned()),
+        place => named("", place),
+    });
+    let places: Vec<_> = places.collect();
+    Some(places.join("; ")).filter(|places| !places.is_empty())
 }
 
 #[cfg(test)]
@@ -137,7 +185,12 @@ mod tests {
   SOCKSProxy : socks.example
 }
 ";
-        let rules = of_mac(words);
+        let System {
+            detects,
+            script,
+            rules,
+        } = of_mac(words);
+        assert_eq!((detects, script), (false, None));
         assert_eq!(find(&rules, "http://a.example"), "PROXY proxy.example:8080");
         assert_eq!(
             find(&rules, "https://a.example"),
@@ -151,7 +204,37 @@ mod tests {
             assert_eq!(find(&rules, near), "DIRECT", "{near}");
         }
         let none = of_mac("<dictionary> {\n  HTTPEnable : 0\n}\n");
-        assert_eq!(none, Rules::default());
+        assert_eq!(none, System::default());
+        let scripts = of_mac(
+            "<dictionary> {
+  ProxyAutoConfigEnable : 1
+  ProxyAutoConfigURLString : http://proxy.example/a%20b.pac
+  ProxyAutoDiscoveryEnable : 1
+}
+",
+        );
+        let script = Some("http://proxy.example/a%20b.pac");
+        assert_eq!((scripts.detects, scripts.script.as_deref()), (true, script));
+    }
+
+    #[test]
+    fn the_helper_of_gnome_says_what_a_script_says() {
+        for (words, answer) in [
+            (
+                "(['http://a.example:8080', 'direct://'],)\n",
+                Some("PROXY a.example:8080; DIRECT"),
+            ),
+            (
+                "(['socks5://[::1]:1080', 'https://b.example'],)",
+                Some("SOCKS5 [::1]:1080; HTTPS b.example:443"),
+            ),
+            ("(['direct://'],)", Some("DIRECT")),
+            ("(@as [],)", None),
+            ("", None),
+        ] {
+            assert_eq!(of_helper(words).as_deref(), answer, "{words}");
+        }
+        assert_eq!(quoted("file:///a'b\\c"), "'file:///a%27b%5Cc'");
     }
 
     #[test]
@@ -168,13 +251,23 @@ org.gnome.system.proxy.https port 0
 org.gnome.system.proxy.socks host ''
 org.gnome.system.proxy.socks port 0
 ";
-        let rules = of_gnome(words);
+        let System { rules, script, .. } = of_gnome(words);
+        assert_eq!(script, None);
         assert_eq!(find(&rules, "http://a.example"), "PROXY proxy.example:8080");
         assert_eq!(find(&rules, "https://a.example"), "PROXY secure.example:80");
         for near in ["http://10.0.3.4", "https://a.corp.example"] {
             assert_eq!(find(&rules, near), "DIRECT", "{near}");
         }
-        assert_eq!(of_gnome(&words.replace("manual", "none")), Rules::default());
-        assert_eq!(of_gnome(""), Rules::default());
+        let none = System::default();
+        assert_eq!(of_gnome(&words.replace("manual", "none")), none);
+        assert_eq!(of_gnome(""), none);
+        let words = words.replace("manual", "auto");
+        assert!(of_gnome(&words).detects);
+        let words = words.replace(
+            "autoconfig-url ''",
+            "autoconfig-url 'http://a.example/x.pac'",
+        );
+        let script = Some("http://a.example/x.pac".to_owned());
+        assert_eq!(of_gnome(&words), System { script, ..none });
     }
 }
