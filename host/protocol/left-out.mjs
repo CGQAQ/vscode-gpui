@@ -107,7 +107,7 @@ export const reasons = [
   ['On macOS the window gets a swipe as the back and forward buttons of a mouse, so it cannot tell them apart. `workbench.editor.mouseBackForwardToNavigate` decides about both.', 'workbench.editor.swipeToNavigate'],
   ['The text editor has no space between its letters that could change.', 'editor.letterSpacing'],
   ['The text editor chooses itself where a long line goes on below. It measures the letters for that, and has no other rules for Chinese, Japanese and Korean text or for a written line break.', 'editor.wordBreak editor.wrapOnEscapedLineFeeds editor.wrappingStrategy'],
-  ['The system tells the app which key was pressed and what it writes. The app can neither read the keys by their place nor choose another layout.', 'keyboard.dispatch workbench.action.openKeyboardLayoutPicker'],
+  ['The app always goes by what a key writes, as with `keyCode`. A shortcut that names a key by its place becomes the key that is there. The app cannot choose another layout.', 'keyboard.dispatch workbench.action.openKeyboardLayoutPicker'],
   ['The report of an issue can have screenshots, but the app cannot record the screen.', 'workbench.action.issueReporter.toggleRecording'],
 ].map(([why, names]) => ({ why, names: names.split(' ') }));
 

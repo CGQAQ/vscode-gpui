@@ -53,7 +53,9 @@ fn chord(key: &str) -> Option<String> {
         }
         match rest {
             "" | "ctrl" | "cmd" | "win" | "meta" | "shift" | "alt" => return None,
-            _ if rest.starts_with('[') && rest.len() > 1 => return None,
+            _ if rest.starts_with('[') && rest.len() > 1 && !key_places::known(rest) => {
+                return None;
+            }
             _ => stroke.push_str(rest),
         }
         strokes.push(stroke);
@@ -136,6 +138,17 @@ fn condition(text: &str) -> Option<Predicate> {
     Predicate::parse(&expr).ok()
 }
 
+/// The shortcuts of the app that a rule takes away.
+fn removes_default(
+    shortcut: &Shortcut,
+    remove: bool,
+    os: OperatingSystem,
+) -> Vec<Vec<KeybindingKeystroke>> {
+    let mut own = default_strokes(&shortcut.binding.id, os);
+    own.retain(|keys| remove && keys.starts_with(&shortcut.strokes));
+    own
+}
+
 impl Rule {
     fn parse(value: &Value, os: OperatingSystem) -> Option<Self> {
         let id = value.get("command")?.as_str()?;
@@ -171,13 +184,11 @@ impl Rule {
     }
 
     fn new(shortcut: Shortcut, when: Option<Clause>, remove: bool, os: OperatingSystem) -> Self {
-        let mut own = default_strokes(&shortcut.binding.id, os);
-        own.retain(|keys| remove && keys.starts_with(&shortcut.strokes));
         Self {
+            removes_default: removes_default(&shortcut, remove, os),
             shortcut,
             when,
             remove,
-            removes_default: own,
         }
     }
 
@@ -839,6 +850,15 @@ impl Bindings {
                 .map(|shortcut| Rule::new(shortcut, None, true, os))
                 .collect(),
         )
+    }
+
+    /// The keyboard has another layout now.
+    pub(super) fn refit(&mut self, os: OperatingSystem) {
+        for rule in &mut self.0 {
+            if rule.shortcut.refit(os) {
+                rule.removes_default = removes_default(&rule.shortcut, rule.remove, os);
+            }
+        }
     }
 
     #[cfg(test)]
@@ -1770,7 +1790,13 @@ mod tests {
             strokes("Cmd-Shift-[ alt+left")
         );
         assert!(chord("meta+").is_none());
-        assert!(chord("cmd+[KeyB]").is_none());
+        // Tests have the layout of the United States.
+        assert_eq!(chord("Cmd+[KeyB]").as_deref(), Some("cmd-[keyb]"));
+        assert_eq!(
+            strokes("cmd+[KeyK] shift+[Digit1] [F5]"),
+            strokes("cmd+k shift+1 f5")
+        );
+        assert!(chord("cmd+[KeyÄ]").is_none());
         let value = json!({"command":"-workbench.action.files.save","key":"ctrl+s"});
         let removed = |os| Rule::parse(&value, os).unwrap().removes_default.len();
         assert_eq!([removed(MAC), removed(OperatingSystem::Linux)], [0, 1]);

@@ -465,6 +465,8 @@ export const probes = [
     'Verified several commands with one key and their errors, earlier texts in fields, keys between the parts of a view, and AltGr as Ctrl+Alt.'],
   ['settings', 'KEY_ARGUMENTS', 'smoke/key_arguments.rs',
     'Verified arguments of commands in shortcuts: texts of Quick Open and Settings, new files, languages, views, lists, terminals and debugging.'],
+  ['settings', 'KEY_PLACES', 'smoke/key_places.rs',
+    'Verified shortcuts of the user and of an extension that name keys by their place, with two layouts of the keyboard.'],
   ['settings', 'SHORTCUTS_PAGE', 'smoke/shortcuts_page.rs',
     'Verified the commands of Keyboard Shortcuts: another key, conditions with names, recorded searches, precedence, sources, copies, the menu of a row and earlier searches.'],
   ['settings', 'SHORTCUTS', 'menus/user/shortcuts/probe.rs',

@@ -1081,6 +1081,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = key_arguments_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_KEY_PLACES_PROBE").is_some() {
+        let launch = key_places_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_SHORTCUTS_PAGE_PROBE").is_some() {
         let launch = shortcuts_page_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -3083,6 +3087,8 @@ mod json_schemas;
 mod key_arguments_probe;
 #[path = "smoke/key_commands.rs"]
 mod key_commands_probe;
+#[path = "smoke/key_places.rs"]
+mod key_places_probe;
 #[path = "smoke/leftovers.rs"]
 mod leftovers_probe;
 #[path = "smoke/menu_places.rs"]
@@ -4876,6 +4882,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_KEY_ARGUMENTS_PROBE").is_some() {
         key_arguments_probe::exercise(&view, cx, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_KEY_PLACES_PROBE").is_some() {
+        key_places_probe::exercise(&view, cx, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_SHORTCUTS_PAGE_PROBE").is_some() {

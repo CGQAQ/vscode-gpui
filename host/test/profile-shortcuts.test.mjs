@@ -55,20 +55,22 @@ test('export offers only complete, supported shortcuts and never a free-form arg
     null,
   ]` });
   await choose(h, paths);
-  assert.deepEqual(await review(h, ['', '', 'Overlaps Save (ctrl+s)', null]), [
+  assert.deepEqual(await review(h, ['', '', 'Overlaps Save (ctrl+s)', '', null]), [
     { key: 'ctrl+k ctrl+j', command: 'demo.first', when: 'editorTextFocus' },
     { key: 'ctrl+alt+9', command: 'cursorMove', args: { to: 'down', by: 'wrappedLine', value: 3, select: true } },
     { key: 'ctrl+s', command: '-workbench.action.files.save' },
+    { key: 'ctrl+[keyb]', command: 'demo.scan' },
     { key: 'ctrl+alt+3', command: 'demo.unsupported', when: 'vim.active' },
   ]);
   const picker = await h.next('pick');
-  assert.equal(picker.placeholder, 'Select individual preferences to export. 6 shortcuts are left out.');
+  assert.equal(picker.placeholder, 'Select individual preferences to export. 5 shortcuts are left out.');
   assert.ok(picker.items.every(item => !item.picked));
   assert.deepEqual(picker.items.map(({ label, description }) => [label, description]), [
     ['editor.tabSize', '6'],
     ['Shortcut ctrl+k ctrl+j', 'demo.first when editorTextFocus'],
     ['Shortcut ctrl+alt+9', 'cursorMove {"to":"down","by":"wrappedLine","value":3,"select":true}'],
     ['Shortcut ctrl+s', 'remove workbench.action.files.save'],
+    ['Shortcut ctrl+[keyb]', 'demo.scan'],
   ]);
   h.result(picker, [1, 3]);
   const modal = await h.next('modalMessage');

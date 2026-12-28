@@ -7,6 +7,7 @@ mod explorer;
 mod group_titles;
 pub(super) mod items;
 mod key_names;
+pub(super) mod key_places;
 mod line;
 mod notebook_toolbar;
 mod page;
@@ -85,6 +86,17 @@ impl Shortcut {
         })
     }
 
+    /// The keyboard has another layout now. The answer is whether this changes
+    /// the keys.
+    fn refit(&mut self, os: OperatingSystem) -> bool {
+        if !self.binding.key.contains('[') {
+            return false;
+        }
+        let strokes = parse_strokes(&self.binding.key, os).unwrap_or_default();
+        self.label = key_label(&strokes, os);
+        std::mem::replace(&mut self.strokes, strokes) != self.strokes
+    }
+
     /// Whether the condition of the extension is met.
     fn holds(&self, ctx: &user::Keys) -> bool {
         let Binding { enabled, open, .. } = &self.binding;
@@ -124,6 +136,7 @@ fn parse_strokes(key: &str, os: OperatingSystem) -> Option<Vec<KeybindingKeystro
         .map(|part| {
             let mut stroke = Keystroke::parse_with_os(part, os).ok()?;
             stroke.key = key_names::reported(&stroke.key, os).to_owned();
+            key_places::resolve(&mut stroke, os);
             Some(KeybindingKeystroke::from_keystroke(stroke))
         })
         .collect::<Option<Vec<_>>>()
@@ -192,6 +205,7 @@ pub(super) struct Contributions {
     pub(super) shown: Option<page::Shown>,
     sequence: u64,
     _interceptor: Subscription,
+    _layout: Subscription,
 }
 
 impl Contributions {
@@ -258,6 +272,12 @@ impl Contributions {
         window: &Window,
         cx: &mut Context<Workbench>,
     ) -> Self {
+        key_places::learn();
+        let window_of = cx.weak_entity();
+        let layout = cx.on_keyboard_layout_change(move |cx| {
+            key_places::learn();
+            let _ = window_of.update(cx, |wb, cx| wb.keyboard_changed(cx));
+        });
         // An interceptor of its own lets us unload bindings on a host restart
         // without leaving app-wide shortcuts in the keymaps of others.
         let owner = cx.weak_entity();
@@ -423,7 +443,18 @@ impl Contributions {
             shown: None,
             sequence: 0,
             _interceptor: subscription,
+            _layout: layout,
         }
+    }
+
+    /// Finds the keys of shortcuts that name a place again.
+    fn refit(&mut self, os: OperatingSystem) {
+        self.pending = None;
+        for shortcut in &mut self.shortcuts {
+            shortcut.refit(os);
+        }
+        self.removals.refit(os);
+        self.user.refit(os);
     }
 
     pub(super) fn set(&mut self, mut menus: Option<Menus>, cx: &App) {
@@ -547,6 +578,13 @@ impl Contributions {
 }
 
 impl Workbench {
+    /// Shortcuts that name a key by its place get other keys.
+    pub(super) fn keyboard_changed(&mut self, cx: &mut Context<Self>) {
+        self.contributions.refit(cx.platform_info().os);
+        self.refresh_shortcuts(cx);
+        cx.notify();
+    }
+
     fn menu_panel(&self) -> Option<Cow<'_, str>> {
         match self.tabs.get(self.active)? {
             // The host knows these by their tab.

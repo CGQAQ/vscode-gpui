@@ -1,5 +1,7 @@
 //! What the keyboard says, for shortcuts that don't work as expected.
 use super::*;
+#[cfg(windows)]
+use crate::workbench::menus::key_places::PLACES;
 use serde_json::{Map, json};
 use std::collections::HashSet;
 
@@ -20,60 +22,6 @@ fn table(title: &str, keys: &[(String, String)], seen: &mut HashSet<String>) -> 
     }
     out
 }
-
-/// The keys of a keyboard as the browser calls them, with their scan codes.
-#[cfg(any(windows, test))]
-const KEYS: [(&str, u32); 49] = [
-    ("Backquote", 0x29),
-    ("Digit1", 0x02),
-    ("Digit2", 0x03),
-    ("Digit3", 0x04),
-    ("Digit4", 0x05),
-    ("Digit5", 0x06),
-    ("Digit6", 0x07),
-    ("Digit7", 0x08),
-    ("Digit8", 0x09),
-    ("Digit9", 0x0a),
-    ("Digit0", 0x0b),
-    ("Minus", 0x0c),
-    ("Equal", 0x0d),
-    ("KeyQ", 0x10),
-    ("KeyW", 0x11),
-    ("KeyE", 0x12),
-    ("KeyR", 0x13),
-    ("KeyT", 0x14),
-    ("KeyY", 0x15),
-    ("KeyU", 0x16),
-    ("KeyI", 0x17),
-    ("KeyO", 0x18),
-    ("KeyP", 0x19),
-    ("BracketLeft", 0x1a),
-    ("BracketRight", 0x1b),
-    ("KeyA", 0x1e),
-    ("KeyS", 0x1f),
-    ("KeyD", 0x20),
-    ("KeyF", 0x21),
-    ("KeyG", 0x22),
-    ("KeyH", 0x23),
-    ("KeyJ", 0x24),
-    ("KeyK", 0x25),
-    ("KeyL", 0x26),
-    ("Semicolon", 0x27),
-    ("Quote", 0x28),
-    ("Backslash", 0x2b),
-    ("IntlBackslash", 0x56),
-    ("KeyZ", 0x2c),
-    ("KeyX", 0x2d),
-    ("KeyC", 0x2e),
-    ("KeyV", 0x2f),
-    ("KeyB", 0x30),
-    ("KeyN", 0x31),
-    ("KeyM", 0x32),
-    ("Comma", 0x33),
-    ("Period", 0x34),
-    ("Slash", 0x35),
-    ("Space", 0x39),
-];
 
 /// How Windows calls a key.
 #[cfg(any(windows, test))]
@@ -120,7 +68,8 @@ fn raw_mapping() -> Value {
         text.trim_matches(char::is_control).to_owned()
     };
     let mut all = Map::new();
-    for (name, scan) in KEYS {
+    let keys = PLACES.iter().map(|place| (place.name, place.scan));
+    for (name, scan) in keys.chain([("Space", 0x39)]) {
         let key = unsafe { MapVirtualKeyExW(scan, MAPVK_VSC_TO_VK_EX, Some(layout)) };
         if key == 0 {
             continue;
@@ -227,8 +176,6 @@ mod tests {
     fn keys_have_the_names_of_windows() {
         let names = [0x41, 0x37, 0xba, 0xe2, 0xc1].map(virtual_name);
         assert_eq!(names, ["VK_A", "VK_7", "VK_OEM_1", "VK_OEM_102", "0xC1"]);
-        let codes: HashSet<_> = KEYS.iter().map(|(_, scan)| scan).collect();
-        assert_eq!(codes.len(), KEYS.len());
     }
 
     #[cfg(windows)]

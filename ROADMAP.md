@@ -1,6 +1,6 @@
 # Code GPUI roadmap
 
-**Current release** [0.820.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.821.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 This page says [what works and what is missing](#what-works-today), and [what nobody has seen working yet](#behavior-still-to-verify).
 
@@ -58,6 +58,7 @@ What comes first is at the top.
 
 ## Recent milestones
 
+- [x] **0.821** · Shortcuts can [name a key by its place](docs/shortcuts.md#name-a-key-by-its-place), whatever the layout of the keyboard is.
 - [x] **0.820** · Extensions that search with VS Code's `rg` find [a program like it](host/README.md#the-search-program).
 - [x] **0.819** · Open source, under the [BSD 3-Clause License](LICENSE), with [a guide for contributors](CONTRIBUTING.md).
 - [x] **0.818** · New extensions [start at once](docs/install-extensions.md#when-extensions-restart), while the others keep running.

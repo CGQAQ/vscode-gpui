@@ -123,7 +123,7 @@ Extensions get the whole module `vscode` of version 1.150.0. Every call that isn
 | `extensions.onDidChange` | Fires for extensions that the user installs or turns on. After an update, or without one of them, [all start again](../docs/install-extensions.md#when-extensions-restart) |
 | Settings | Names with `password`, `token` and the like are not on the Settings page. They work in the file |
 | Icons | `contributes.icons` can have 2,048 icons in all extensions together |
-| Shortcuts | Keys by their place, such as `[KeyA]`, don't work |
+| Shortcuts | [Keys by their place](../docs/shortcuts.md#name-a-key-by-its-place), such as `[KeyA]`, are those of the United States on Linux, whatever the layout is |
 | MCP servers | The user can look at [what a server offers](../docs/extension-services.md#inspect-an-mcp-server). Nothing uses its tools |
 
 These lists name what is missing one by one: [menus](protocol/menus.md#menus-of-extensions), [names in conditions](protocol/conditions.md), [commands and settings](protocol/parity.md). The commands of VS Code have the same names here, and an extension can run them. Exceptions are those for trust, for the transfer of profiles and for quitting the app. A command that starts something ends when it has started, not when its dialog closes.

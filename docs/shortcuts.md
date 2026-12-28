@@ -109,7 +109,22 @@ Other pages describe the `args` of their own commands, for example [Tasks](tasks
 
 Ctrl with Left or Right (⌥ on macOS) goes to the next word, and Shift selects. On macOS, ⌃⌥ with an arrow goes through the parts of names such as `HTTPServer`. `editor.wordSeparators` says where a word ends.
 
-Keys by their place on the keyboard, such as `[KeyA]`, don't work. The system can keep some keys for itself.
+The system can keep some keys for itself.
+
+## Name a key by its place
+
+Another keyboard has other letters on its keys. Write a key in brackets to use the one at that place, whatever is on it:
+
+```json
+{ "key": "ctrl+alt+[KeyQ]", "command": "workbench.action.toggleZenMode" }
+```
+
+`[KeyQ]` is the key that is a Q in the United States. With a French keyboard, this is Ctrl+Alt+A, and menus and lists show it that way. If you change the layout, the shortcut stays at the same place.
+
+- The names are `[KeyA]` to `[KeyZ]`, `[Digit0]` to `[Digit9]`, `[Backquote]`, `[Minus]`, `[Equal]`, `[BracketLeft]`, `[BracketRight]`, `[Backslash]`, `[IntlBackslash]`, `[Semicolon]`, `[Quote]`, `[Comma]`, `[Period]` and `[Slash]`. Keys such as `[F5]`, `[ArrowLeft]`, `[Enter]` and `[Numpad1]` work too.
+- Shortcuts of extensions can name keys this way.
+- **Developer: Inspect Key Mappings** lists what each of these keys writes on your computer. This table is complete on Windows only.
+- On Linux, the names always stand for the keys of the United States.
 
 ## Several commands with one key
 

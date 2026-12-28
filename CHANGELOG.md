@@ -1,5 +1,16 @@
 # Milestones
 
+## 0.821.0
+
+Shortcuts can [name a key by its place](docs/shortcuts.md#name-a-key-by-its-place), such as `ctrl+alt+[KeyQ]`. The key stays the same with every layout of the keyboard.
+
+- This works in `keybindings.json` and for shortcuts of extensions. Until now, the app left such shortcuts out.
+- Menus, the Command Palette and Keyboard Shortcuts show what is on the key.
+- If you change the layout while the app runs, the shortcuts follow.
+- On Linux, the names stand for the keys of the United States.
+
+On a Mac, shortcuts with Shift and a digit or a symbol, such as `cmd+shift+2` in your own file, now also work with keyboards of other countries. Until now, the app took the symbols for those of the United States. We could not try this on a Mac.
+
 ## 0.820.0
 
 Extensions that search with the `rg` of VS Code find one here, too.

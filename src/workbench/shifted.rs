@@ -1,9 +1,12 @@
 //! A keyboard reports Shift+[ as "{" without Shift. Defaults, shortcut files and
 //! extensions name the key instead, as in "shift+[". Translate between the two.
+#[cfg(target_os = "macos")]
+use super::menus::key_places;
 use gpui::{App, Keystroke};
 
-// Windows asks the system about the active layout. Elsewhere assume a US one,
-// which is also how VS Code names the keys in a shortcut.
+// Windows asks the system about the active layout, and so does macOS for a key
+// that was pressed. Elsewhere assume a US one, which is also how VS Code names
+// the keys in a shortcut.
 #[cfg(any(not(windows), test))]
 const KEYS: &str = "`1234567890-=[]\\;',./";
 #[cfg(any(not(windows), test))]
@@ -35,6 +38,10 @@ pub(super) fn written(key: &Keystroke, cx: &App) -> Option<Keystroke> {
     #[cfg(not(windows))]
     {
         let _ = cx;
+        #[cfg(target_os = "macos")]
+        if let Some(found) = key_places::without_shift(key) {
+            return found;
+        }
         swap(key, SYMBOLS, KEYS, true)
     }
 }
