@@ -1,6 +1,6 @@
 # Code GPUI roadmap
 
-**Current release** [0.836.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.837.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 This page says [what works and what is missing](#what-works-today), and [what nobody has seen working yet](#behavior-still-to-verify).
 
@@ -58,6 +58,7 @@ What comes first is at the top.
 
 ## Recent milestones
 
+- [x] **0.837** · Extensions find files and text in your folder about three times as fast.
 - [x] **0.836** · AVIF files open as [images](docs/images.md) on macOS.
 - [x] **0.835** · On a Mac, a swipe with three fingers can [go to the editor you used before](docs/window.md#go-back-to-where-you-were).
 - [x] **0.834** · Editors can have [more or less space between their letters](docs/fonts.md#put-space-between-letters).

@@ -1,5 +1,12 @@
 # Milestones
 
+## 0.837.0
+
+Extensions find files and text in your folder about three times as fast.
+
+- Many extensions look for files when they start, such as those for tests and linters. In a folder with 12,000 files this took 0.4 seconds, and now 0.1.
+- A search for text in as many files took 2.6 seconds, and now one.
+
 ## 0.836.0
 
 AVIF files open as [images](docs/images.md) on macOS, as on Windows. This needs macOS 13 or later.

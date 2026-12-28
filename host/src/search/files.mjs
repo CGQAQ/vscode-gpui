@@ -14,6 +14,9 @@ export const filesExclude = { '**/.git': true, '**/.svn': true, '**/.hg': true, 
 export const searchExclude = { '**/node_modules': true, '**/bower_components': true, '**/*.code-search': true };
 const slash = path => path.split(sep).join('/');
 const array = value => Array.isArray(value) ? value : [value];
+// So many folders are read at the same time, before their turn comes.
+const ahead = 24;
+const list = path => readdir(path, { withFileTypes: true }).catch(() => []);
 
 // Snapshot settings for this query, including resource-specific folder layers.
 export function settings(configuration, folder, options) {
@@ -115,17 +118,18 @@ export async function* localFiles(workspace, configuration, folder, options, tok
     const config = settings(configuration, owner, options);
     const rules = parseExcludeExpression(config.excludes, { ignoreCase, trimForExclusions: true });
     const aliases = new Set();
-    const stack = [{ dir: base, actual: canonical, ancestors: new Set() }];
+    const stack = [{ dir: base, prefix: '', actual: canonical, ancestors: new Set() }];
     while (stack.length) {
       if (token.isCancellationRequested) return;
-      const { dir, actual, ancestors, parent, hidden } = stack.pop();
+      for (const next of stack.slice(-ahead)) next.entries ??= list(next.actual);
+      const { dir, prefix, actual, ancestors, parent, hidden, entries: found } = stack.pop();
       if (ancestors.has(actual) || ancestors.size >= 128) continue;
       // A symlink DAG can otherwise lead to exponentially many traversals.
       if (actual !== dir) {
         if (aliases.has(actual)) continue;
         aliases.add(actual);
       }
-      const entries = await readdir(actual, { withFileTypes: true }).catch(() => []);
+      const entries = await found;
       const names = new Set(entries.map(entry => entry.name));
       for (const name of extra.get(dir) ?? []) {
         if (!names.has(name)) {
@@ -138,19 +142,20 @@ export async function* localFiles(workspace, configuration, folder, options, tok
         for (const name of ['.gitignore', '.ignore', '.rgignore']) {
           if (!names.has(name)) continue;
           const content = await readText(join(actual, name), 'utf8', 128 * 1024);
-          const prefix = slash(relative(base, dir));
-          if (content) ignore = new IgnoreFile(content, prefix ? '/' + prefix + '/' : '/', ignore, ignoreCase);
+          if (content) ignore = new IgnoreFile(content, '/' + prefix, ignore, ignoreCase);
         }
       }
       const parents = new Set(ancestors).add(actual);
+      const inside = folder => folder.endsWith(sep) ? folder : folder + sep;
+      const [within, really] = [inside(dir), inside(actual)];
       for (let entry of entries) {
         if (++visits % 256 === 0) await yieldTurn();
         if (token.isCancellationRequested) return;
         const { name } = entry;
-        const path = join(dir, name);
-        const rel = slash(relative(base, path));
+        const path = within + name;
+        const rel = prefix + name;
         if (excludes.some(test => test(path, rel, name))) continue;
-        let target = join(actual, name);
+        let target = really + name;
         if (entry.isSymbolicLink()) {
           if (!config.follow) continue;
           target = await realpath(target).catch(() => undefined);
@@ -166,7 +171,7 @@ export async function* localFiles(workspace, configuration, folder, options, tok
         if (!decision.isVisited) continue;
         if (isDirectory) {
           if (!recursive || (!folder && nested.has(path))) continue;
-          stack.push({ dir: path, actual: target, parent: ignore, hidden: decision.isExcluded, ancestors: parents });
+          stack.push({ dir: path, prefix: rel + '/', actual: target, parent: ignore, hidden: decision.isExcluded, ancestors: parents });
         } else if (entry.isFile() && !seen.has(path) && includes.some(match => match(rel, name))) {
           seen.add(path);
           yield { path, target, encoding: buffers && config.encodingAt(target) };

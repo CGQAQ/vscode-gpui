@@ -124,6 +124,21 @@ function* previews(text, matches, options) {
   }
 }
 
+// So many files are read at the same time. The results keep their order.
+const ahead = 8;
+async function* withText(files, read) {
+  const waiting = [];
+  const next = async () => {
+    const { file, content } = waiting.shift();
+    return { file, content: await content };
+  };
+  for await (const file of files) {
+    waiting.push({ file, content: read(file) });
+    if (waiting.length >= ahead) yield await next();
+  }
+  while (waiting.length) yield await next();
+}
+
 export function textSearch({ workspace, configuration, docs, ext }) {
   // findTextInFiles2 sends one RPC per include pattern with the same request
   // ID. Share limits and deduplicate resources only within that request.
@@ -140,12 +155,15 @@ export function textSearch({ workspace, configuration, docs, ext }) {
     let missing = false;
     state.pending++;
     try {
-      for await (const file of localFiles(workspace, configuration, folder, options, token, state.buffers)) {
+      const read = async ({ path, target, encoding }) => {
+        if (state.stopped || state.seen.has(path)) return;
+        state.seen.add(path);
+        return state.buffers.get(path) ?? state.buffers.get(target)
+          ?? await readText(target, encoding, maxFile, options.fileEncoding, () => { missing = true; });
+      };
+      const files = localFiles(workspace, configuration, folder, options, token, state.buffers);
+      for await (const { file, content } of withText(files, read)) {
         if (state.stopped) return { limitHit: true };
-        if (state.seen.has(file.path)) continue;
-        state.seen.add(file.path);
-        const content = state.buffers.get(file.path) ?? state.buffers.get(file.target)
-          ?? await readText(file.target, file.encoding, maxFile, options.fileEncoding, () => { missing = true; });
         if (token.isCancellationRequested) break;
         if (content == null) continue;
         const text = content.replace(/\r\n?/g, '\n');
