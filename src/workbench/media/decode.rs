@@ -196,7 +196,7 @@ impl Picture {
             return Self::read_drawing(bytes);
         }
         let format = image::guess_format(&bytes).map_err(|_| Trouble::Broken)?;
-        #[cfg(windows)]
+        #[cfg(any(target_os = "macos", windows))]
         if format == ImageFormat::Avif {
             let image = super::system::decode(&bytes)?;
             return Ok(Self {
@@ -551,6 +551,22 @@ where
         drop(timer);
         answer
     }
+}
+
+#[cfg(all(test, any(target_os = "macos", windows)))]
+/// An AVIF picture: 64 × 48, red on the left and transparent on the right.
+pub(super) fn avif() -> Vec<u8> {
+    use base64::prelude::*;
+    let sample = "\
+AAAAGGZ0eXBhdmlmAAAAAG1pZjFtaWFmAAABaG1ldGEAAAAAAAAAIWhkbHIAAAAAAAAAAHBpY3QAAAAAAAAA\
+AAAAAAAAAAAADnBpdG0AAAAAAAEAAAAsaWxvYwAAAABEAAACAAIAAAABAAABiAAAACkAAQAAAAEAAAGxAAAA\
+QwAAADhpaW5mAAAAAAACAAAAFWluZmUCAAAAAAEAAGF2MDEAAAAAFWluZmUCAAAAAAIAAGF2MDEAAAAAGmly\
+ZWYAAAAAAAAADmF1eGwAAgABAAEAAACvaXBycAAAAIppcGNvAAAAFGlzcGUAAAAAAAAAQAAAADAAAAAMYXYx\
+Q4E/AAAAAAAQcGl4aQAAAAADCAgIAAAADGF2MUOBHxwAAAAADnBpeGkAAAAAAQgAAAA4YXV4QwAAAAB1cm46\
+bXBlZzptcGVnQjpjaWNwOnN5c3RlbXM6YXV4aWxpYXJ5OmFscGhhAAAAAB1pcG1hAAAAAAAAAAIAAQMBggMA\
+AgQBhAYFAAAAdG1kYXQSAAoGH9V/vLVAMh1kqiGAAEAAIAAAAAAAAAAAAAEAMZNlhxTls21SQBIACgk/1X+8\
+tAQ0G0AyNGSqI0kvFQTAACAAEAAAAAAAAAAAAAAioAZENo/IvwI9vwMxQrLU3/3QNbCwczLPpKm37hg=";
+    BASE64_STANDARD.decode(sample).unwrap()
 }
 
 #[cfg(test)]

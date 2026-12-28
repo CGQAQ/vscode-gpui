@@ -96,7 +96,7 @@ An image is not shown when its file is larger than 256 MB, when a side is longer
 
 ## Differences from VS Code
 
-- AVIF images need Windows with the AV1 Video Extension from the Microsoft Store. Animated ones show their first frame.
+- AVIF images need macOS 13, or Windows with the AV1 Video Extension from the Microsoft Store. Animated ones show their first frame.
 - Color profiles in images are ignored.
 - A version from Git or from an extension can have 64 MB at most in a comparison.
 - **Open in Images Preview** opens a tab, not a window above the editor. It leaves AVIF images out. The arrows beside a video always show.

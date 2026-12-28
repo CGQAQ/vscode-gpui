@@ -16,6 +16,9 @@ pub(super) mod decode;
 pub(super) mod pair;
 pub(super) mod player;
 pub(super) mod search;
+#[cfg(target_os = "macos")]
+#[path = "media/image_io.rs"]
+mod system;
 #[cfg(windows)]
 mod system;
 mod tiles;

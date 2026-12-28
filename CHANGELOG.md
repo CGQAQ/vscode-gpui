@@ -1,5 +1,11 @@
 # Milestones
 
+## 0.836.0
+
+AVIF files open as [images](docs/images.md) on macOS, as on Windows. This needs macOS 13 or later.
+
+We could not try this on a Mac yet. Only its types were checked.
+
 ## 0.835.0
 
 On a Mac, a swipe with three fingers can [go to the editor you used before](docs/window.md#go-back-to-where-you-were).
