@@ -112,12 +112,43 @@ impl Target {
             })
     }
 
-    fn titles(self, actions: &[Command], cx: &mut Context<Workbench>) -> Vec<Stateful<Div>> {
+    /// Commands with an icon show only that, so that the heading has room.
+    fn titles(
+        self,
+        actions: &[Command],
+        icons: &file_icons::ProductIcons,
+        cx: &mut Context<Workbench>,
+    ) -> Vec<Stateful<Div>> {
         actions
             .iter()
             .filter(|c| c.when_empty)
-            .map(|c| self.button(&c.label, Action::Title(c.id.clone()), true, false, cx))
+            .map(|c| {
+                let action = Action::Title(c.id.clone());
+                let glyph = (c.icon_id.as_deref(), c.icon);
+                match menus::art_of(Some(&c.id), glyph, icons) {
+                    Some(art) => self.icon_button(&c.label, action, art, cx),
+                    None => self.button(&c.label, action, true, false, cx),
+                }
+            })
             .collect()
+    }
+
+    fn icon_button(
+        self,
+        label: &str,
+        action: Action,
+        art: menus::TitleArt,
+        cx: &mut Context<Workbench>,
+    ) -> Stateful<Div> {
+        let title = SharedString::from(label.to_owned());
+        self.plain_button(label, action, true, false, cx)
+            .flex_shrink_0()
+            .justify_center()
+            .w(px(22.))
+            .px_0()
+            .child(toolbar_icon(art, cx))
+            .tooltip(move |w, cx| Tooltip::new(title.clone()).build(w, cx))
+            .tooltip_show_delay(tip_delay::delay())
     }
 }
 
@@ -223,7 +254,7 @@ impl Workbench {
             .when(t.outdated, |s| {
                 s.child(div().text_color(rgb(colors.dim)).child("Outdated"))
             })
-            .children(target.titles(&t.actions, cx));
+            .children(target.titles(&t.actions, &self.product_icons, cx));
         if t.draft {
             header = header
                 .child(target.button(
@@ -236,7 +267,14 @@ impl Workbench {
                 .child(target.button("Discard", Action::Discard, true, false, cx));
         }
         if !t.in_cell() {
-            header = header.child(target.button("Collapse", Action::Hide, true, false, cx));
+            // As in VS Code, one without comments goes away for good.
+            let (name, usual) = match t.comments.is_empty() {
+                true => ("trashcan", '\u{ea81}'),
+                false => ("review-comment-collapse", '\u{eab7}'),
+            };
+            let art = self.product_icons.get(name, icons::drawn(usual)).to_vec();
+            let art = menus::TitleArt::Glyph(art);
+            header = header.child(target.icon_button("Collapse", Action::Hide, art, cx));
         }
         // The wheel goes on to a list of files if there is nothing to scroll here.
         let scroll = &self.comments.scroll[&t.key()];
@@ -276,7 +314,7 @@ impl Workbench {
                             .map(|date| div().truncate().text_size(px(11.)).child(date)),
                     )
                     .child(spacer())
-                    .children(note.titles(&c.actions, cx)),
+                    .children(note.titles(&c.actions, &self.product_icons, cx)),
             );
             let frame = row()
                 .items_start()

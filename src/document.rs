@@ -832,12 +832,13 @@ pub fn save_with_format(
 }
 
 /// The scheme of an address like `untitled:Untitled-1` or `memfs:/a.ts`, by
-/// which texts that are not files are known. One letter is a drive.
+/// which texts that are not files are known. One letter is a drive. Extensions
+/// also use `_`, which is not allowed in the web but in VS Code.
 pub fn scheme(key: &Path) -> Option<&str> {
     let (scheme, _) = key.to_str()?.split_once(':')?;
-    let is_part = |c: char| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.');
+    let is_part = |c: char| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.' | '_');
     (scheme.len() > 1
-        && scheme.starts_with(|c: char| c.is_ascii_alphabetic())
+        && scheme.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
         && scheme.chars().all(is_part))
     .then_some(scheme)
 }
@@ -957,6 +958,10 @@ mod tests {
         assert_eq!(read("memfs:/a/b%20c.ts"), known("memfs", "b c.ts"));
         assert_eq!(read("x-y://host/a.ts?v=1/2#L3"), known("x-y", "a.ts"));
         assert_eq!(read("/a/b:c.ts"), (None, "b:c.ts".to_owned()));
+        assert_eq!(
+            read("_my_fs_right:/c%3A/x/a.ts?chat%3A1"),
+            (Some("_my_fs_right"), "a.ts".into())
+        );
         assert_eq!(scheme(Path::new("C:/a.ts")), None);
         assert_eq!(scheme(Path::new("a b:c")), None);
     }

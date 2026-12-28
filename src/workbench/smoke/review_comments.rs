@@ -67,6 +67,16 @@ pub(super) async fn run(
     found.find("Group", "Check this line, 1 comment");
     assert_eq!(found.find("List", "Comments")["size_of_set"], 1);
     found.find("Button", "Show Comments, line 2");
+    // The heading has icons with names instead of words.
+    for name in ["Resolve", "Edit", "Collapse"] {
+        found.find("Button", name);
+    }
+    view.read_with(cx, |a, _| {
+        let icon = |c: &host::review_comments::Command| c.icon_id.clone().unwrap();
+        let t = &a.comments.data.threads[0];
+        assert_eq!(icon(&t.actions[0]), "check");
+        assert_eq!(icon(&t.comments[0].actions[0]), "edit");
+    });
     found.find("Button", "Agree 1");
     gutter(cx, 1);
     wait_until!(view, cx, |a: &Workbench, cx: &App| {

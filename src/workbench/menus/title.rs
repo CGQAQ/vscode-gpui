@@ -53,11 +53,19 @@ pub(super) fn enabled(item: &MenuEntry, mask: u32) -> bool {
 }
 
 pub(super) fn art(item: &MenuEntry, theme: &file_icons::ProductIcons) -> Option<TitleArt> {
-    let svg = theme.glyph(item.icon_id.as_deref(), item.icon);
+    let glyph = (item.icon_id.as_deref(), item.icon);
+    art_of(item.id.as_deref(), glyph, theme)
+}
+
+/// The icon that a menu gives a command, or the one of the command itself.
+pub(in crate::workbench) fn art_of(
+    id: Option<&str>,
+    (icon_id, icon): (Option<&str>, Option<char>),
+    theme: &file_icons::ProductIcons,
+) -> Option<TitleArt> {
+    let svg = theme.glyph(icon_id, icon);
     svg.map(TitleArt::Glyph).or_else(|| {
-        item.id
-            .as_deref()
-            .and_then(|id| theme.command(id))
+        id.and_then(|id| theme.command(id))
             .cloned()
             .map(TitleArt::Images)
     })

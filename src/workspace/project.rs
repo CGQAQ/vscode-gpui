@@ -253,10 +253,9 @@ impl Project {
                     let text = entry["uri"]
                         .as_str()
                         .context("Expected a folder path or file URI")?;
-                    let uri = url::Url::parse(text)?;
-                    let path = match uri.scheme() {
-                        "file" => uri.to_file_path().ok(),
-                        _ => provided::folder(text),
+                    let path = match text.starts_with("file:") {
+                        true => url::Url::parse(text)?.to_file_path().ok(),
+                        false => provided::folder(text),
                     };
                     path.with_context(|| format!("Invalid address {text}"))?
                 };

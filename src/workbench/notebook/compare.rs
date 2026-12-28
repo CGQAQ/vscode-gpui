@@ -133,7 +133,7 @@ struct Draft {
 
 /// The file or name of a side. The cells of notebooks have addresses too.
 fn path_of(address: &str) -> Option<PathBuf> {
-    let url = url::Url::parse(address).ok()?;
+    let url = crate::address::parts(address)?;
     if url.fragment().is_some() || url.scheme().starts_with("vscode-notebook-cell") {
         return None;
     }

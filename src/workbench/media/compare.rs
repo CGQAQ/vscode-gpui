@@ -26,7 +26,7 @@ fn source(uri: &str, data: Option<String>) -> Option<Source> {
         // Other addresses can look like a path on macOS and Linux.
         return crate::address::file(uri).map(Source::File);
     };
-    let uri = url::Url::parse(uri).ok()?;
+    let uri = crate::address::parts(uri)?;
     let bytes = BASE64_STANDARD.decode(data).ok()?;
     let name = uri.path().rsplit('/').next().unwrap_or_default();
     Some(Source::Kept(name.into(), bytes.into()))
@@ -34,7 +34,7 @@ fn source(uri: &str, data: Option<String>) -> Option<Source> {
 
 /// The path in an address, which can be one of Git or of an extension.
 pub(in crate::workbench) fn compared_path(uri: &str) -> PathBuf {
-    let path = || Some(url::Url::parse(uri).ok()?.path().into());
+    let path = || Some(crate::address::parts(uri)?.path().into());
     diff::commands::place(uri).or_else(path).unwrap_or_default()
 }
 

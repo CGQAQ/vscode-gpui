@@ -36,7 +36,7 @@ pub(super) use spots::{LEADING, MenuSpot, between};
 use std::borrow::Cow;
 use std::time::Instant;
 use terminals::skip::Bound;
-pub(super) use title::{TitleArt, name as entry_name};
+pub(super) use title::{TitleArt, art_of, name as entry_name};
 pub(super) use tree::{TreeCommand, TreeTarget};
 pub(super) use user::{alias as native_id, shortcuts};
 

@@ -46,7 +46,7 @@ function actions(build, ...names) {
       const enabled = visible & item.enabled;
       const existing = result.get(item.id);
       result.set(item.id, {
-        id: item.id, label: item.title,
+        id: item.id, label: item.title, icon: item.icon, iconId: item.iconId,
         whenEmpty: !!(enabled & 1 || existing?.whenEmpty),
         whenFilled: !!(enabled & 2 || existing?.whenFilled),
         [submitMask]: (existing?.[submitMask] ?? 0) | (form ? enabled : 0),

@@ -1,5 +1,13 @@
 # Milestones
 
+## 0.814.0
+
+[Discussions](docs/comments.md) have a heading that you can read again. This showed up while testing the notes of Claude Code beside a change.
+
+- The actions in the heading of a discussion and of each comment are icons if the extension brings some, as in VS Code. Until now their names took all the room, and the heading was cut to its first letter. Point at an icon to read its name.
+- The arrow at the end closes the discussion. A discussion without comments has a trash can there.
+- Files of extensions whose address starts with a name like `_my_files:` have their plain name in lists and tabs, without the technical part behind it.
+
 ## 0.813.0
 
 Pages of extensions keep talking to their extension when they change their own address. This was the reason why **Claude Code** hung: after a message it said "Claude is working" for ever, and **Stop** did nothing.

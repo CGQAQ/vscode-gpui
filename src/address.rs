@@ -25,6 +25,16 @@ pub fn with(scheme: &str, path: &Path) -> Option<String> {
     })
 }
 
+/// The path and the other parts of any address. Extensions use schemes with a
+/// `_`, which the parser refuses, so such a scheme is left out.
+pub fn parts(address: &str) -> Option<Url> {
+    let (scheme, rest) = address.split_once(':')?;
+    match scheme.contains('_') {
+        true => Url::parse(&format!("extension:{rest}")).ok(),
+        false => Url::parse(address).ok(),
+    }
+}
+
 /// The file with exactly this address.
 pub fn file(address: &str) -> Option<PathBuf> {
     if address.contains(['?', '#']) {
@@ -51,6 +61,15 @@ pub fn place(address: &str) -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn addresses_of_extensions_have_parts() {
+        for scheme in ["memfs", "_my_fs", "a-b.c+d"] {
+            let url = parts(&format!("{scheme}:/a/b%20c.ts?x#y")).unwrap();
+            assert_eq!((url.path(), url.fragment()), ("/a/b%20c.ts", Some("y")));
+        }
+        assert!(parts("no address").is_none());
+    }
 
     #[test]
     fn files_of_both_computers_have_an_address() {

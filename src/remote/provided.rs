@@ -22,14 +22,9 @@ const NUMBER: char = '~';
 
 /// What the parts of `scheme:` are, if an extension can provide it.
 fn scheme_of(uri: &str) -> Option<(&str, &str)> {
-    let (scheme, rest) = uri.split_once(':')?;
-    let known = |c: char| c.is_ascii_alphanumeric() || "+-.".contains(c);
-    // One letter is a drive.
-    let usable = scheme.len() > 1
-        && scheme.starts_with(|c: char| c.is_ascii_alphabetic())
-        && scheme.chars().all(known)
-        && !matches!(scheme, "file" | "untitled" | SCHEME);
-    usable.then_some((scheme, rest))
+    let scheme = crate::document::scheme(Path::new(uri))?;
+    let usable = !matches!(scheme, "file" | "untitled" | SCHEME);
+    usable.then(|| (scheme, &uri[scheme.len() + 1..]))
 }
 
 /// The place as `URI.toString()` writes it. Names of users keep their letters.

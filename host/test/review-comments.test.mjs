@@ -31,7 +31,8 @@ async function setup(t) {
   return { h, p, doc, uri, initial, thread, run, configure, inspect, next, find, act, invoke };
 }
 
-const menu = (id, label, whenEmpty = true, whenFilled = true) => ({ id: 'review.' + id, label, whenEmpty, whenFilled });
+const icons = { resolve: { icon: '\u{eab2}', iconId: 'check' }, edit: { icon: '\u{ea73}', iconId: 'edit' } };
+const menu = (id, label, whenEmpty = true, whenFilled = true) => ({ id: 'review.' + id, label, whenEmpty, whenFilled, ...icons[id] });
 
 test('review registration, scoped actions and controller disposal use real VS Code objects', async t => {
   const { h, p, uri, initial, thread, run, configure, invoke, find, next, inspect } = await setup(t);

@@ -180,6 +180,8 @@ pub struct Command {
     pub label: String,
     pub when_empty: bool,
     pub when_filled: bool,
+    pub icon: Option<char>,
+    pub icon_id: Option<String>,
 }
 
 impl Command {
