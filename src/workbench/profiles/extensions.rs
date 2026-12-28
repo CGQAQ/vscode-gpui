@@ -192,6 +192,9 @@ impl Workbench {
         });
         self.installed = packages;
         self.gallery.disabled = disabled;
+        if crate::cli::session().develop.alone {
+            self.installed.clear();
+        }
     }
 
     /// The profile of the window can have another name now.

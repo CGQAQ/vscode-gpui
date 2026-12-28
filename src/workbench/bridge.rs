@@ -1201,6 +1201,10 @@ impl Workbench {
                     self.filter(cx)
                 }
             }
+            Event::TestsEnded { code } => self.end_tests(Some(code), cx),
+            Event::Stopped if self.develops() && crate::cli::session().develop.tests.is_some() => {
+                self.end_tests(None, cx);
+            }
             Event::Stopped => {
                 if self.finish_install(None, window, cx) {
                     return Ok(());

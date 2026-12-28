@@ -115,11 +115,14 @@ fn main() -> Result<()> {
     let mut links = vec![];
     let (launch, startup, reply) = if let Some((options, mut input)) = begun {
         ask = cli::profile::read(&options)?;
-        bare = cli::is_bare(&options);
+        // Tests don't start in the folder of the last time.
+        let develop = &cli::session().develop;
+        bare = cli::is_bare(&options) && develop.tests.is_none();
         links.clone_from(&options.links);
         let asked = cli::Asked::read(&options)?;
         anyhow::ensure!(!worker || asked.wait, "Invalid --wait launch");
         if !worker
+            && !develop.is_on()
             && (bare && windows::wake::forward() || asked.hand_over(&options, input.as_mut()))
         {
             return Ok(());
@@ -266,6 +269,9 @@ fn main() -> Result<()> {
             if cfg!(target_os = "macos") {
                 workbench::main_menu::bind_mac(cx);
             }
+            if let Some((keys, id, place)) = workbench::development::key() {
+                bind(keys, id, Some(place), cx);
+            }
             workbench::main_menu::publish(cx);
             cx.on_window_closed(|cx, _| {
                 windows::closed(cx);
@@ -291,12 +297,16 @@ fn main() -> Result<()> {
                 windows::open(launch, ask, reply, startup, cx);
             } else {
                 windows::start(launch, ask, bare, startup, cx);
+                workbench::development::listen(cx);
                 workbench::launcher::begin(cx);
                 workbench::app_links::listen(links, urls, cx);
             }
         });
     #[cfg(windows)]
     webview::cleanup_profiles();
+    if let Some(code) = workbench::development::exit_code() {
+        std::process::exit(code);
+    }
     #[cfg(feature = "smoke")]
     if workbench::smoke::FAILED.load(std::sync::atomic::Ordering::Relaxed) {
         anyhow::bail!("Workbench smoke test failed");

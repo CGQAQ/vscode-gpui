@@ -65,6 +65,7 @@ import { createMultiDiff } from './multi-diff.mjs';
 import { createDownloads } from './download.mjs';
 import { createDocumentDiff } from './structural-diff.mjs';
 import { setup } from './extensions.mjs';
+import { guardExit, inspected, printed, silence, testing as runTests } from './development.mjs';
 import { catchErrors, createExtensionRuntime } from './extension-runtime.mjs';
 import { createProfiler } from './profiler.mjs';
 import { systemInfo } from './system-info.mjs';
@@ -149,6 +150,7 @@ if (own) await serve();
 // the actual pipes first, and reserve stdout exclusively for framed messages.
 const write = process.stdout.write.bind(process.stdout);
 const stderr = process.stderr.write.bind(process.stderr);
+const exit = process.exit.bind(process);
 process.stdout.write = stderr;
 const send = message => write(JSON.stringify(message) + '\n');
 // Complete after previously queued frames have left Node's stream buffer.
@@ -179,7 +181,7 @@ function request(message, token) {
     };
     const interactive = ['message', 'saveAsRequest', 'refactorPreview', 'notebookEdits', 'customBackup', 'missingCustomBackup', 'pick', 'codeActionList', 'consent', 'secret', 'taskConfirm', 'debugTerminalReview', 'openExternal', 'extensionUri', 'clipboard', 'fileDialog', 'modalMessage', 'closeTabs', 'workspaceFolders', 'proxySignIn', 'proxyAccount', 'git', 'extensionRequest', 'portInput'];
     const browserPrompt = message.type === 'browserTab' && ['open', 'attach'].includes(message.op);
-    const timer = interactive.includes(message.type) || browserPrompt ? undefined : setTimeout(finish, 30000);
+    const timer = inspected || interactive.includes(message.type) || browserPrompt ? undefined : setTimeout(finish, 30000);
     const cancellation = token?.onCancellationRequested(() => {
       if (message.type === 'pick') send({ type: 'dismissPick', requestId });
       if (message.type === 'portInput') send({ type: 'dismissPortInput', requestId });
@@ -1008,7 +1010,7 @@ const services = {
     ...network,
   }, request, mode.remote),
   MainThreadExtensionService: runtime.service,
-  MainThreadConsole: { $logExtensionHostMessage: event => { log(event.arguments); } },
+  MainThreadConsole: { $logExtensionHostMessage: event => { log(printed(event.arguments)); } },
   MainThreadErrors: { $onUnexpectedError: runtime.unexpected },
   MainThreadTelemetry: { $publicLog() {}, $publicLog2() {} },
   // Registration notifications sent by the host at startup.
@@ -1033,6 +1035,9 @@ const firstInit = { ...init, workspace: seenWorkspace(), extensions: { ...init.e
   remote: { ...init.remote, authority: mode.remote } };
 hosts.start(firstInit, { navigator: nodeNavigator });
 let stopped;
+silence(process.stdout);
+silence(process.stderr);
+guardExit(process);
 const host = new ExtensionHostMain({
   onMessage: toHost.event, send: packet => queueMicrotask(() => toMain.fire(packet)),
 }, { ...firstInit, extensions: { ...firstInit.extensions, myExtensions: places[0].extensions.map(extension => extension.identifier) } }, {
@@ -1042,7 +1047,7 @@ const host = new ExtensionHostMain({
     // Give Code - OSS's pending workspace lock write time to finish before
     // its synchronous process-exit hook removes the lock.
     process.exitCode = code;
-    setTimeout(() => process.exit(code), 100).unref();
+    setTimeout(() => exit(code), 100).unref();
   },
   fsExists: async path => existsSync(path), fsRealpath: fs.realpath,
 }, null);
@@ -1120,7 +1125,7 @@ function dispatch(task) {
   task.catch(report).finally(() => pending.delete(task));
 }
 if (!gate.restricted) dispatch(gitExtension.start());
-profiler.watch();
+if (!inspected) profiler.watch();
 // From here on, an error that an extension does not catch counts for the
 // extension. It does not end the host for all others.
 catchErrors(process, runtime.quiet);
@@ -1396,6 +1401,7 @@ const events = {
   completionDetails(event) { dispatch(docs.completions.details(event)); },
   snippetPrefixes(event) { dispatch(docs.completions.prefixes(event)); },
 };
+if (runTests) runTests(ext.ExtHostExtensionService).then(code => send({ type: 'testsEnded', code }));
 const wholeText = createDocumentTexts();
 const input = createInterface({ input: process.stdin, crlfDelay: Infinity });
 for await (const line of input) {

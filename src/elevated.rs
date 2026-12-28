@@ -11,6 +11,12 @@ use std::{
 };
 
 const FLAG: &str = "--write-elevated";
+/// What the title of a window says if the app may do everything.
+pub const MARK: &str = if cfg!(windows) {
+    "[Administrator]"
+} else {
+    "[Superuser]"
+};
 const MOST: u64 = crate::document::MOST as u64;
 
 /// The user did not give the permission.
@@ -24,6 +30,25 @@ impl fmt::Display for Declined {
 }
 
 impl std::error::Error for Declined {}
+
+/// Whether the app itself may do what an administrator may.
+pub fn is_administrator() -> bool {
+    static KNOWN: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| {
+        // The titles in checks are the same for everybody.
+        !cfg!(feature = "smoke") && has_all_rights()
+    });
+    *KNOWN
+}
+
+#[cfg(windows)]
+fn has_all_rights() -> bool {
+    unsafe { windows::Win32::UI::Shell::IsUserAnAdmin() }.as_bool()
+}
+
+#[cfg(unix)]
+fn has_all_rights() -> bool {
+    unsafe { libc::geteuid() == 0 }
+}
 
 /// What the program with more rights has to do, if this is that program.
 pub fn worker(args: &[OsString]) -> Option<Result<()>> {

@@ -151,34 +151,48 @@ pub(crate) fn start(
 ) {
     let settings = preferences(cx);
     crate::unc::configure(&settings);
-    let store = recent::profile(cx).and_then(|dir| Store::open(&dir.join("windows")));
+    // Windows for an extension that somebody works on have a list of their own.
+    // Nothing of a test comes back.
+    let develop = &crate::cli::session().develop;
+    let list = if develop.is_on() {
+        "development"
+    } else {
+        "windows"
+    };
+    let store = recent::profile(cx).and_then(|dir| Store::open(&dir.join(list)));
+    let store = store.map(Some).unwrap_or_else(|error| {
+        eprintln!("Open windows are not remembered. {error:#}");
+        None
+    });
     let mut windows = Windows::default();
     let mut restored = vec![];
-    match store {
-        Ok((store, earlier)) => {
-            windows.last = store::last(&earlier);
-            if !store.shared(&earlier) {
-                // An update brings back everything, as if nothing had closed.
-                let how = match bare && updates::returns(cx) {
-                    true => Restore::All,
-                    false => Restore::read(&settings),
-                };
-                restored = how.windows(bare, &earlier);
-                let known: Vec<_> = restored.iter().filter_map(Saved::empty).collect();
-                match session::windows_with_drafts(&known) {
-                    Ok(found) => restored.extend(
-                        found
-                            .into_iter()
-                            .filter(|(id, _)| !known.contains(id))
-                            .map(|(id, at)| Saved::lost(id, at)),
-                    ),
-                    Err(error) => eprintln!("Could not look for unsaved text. {error:#}"),
-                }
-                windows.earlier = earlier;
+    if let Some((store, earlier)) = store.filter(|_| develop.tests.is_none()) {
+        windows.last = store::last(&earlier);
+        if !store.shared(&earlier) {
+            // An update brings back everything, as if nothing had closed.
+            let how = match bare && updates::returns(cx) {
+                _ if develop.is_on() => Restore::One,
+                true => Restore::All,
+                false => Restore::read(&settings),
+            };
+            restored = how.windows(bare, &earlier);
+            let known: Vec<_> = restored.iter().filter_map(Saved::empty).collect();
+            let lost = match develop.is_on() {
+                true => Ok(vec![]),
+                false => session::windows_with_drafts(&known),
+            };
+            match lost {
+                Ok(found) => restored.extend(
+                    found
+                        .into_iter()
+                        .filter(|(id, _)| !known.contains(id))
+                        .map(|(id, at)| Saved::lost(id, at)),
+                ),
+                Err(error) => eprintln!("Could not look for unsaved text. {error:#}"),
             }
-            windows.store = Some(store);
+            windows.earlier = earlier;
         }
-        Err(error) => eprintln!("Open windows are not remembered. {error:#}"),
+        windows.store = Some(store);
     }
     let full = settings["window.restoreFullscreen"] == true;
     cx.set_global(windows);
@@ -201,7 +215,7 @@ pub(crate) fn start(
             let launch = Launch {
                 project,
                 files: vec![],
-                extensions: vec![],
+                extensions: develop.paths.clone(),
                 disable_extensions: launch.disable_extensions,
             };
             Some((launch, ask, placement))

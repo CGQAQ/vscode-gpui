@@ -117,10 +117,9 @@ Extensions get the whole module `vscode` of version 1.150.0. Every call that isn
 | Gray suggestions | `InlineCompletionContext.selectedCompletionInfo` is always undefined, because this text hides while the list of suggestions is open |
 | Pages | A hidden page always keeps its content, also without `retainContextWhenHidden`. `portMapping` only works with the same port on both sides on macOS. Linux has no pages |
 | Dialogs | On macOS and Linux, they show neither a title nor the kinds of files |
+| Pages with a debugger | [`debugWebviews` and `debugWebWorkerHost`](../docs/extension-development.md#what-is-missing) do nothing |
 | Terminals | The Command Prompt of Windows has no shell integration, as in VS Code. `creationOptions.env` of the user's own terminals is left out |
-| Notebooks | [Formulas and diagrams](../docs/markdown.md#what-is-missing) in Markdown cells stay text |
 | `extensions.onDidChange` | Never fires. The extensions start again instead |
-| `ExtensionContext.extensionMode` | Is always `Production` |
 | Settings | Names with `password`, `token` and the like are not on the Settings page. They work in the file |
 | Icons | `contributes.icons` can have 2,048 icons in all extensions together |
 | Shortcuts | Keys by their place, such as `[KeyA]`, don't work |

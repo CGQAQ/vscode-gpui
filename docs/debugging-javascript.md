@@ -9,7 +9,7 @@
 - [Performance profiles](#performance-profiles)
 - [What is missing](#what-is-missing)
 
-The app has its own debugger for programs that run in [Node.js](https://nodejs.org). You need Node.js on your `PATH`, but no extension. The page [Debugging](debugging.md) explains breakpoints, values and the Debug Console. For what runs in a browser, see [Debug pages in Chrome and Edge](debugging-pages.md).
+The app has its own debugger for programs that run in [Node.js](https://nodejs.org). You need Node.js on your `PATH`, but no extension. The page [Debugging](debugging.md) explains breakpoints, values and the Debug Console. For what runs in a browser, see [Debug pages in Chrome and Edge](debugging-pages.md), and for an extension of this app, [Develop an extension](extension-development.md).
 
 The debugger is in the list of [built-in extensions](built-in-extensions.md) as **JavaScript Debugger**. It is off in [Restricted Mode](trust.md), because it runs the code of the folder. If you install the debugger of VS Code (`ms-vscode.js-debug`), that one takes its place.
 
@@ -17,7 +17,7 @@ The debugger is in the list of [built-in extensions](built-in-extensions.md) as 
 
 Open a file and press **F5**. It runs at once, without a configuration, and stops at your breakpoints. **Ctrl+F5** runs it without the debugger.
 
-Without such a file, F5 offers the program of the `package.json`.
+Without such a file, F5 offers the program of the `package.json`. In the folder of an extension, it opens [a window that runs the extension](extension-development.md).
 
 To debug a script of a `package.json`, click **Debug** above its scripts, or rest the mouse on its name and choose **Debug Script**. The view [NPM Scripts](built-in-extensions.md#scripts-of-a-packagejson) has a button for it, too.
 

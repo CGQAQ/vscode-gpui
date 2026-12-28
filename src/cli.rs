@@ -1,6 +1,7 @@
 //! Resolve local paths before opening a window or starting any extensions.
 mod argv;
 mod begin;
+pub(crate) mod develop;
 pub(crate) mod extensions;
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]
 pub(crate) mod helper;
@@ -200,9 +201,13 @@ fn is_workspace(path: &Path) -> bool {
 
 impl Asked {
     pub fn read(args: &Args) -> Result<Self> {
-        let (new, reuse) = (args.has("new-window"), args.has("reuse-window"));
+        // Whoever works on an extension gets a window of its own for it.
+        let develop = &session().develop;
+        let new = args.has("new-window") || develop.is_on();
+        let reuse = args.has("reuse-window") && !develop.is_on();
         let (diff, merge, goto) = (args.has("diff"), args.has("merge"), args.has("goto"));
-        let disable_extensions = args.has("disable-extensions");
+        // Without the others, the ones that somebody works on still run.
+        let disable_extensions = args.has("disable-extensions") && !develop.is_on();
         let extensions = args.all("extension");
         ensure!(
             !new || !reuse,
@@ -220,10 +225,11 @@ impl Asked {
 
         // Look at all options before resolving even --extension. An
         // incompatible argument must never trigger a filesystem lookup.
-        let extensions = extensions
+        let mut extensions = extensions
             .iter()
             .map(|path| resolve(Path::new(path)))
             .collect::<Result<Vec<_>>>()?;
+        extensions.extend(develop.paths.iter().cloned());
         if !args.there.is_empty() {
             return args.there.ask(args, extensions);
         }
@@ -325,7 +331,7 @@ impl Asked {
             && !self.wait
             && !self.launch.disable_extensions
             && self.launch.extensions.is_empty()
-            && *session() == session::Session::default()
+            && session().is_usual()
     }
 
     /// Whether a window that is open already took it. `--add` and `--remove`

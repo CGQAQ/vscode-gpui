@@ -119,6 +119,9 @@ const edits = answers => {
 };
 const nothing = () => undefined;
 
+/** Stands for the extension that somebody works on. Its tests run beside it. */
+export const TESTED = '*tested';
+
 const every = { every: true };
 const joined = join => ({ every: true, join });
 const at = (kind, pick = name => name) => (owners, args) => ({ host: owners.get(kind, pick(...args)) });
@@ -212,7 +215,7 @@ const targets = {
     $providePortAttributes: (_, [handles]) => ({ groups: Map.groupBy(handles, hostOf), join: lists }),
   },
   ExtHostDataChannels: { $createLinkPresentationWatcher: (_, [, provider]) => ({ host: hostOf(provider) }), $disposeLinkPresentationWatcher: every },
-  ExtHostExtensionService: { $activateByEvent: joined(nothing), $activate: at('extension', ({ value }) => value.toLowerCase()) },
+  ExtHostExtensionService: { $activateByEvent: joined(nothing), $extensionTestsExecute: at('extension', () => TESTED), $activate: at('extension', ({ value }) => value.toLowerCase()) },
   ExtHostGitExtension: { $isGitExtensionAvailable: at('extension', () => 'vscode.git'), $openRepository: at('extension', () => 'vscode.git') },
   ExtHostSearch: { $clearCache: every },
   // Whoever writes a setting goes on when all extensions know it. One that connects to

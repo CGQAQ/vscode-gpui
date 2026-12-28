@@ -303,6 +303,81 @@ setInterval(() => { n++; }, 5);
   await c.next('terminated');
 });
 
+test('the window of an extension loads again, and ends when it is told to', async t => {
+  // What the app does for the debugger, without a window.
+  const { dir, at } = files(t, { 'app.js': `const { spawn } = require('node:child_process');
+let host;
+function start() {
+  const inspected = process.argv.includes('--inspect-brk-extensions=0');
+  const child = host = spawn(process.execPath, [...inspected ? ['--inspect-brk=127.0.0.1:0'] : [], __dirname + '/work/extension.js'], { stdio: ['pipe', 'inherit', 'pipe'] });
+  child.stderr.setEncoding('utf8').on('data', text => process.stdout.write(text.replace(/^For help.*\\n/m, '')));
+}
+console.log(process.argv.slice(2).filter(arg => !arg.startsWith('--debugId=')).join(' '), process.env.CODE_GPUI_DATA_DIR, process.env.CODE_GPUI_OTHER, process.env.NODE_OPTIONS);
+start();
+let asks = process.argv.includes('--asks');
+require('node:readline').createInterface(process.stdin).on('line', word => {
+  console.log('told to ' + word);
+  if (word === 'close' && asks) return;
+  const old = host;
+  host.stdin.end();
+  if (word === 'reload') old.on('exit', start);
+  else old.on('exit', () => process.exit(0));
+});
+`, 'work/extension.js': `let visits = 0;
+function visit() {
+  visits++;
+}
+visit();
+console.log('started', visits);
+process.stdin.resume().on('end', () => process.exit());
+` });
+  const before = { CODE_GPUI_DATA_DIR: process.env.CODE_GPUI_DATA_DIR, CODE_GPUI_OTHER: process.env.CODE_GPUI_OTHER, NODE_OPTIONS: process.env.NODE_OPTIONS };
+  Object.assign(process.env, { CODE_GPUI_DATA_DIR: 'data', CODE_GPUI_OTHER: 'other' });
+  delete process.env.NODE_OPTIONS;
+  t.after(() => { for (const [name, value] of Object.entries(before)) value === undefined ? delete process.env[name] : process.env[name] = value; });
+  const config = { type: 'extensionHost', request: 'launch', cwd: dir, runtimeExecutable: process.execPath, runtimeArgs: [at('app.js')],
+    args: ['--extensionDevelopmentPath=' + at('work')], autoAttachChildProcesses: false, continueOnAttach: true };
+  let c = new Client(t);
+  const breakpoints = { [at('work/extension.js')]: [3] };
+  await c.start({ ...config, outputCapture: 'std' }, { breakpoints });
+  let stop = await c.stop();
+  assert.deepEqual([stop.reason, stop.place], ['breakpoint', 'visit extension.js:3']);
+  assert.match((await c.send('threads')).threads[0].name, /^Extension Host/);
+  assert.match(c.output, /^--inspect-brk-extensions=0 --extensionDevelopmentPath=\S+work data undefined undefined$/m);
+  // A new start of the same configuration keeps the window.
+  await c.send('restart', { arguments: { ...config } });
+  stop = await c.stop();
+  assert.equal(stop.place, 'visit extension.js:3');
+  assert.equal(c.events.filter(({ event }) => event === 'terminated').length, 0);
+  await c.send('continue', { threadId: stop.threadId });
+  await c.says('started 1');
+  assert.equal(c.output.match(/told to reload/g).length, 1);
+  await c.send('terminate', {});
+  assert.equal((await c.next('exited')).exitCode, 0);
+  assert.match(c.output, /told to close/);
+
+  // Other arguments need another window, and one that asks something ends the second time.
+  c = new Client(t);
+  await c.start({ ...config, outputCapture: 'std' }, { breakpoints });
+  await c.stop();
+  await c.send('restart', { arguments: { ...config, args: ['--asks'] } });
+  stop = await c.stop();
+  assert.match(c.output, /told to close\n[^]*^--inspect-brk-extensions=0 --asks data/m);
+  await c.send('terminate', {});
+  await c.until(() => c.output.match(/told to close/g).length > 1 || undefined);
+  assert.equal(c.events.some(({ event }) => event === 'exited'), false);
+  await c.send('terminate', {});
+  await c.next('exited');
+
+  // Without debugging nobody waits for a debugger.
+  c = new Client(t);
+  await c.start({ ...config, noDebug: true });
+  await c.says('started 1');
+  assert.match(c.output, /^--extensionDevelopmentPath=/m);
+  await c.send('disconnect', { terminateDebuggee: true });
+  await c.next('terminated');
+});
+
 test('attaching to programs that run already', async t => {
   const { dir, at } = files(t, { 'app.js': `let n = 0;
 setInterval(() => {

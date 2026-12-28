@@ -80,7 +80,7 @@ test('extensions see files of another computer by their address', async t => {
   // The answer comes after everything before it.
   await resolve(2);
   const lines = (await h.stop()).split('\n').filter(line => line.includes('vscode-remote:'));
-  assert.deepEqual(lines.map(line => JSON.parse(line)[0]), ['saved ' + path, `renamed ${path} ${newPath}`, 'deleted ' + newPath]);
+  assert.deepEqual(lines, ['saved ' + path, `renamed ${path} ${newPath}`, 'deleted ' + newPath]);
 });
 
 test('an extension can carry the connection itself', async t => {

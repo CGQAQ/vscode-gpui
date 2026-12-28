@@ -170,10 +170,26 @@ impl Workbench {
         let lit = color("commandCenter.activeForeground", colors.bright);
         let lit_back = color("commandCenter.activeBackground", colors.command);
         let lit_line = theme::line(cx, "commandCenter.activeBorder");
-        let project = self.workspace.project.name();
+        let label = self.center_label(w, cx);
+        let tip = {
+            let keys = self.palette_shortcut("workbench.action.quickOpen", "secondary-p", cx);
+            let mut tip = format!("Search {}", self.workspace.project.name());
+            if !keys.is_empty() {
+                tip.push_str(&format!(" ({keys})"));
+            }
+            SharedString::from(tip + " — " + &self.window_title(self.active, w, cx))
+        };
         row()
             .id("center-command")
-            .named(Role::Button, roles::words(["Search", &project]))
+            .named(
+                Role::Button,
+                match &*label {
+                    "Search" => label.clone(),
+                    label => roles::words(["Search", label]),
+                },
+            )
+            .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
+            .tooltip_show_delay(tip_delay::delay())
             // A third of the window, as long as there is room.
             .w(px((f32::from(w.viewport_size().width) * 0.33).min(610.)))
             .min_w_0()
@@ -198,10 +214,7 @@ impl Workbench {
                 14.,
                 text,
             ))
-            .child(div().truncate().child(match project.is_empty() {
-                true => "Search".to_owned(),
-                false => project,
-            }))
+            .child(div().truncate().child(label))
             .on_click(cx.listener(|this, _, w, cx| {
                 this.command(&Cmd("workbench.action.quickOpenWithModes"), w, cx)
             }))

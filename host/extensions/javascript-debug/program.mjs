@@ -9,6 +9,7 @@ import { matcher, slashes } from './glob.mjs';
 import { BOOTLOADER, end, findProgram, listenFor, newAddress, readEnvironment, start, variable, variables, words } from './launch.mjs';
 import { SourceMap } from './source-map.mjs';
 import { Sources } from './sources.mjs';
+import { addressIn, isSameWindow, isWindow, sharedEnvironment, windowArguments } from './window.mjs';
 
 // What Node says itself about its inspector.
 const CHATTER = /^(Debugger (listening on|attached|ending on)|For help, see: https:\/\/nodejs\.org|Waiting for the debugger to disconnect|Starting inspector on)/;
@@ -62,7 +63,7 @@ function shown(word, cwd) {
 }
 
 export class Program {
-  #server; #child; #terminal; #exit; #came = false; #passing = new Map(); #timer;
+  #server; #child; #terminal; #exit; #came = false; #passing = new Map(); #timer; #closing = false;
 
   constructor(debug) {
     this.debug = debug;
@@ -109,12 +110,14 @@ export class Program {
   async launch() {
     const { config } = this;
     const { program, args = [], runtimeExecutable, runtimeArgs = [], cwd, console: place = 'internalConsole', noDebug, attachSimplePort } = config;
-    const own = this.#environment();
-    if (!noDebug && !attachSimplePort) Object.assign(own, await this.#listen());
+    const own = this.#environment(), isApp = isWindow(config);
+    if (!noDebug && !attachSimplePort && !isApp) Object.assign(own, await this.#listen());
     let script = program && mainFile(resolve(cwd, program));
     if (script && /\.[cm]?tsx?$/.test(script) && config.outFiles?.length) script = builtFile(script, config.outFiles) ?? script;
     if (script && !existsSync(script)) throw new Error(`Cannot find the program ${script}.`);
-    const list = [...runtimeArgs, ...script ? [script] : [], ...typeof args === 'string' ? words(args) : args.map(String)];
+    const given = typeof args === 'string' ? words(args) : args.map(String);
+    const list = [...runtimeArgs, ...script ? [script] : [], ...isApp ? windowArguments(given, config) : given];
+    if (isApp) for (const [name, value] of Object.entries(sharedEnvironment())) own[name] ??= value;
     const env = { ...process.env };
     for (const name of Object.keys(env)) if (/^(CODE_GPUI_|ELECTRON_RUN_AS_NODE$)/.test(name) && !(name in own)) delete env[name];
     for (const [name, value] of Object.entries(own)) {
@@ -123,8 +126,9 @@ export class Program {
       else env[known] = String(value);
     }
     const name = runtimeExecutable || 'node', file = findProgram(name, env, cwd);
+    if (!file && isApp) throw new Error(`Cannot find the app at ${name}.`);
     if (!file) throw new Error(`Can't find Node.js binary "${name}": path does not exist. Make sure Node.js is installed and in your PATH, or set the "runtimeExecutable" in your launch.json`);
-    if (place === 'internalConsole') this.#spawn(file, list, { cwd, env });
+    if (place === 'internalConsole' || isApp) this.#spawn(file, list, { cwd, env, shows: isApp });
     else {
       const texts = Object.fromEntries(Object.entries(own).map(([name, value]) => [name, value === null ? null : String(value)]));
       const { processId } = await this.debug.ask('runInTerminal', { kind: place === 'externalTerminal' ? 'external' : 'integrated', title: config.name ?? 'Node.js', cwd, args: [file, ...list], env: texts });
@@ -138,7 +142,8 @@ export class Program {
     const { debug } = this, { outputCapture, noDebug } = this.config;
     debug.output({ category: 'console', output: [file, ...args].map(word => shown(word, options.cwd)).join(' ') + '\n' });
     const child = this.#child = start(file, args, options);
-    const all = outputCapture === 'std' || noDebug;
+    const all = outputCapture === 'std' || noDebug, isApp = isWindow(this.config);
+    this.#closing = false;
     let kept = '';
     const lines = (stream, use) => {
       let rest = '';
@@ -146,6 +151,7 @@ export class Program {
         const rows = (rest + text).split(/(?<=\n)/);
         // A question has no end of the line. It shows at once.
         rest = rows.length && CHATTER.test(rows.at(-1)) && !rows.at(-1).endsWith('\n') ? rows.pop() : '';
+        if (isApp) for (const row of rows) void this.#extensions(addressIn(row));
         const said = rows.filter(row => !CHATTER.test(row)).join('');
         if (said) use(said);
       });
@@ -165,7 +171,7 @@ export class Program {
       // Without an exception, only the stream says what went wrong.
       const last = async () => {
         for (let i = 0; i < 40 && debug.targets.size; i++) await wait(50);
-        if (code && !all && kept && !debug.console.failed) debug.output({ category: 'stderr', output: kept });
+        if (code && !all && kept && !debug.console.failed && !(isApp && this.#came)) debug.output({ category: 'stderr', output: kept });
         if (code || signal) debug.output({ category: 'console', output: `Process exited with ${code === null ? 'signal ' + signal : 'code ' + code}\n` });
         if (!this.again) {
           debug.event('exited', { exitCode: code ?? 1 });
@@ -175,6 +181,22 @@ export class Program {
       };
       void last();
     }));
+  }
+
+  /** The extensions of a window run in another program each time that it loads. */
+  async #extensions(address) {
+    if (!address || this.over) return;
+    try {
+      await this.#reach(address, { name: 'Extension Host' });
+    } catch (error) {
+      if (!this.#closing && !this.over) this.debug.output({ category: 'stderr', output: `Cannot reach the extensions. ${error.message}\n` });
+    }
+  }
+
+  /** A window that a debugger holds hears nothing, so let it go first. */
+  async #tell(word) {
+    await this.debug.detach();
+    this.#child.stdin.write(word + '\n');
   }
 
   /** A terminal where every program is debugged. */
@@ -296,6 +318,7 @@ export class Program {
 
   async restart(config) {
     const { debug } = this;
+    if (isWindow(this.config) && this.#child?.exitCode === null && isSameWindow(this.config, config ?? this.config)) return this.#tell('reload');
     this.again = true;
     if (this.config.request === 'attach') await debug.detach();
     else await this.end();
@@ -315,6 +338,11 @@ export class Program {
   /** Ends the programs as the configuration wants it. */
   async end() {
     const { killBehavior = 'forceful' } = this.config;
+    if (isWindow(this.config) && this.#child && !this.#closing) {
+      // It may ask about a text that is not saved. The next time it has to go.
+      this.#closing = true;
+      return this.#child.exitCode === null ? this.#tell('close') : undefined;
+    }
     if (killBehavior === 'none') return this.debug.detach();
     const gently = killBehavior === 'polite';
     const pids = [this.#child?.pid, ...this.#passing.values(), ...[...this.debug.targets].filter(target => !target.parent).map(target => target.pid)];

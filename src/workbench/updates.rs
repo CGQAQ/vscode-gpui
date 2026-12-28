@@ -177,6 +177,8 @@ pub(super) enum State {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Why {
     Chosen,
+    /// By an option of this start.
+    Started,
     /// By a policy.
     Organization,
     Administrator,
@@ -469,6 +471,7 @@ pub(super) fn connection(metered: bool, cx: &mut App) {
 fn chosen() -> Why {
     match policies::current().get(MODE) {
         Some(_) => Why::Organization,
+        None if crate::cli::session().stays_as_it_is => Why::Started,
         None => Why::Chosen,
     }
 }
@@ -679,8 +682,8 @@ fn set_mode(mode: Mode, cx: &mut App) {
     }
     updates.mode = mode;
     let next = match (&updates.state, mode) {
-        (State::Off(Why::Chosen | Why::Organization), Mode::Off) => None,
-        (State::Off(Why::Chosen | Why::Organization), _) => Some(State::Idle(None)),
+        (State::Off(Why::Chosen | Why::Started | Why::Organization), Mode::Off) => None,
+        (State::Off(Why::Chosen | Why::Started | Why::Organization), _) => Some(State::Idle(None)),
         (State::Downloading { progress, .. }, Mode::Off) => {
             progress.stop();
             Some(State::Cancelling)
@@ -762,7 +765,11 @@ impl Workbench {
             cx.global_mut::<Updates>().eager = eager;
         }
         connection(self.is_metered(), cx);
-        set_mode(Mode::read(self.settings.personal(MODE)), cx);
+        let mode = match crate::cli::session().stays_as_it_is {
+            true => Mode::Off,
+            false => Mode::read(self.settings.personal(MODE)),
+        };
+        set_mode(mode, cx);
         if !self.update_option(REMINDER, true) {
             self.drop_owned(Owner::Version, cx);
         }

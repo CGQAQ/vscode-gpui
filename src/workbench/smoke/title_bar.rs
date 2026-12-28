@@ -438,6 +438,8 @@ pub(super) async fn exercise(
         json!("${branch}${separator}${rootName}"),
     );
     let title = |cx: &mut AsyncApp| view.read_with(cx, |app, _| app.frame.title().to_owned());
+    // The box has the title, too, once somebody has chosen what it says.
+    assert_eq!(with!(cx, |app, w, c| app.center_label(w, c)), title(cx));
     assert_eq!(title(cx), "title-bar");
     view.update(cx, |app, cx| {
         let values = BTreeMap::from([("branch".into(), "topic".into())]);

@@ -41,6 +41,7 @@ pub(crate) mod decorations;
 mod details;
 pub(crate) mod detection;
 pub(crate) mod developer;
+pub(crate) mod development;
 mod diagnostics;
 mod diff;
 mod distant;
@@ -7793,7 +7794,10 @@ impl Workbench {
         this.watch_updates(window, cx);
         Self::observe_zen(window, cx);
         Self::watch_named_layouts(window, cx);
-        this.start_session(window, cx);
+        // What tests leave behind must not come back.
+        if crate::cli::session().develop.tests.is_none() {
+            this.start_session(window, cx);
+        }
         recent::Quiet::begin(&this.workspace.project, cx);
         if let Some(entry) = recent::Entry::project(&this.workspace.project)
             && !projects::untitled::is_untitled(&this.workspace.project)

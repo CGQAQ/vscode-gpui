@@ -22,13 +22,12 @@ impl Asked {
 }
 
 /// What is the same all the time.
-const FIXED: [(&str, &str); 14] = [
+const FIXED: [(&str, &str); 13] = [
     ("emptyWorkspaceSupport", "true"),
     ("enterMultiRootWorkspaceSupport", "true"),
     ("openFolderWorkspaceSupport", "true"),
     ("isWorkspaceTrustEnabled", "true"),
     ("productQualityType", "stable"),
-    ("isDevelopment", "false"),
     ("isWeb", "false"),
     ("isIOS", "false"),
     ("isMobile", "false"),
@@ -68,6 +67,7 @@ impl Workbench {
         let page = |yes: fn(&Tab) -> bool| tab.is_some_and(yes);
         let flags = [
             ("isMacNative", cfg!(target_os = "macos")),
+            ("isDevelopment", self.develops()),
             ("isAuxiliaryWindow", self.number_of(w).is_some()),
             (
                 "editorTabsVisible",

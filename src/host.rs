@@ -27,7 +27,7 @@ use serde_json::Value;
 use std::{
     collections::BTreeMap,
     env,
-    io::{BufRead, BufReader},
+    io::{BufRead, BufReader, Write as _},
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
     sync::{Arc, Mutex},
@@ -3397,6 +3397,10 @@ pub enum Event {
     },
     /// An extension would like the user to trust the folder.
     RequestTrust,
+    /// The tests of an extension that somebody works on are over.
+    TestsEnded {
+        code: i32,
+    },
     Stopped,
 }
 
@@ -3480,6 +3484,18 @@ pub fn script() -> Option<PathBuf> {
 impl Host {
     pub fn process_id(&self) -> Option<u32> {
         self.child.lock().ok().map(|child| child.id())
+    }
+
+    /// What it has ended with. After its last word it takes a moment.
+    pub fn exit_code(&self) -> Option<i32> {
+        let mut child = self.child.lock().ok()?;
+        for _ in 0..20 {
+            if let Some(status) = child.try_wait().ok()? {
+                return status.code();
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
+        None
     }
 
     pub fn start(
@@ -3648,8 +3664,16 @@ impl Host {
             let levels = serde_json::to_string(&session.log)?;
             command.env("CODE_GPUI_LOG_LEVELS", levels);
         }
+        // Only the window with the extension that somebody works on is about it.
+        let develop = Some(&session.develop).filter(|develop| develop.is_in(extensions));
+        match develop {
+            Some(develop) => command.env("CODE_GPUI_DEVELOPMENT", serde_json::to_string(develop)?),
+            None => command.env_remove("CODE_GPUI_DEVELOPMENT"),
+        };
         let mut said = None;
-        if let Some(inspect) = session.inspect {
+        if let Some(inspect) = session.inspect
+            && (develop.is_some() || !session.develop.is_on())
+        {
             let (option, text) = inspect.option();
             command.arg(option);
             said = text;
@@ -3723,16 +3747,26 @@ impl Host {
                 let _ = child.kill();
             }
         });
+        if develop.is_some_and(|develop| develop.debugged) {
+            sender.be_patient();
+        }
         thread::spawn(move || {
             let _ = input.write_to(stdin);
         });
         let log = tx.clone();
+        let open = develop.map(|develop| develop.expect_output());
         thread::spawn(move || {
             for text in BufReader::new(stderr).lines().map_while(Result::ok) {
-                if log.send_blocking(Event::Output { text }).is_err() {
+                if let Some(develop) = develop {
+                    tell_developer(develop, &text);
+                }
+                // The last words of tests come while the window closes.
+                let gone = log.send_blocking(Event::Output { text }).is_err();
+                if gone && develop.is_none() {
                     break;
                 }
             }
+            drop(open);
         });
         let schemes = workspace.schemes.clone();
         let ears = Ears::new(Mutex::new(Some(vec![])));
@@ -3820,6 +3854,18 @@ impl Host {
     }
 }
 
+/// What the program that has started this window wants to know of its extensions.
+fn tell_developer(develop: &crate::cli::develop::Develop, line: &str) {
+    let address = line.starts_with("Debugger listening on ");
+    if develop.debugged && address || develop.prints() && !address {
+        // Nobody may listen any more.
+        let mut out = std::io::stdout();
+        let _ = out
+            .write_all(format!("{line}\n").as_bytes())
+            .and_then(|()| out.flush());
+    }
+}
+
 impl Drop for Host {
     fn drop(&mut self) {
         if let Some(git) = &self.git {
@@ -3831,8 +3877,14 @@ impl Drop for Host {
         thread::spawn(move || {
             let _dirs = dirs;
             let mut child = child.lock().unwrap();
-            // Extensions have 5 seconds to end, as in Code - OSS.
-            for _ in 0..150 {
+            // Extensions have 5 seconds to end, as in Code - OSS. Whoever
+            // debugs them doesn't wait for a host that stands still.
+            let steps = if crate::cli::session().develop.debugged {
+                25
+            } else {
+                150
+            };
+            for _ in 0..steps {
                 if let Ok(Some(_)) = child.try_wait() {
                     return;
                 }

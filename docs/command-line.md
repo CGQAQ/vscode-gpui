@@ -88,6 +88,7 @@ With `--wait`, the exit code is 0 after you save the result, and another one if 
 | `--extensions-dir FOLDER` | Keeps only the extensions there |
 | `--transient` | Starts with two new empty folders, as if for the first time. The command prints how to come back to them |
 | `--disable-extensions` | Starts without installed extensions |
+| `--disable-updates` | Doesn't look for [new versions of the app](updates.md) until it closes |
 | `--disable-extension ID` | Starts without this one. Repeat it for more |
 | `--disable-workspace-trust` | Trusts every folder until the app closes, and remembers none |
 | `--skip-welcome` | Shows no welcome page |
@@ -108,7 +109,9 @@ Only use `--disable-workspace-trust` for folders that you know. Their extensions
 | `--locate-shell-integration-path SHELL` | Prints the script for the [terminal](terminal.md) in `bash`, `pwsh`, `zsh` or `fish` |
 | `--version`, `--help` | Print the version, or all options |
 
-If another window has the port already, the next free one is used. The output of the window says so.
+If another window has the port already, the next free one is used. The output of the window says so. With the port 0, any free one is used.
+
+To try or test an extension that you write, use [`--extensionDevelopmentPath`](extension-development.md#start-such-a-window-yourself).
 
 ## Extensions
 

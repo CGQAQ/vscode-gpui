@@ -20,6 +20,7 @@ mod computer_shells;
 mod computer_workspace;
 mod computers;
 mod copied;
+mod development;
 mod everywhere;
 mod extension_sets;
 mod files;
@@ -187,6 +188,8 @@ pub(in crate::workbench) fn run(project: tempfile::TempDir, cx: &mut App) {
                 command_line::exercise(project.path(), cx).await;
             } else if std::env::var_os("CODE_GPUI_START_OPTIONS_PROBE").is_some() {
                 starting::exercise(project.path(), cx).await;
+            } else if std::env::var_os("CODE_GPUI_DEVELOPMENT_WINDOW_PROBE").is_some() {
+                development::exercise(project.path(), cx).await;
             } else if std::env::var_os("CODE_GPUI_APP_LINKS_PROBE").is_some() {
                 links::exercise(project.path(), cx).await;
             } else if std::env::var_os("CODE_GPUI_SCENARIOS_PROBE").is_some() {

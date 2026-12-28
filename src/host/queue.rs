@@ -37,6 +37,8 @@ struct Pending {
     messages: VecDeque<Message>,
     text_bytes: usize,
     closed: bool,
+    /// Whether any number of messages may wait.
+    patient: bool,
 }
 
 fn text_bytes(event: &Value, body: &Option<Body>) -> usize {
@@ -109,7 +111,8 @@ impl Pending {
             return false;
         }
         self.text_bytes += text_bytes(&event, &body);
-        if self.text_bytes > MAX_TEXT_BYTES || self.messages.len() >= MAX_MESSAGES {
+        let many = self.messages.len() >= MAX_MESSAGES && !self.patient;
+        if self.text_bytes > MAX_TEXT_BYTES || many {
             self.closed = true;
             self.messages.clear();
             return false;
@@ -153,6 +156,11 @@ pub(crate) fn channel(overflow: impl Fn() + Send + Sync + 'static) -> (Sender, I
 }
 
 impl Sender {
+    /// A host that a debugger holds takes nothing for a long time.
+    pub fn be_patient(&self) {
+        self.pending.lock().unwrap().patient = true;
+    }
+
     pub fn same_channel(&self, other: &Self) -> bool {
         Arc::ptr_eq(&self.pending, &other.pending)
     }

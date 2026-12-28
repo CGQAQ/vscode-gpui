@@ -106,7 +106,7 @@ test('a new launch file has the main program, and the list of debuggers has the 
   const { h, p, action } = await start(t, { 'package.json': { main: './lib/index.js', scripts: { build: 'node build.js', 'my test': 'node --test' } }, 'lib/index.js': '' });
   action('configure');
   const debuggers = await h.next('pick');
-  assert.deepEqual(debuggers.items.map(({ label }) => label), ['Node.js', 'Web App (Chrome)', 'Web App (Edge)']);
+  assert.deepEqual(debuggers.items.map(({ label }) => label), ['Node.js', 'VS Code Extension Development', 'Web App (Chrome)', 'Web App (Edge)']);
   h.result(debuggers, 0);
   const open = await h.next('open'), text = readFileSync(join(p.root, '.vscode/launch.json'), 'utf8');
   h.send({ type: 'document', path: open.path, version: 1, active: true, text, languageId: 'jsonc' });
@@ -118,6 +118,25 @@ test('a new launch file has the main program, and the list of debuggers has the 
   const list = await h.next('pick');
   assert.deepEqual(list.items.map(({ label }) => label), ['JavaScript Debug Terminal', 'Run Script: build', 'Run Script: my test', 'Run Current File']);
   h.result(list, undefined, false);
+  await h.stop();
+});
+
+test('the folder of an extension is debugged in a window of its own', async t => {
+  const about = { name: 'bird', publisher: 'local', version: '1.0.0', main: './dist/main.js', engines: { vscode: '^1.100.0' } };
+  const { h, p, action } = await start(t, { 'package.json': about });
+  h.command('workbench.action.debug.selectandstart');
+  await h.take(({ label }) => label === 'Node.js…');
+  const list = await h.next('pick');
+  assert.equal(list.items[0].label, 'Run Extension');
+  h.result(list, undefined, false);
+
+  action('configure');
+  await h.take('VS Code Extension Development');
+  const open = await h.next('open'), text = readFileSync(join(p.root, '.vscode/launch.json'), 'utf8');
+  h.send({ type: 'document', path: open.path, version: 1, active: true, text, languageId: 'jsonc' });
+  h.result(open);
+  const [row] = JSON.parse(text.replace(/^\s*\/\/.*$/gm, '')).configurations;
+  assert.deepEqual([row.type, row.args, row.outFiles[0]], ['extensionHost', ['--extensionDevelopmentPath=${workspaceFolder}'], '${workspaceFolder}/dist/**/*.js']);
   await h.stop();
 });
 

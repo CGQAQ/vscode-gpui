@@ -261,7 +261,8 @@ pub(super) fn profile(_cx: &gpui::App) -> Result<PathBuf> {
 
 impl Workbench {
     pub(super) fn record_recent(&mut self, entry: Entry, cx: &mut Context<Self>) {
-        if cx.try_global::<Quiet>().is_some_and(|quiet| quiet.now) {
+        let quiet = cx.try_global::<Quiet>().is_some_and(|quiet| quiet.now);
+        if quiet || self.develops() {
             return;
         }
         // Nothing says which extension could show the file in another window.

@@ -9,6 +9,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { once } from 'node:events';
 import { existsSync } from 'node:fs';
 import { realpath } from 'node:fs/promises';
+import { guardExit, inspected, silence } from '../development.mjs';
 import { quietProxies } from '../network.mjs';
 import { catchErrors } from '../extension-runtime.mjs';
 import { indexModelVendors } from '../model-vendors.mjs';
@@ -22,6 +23,7 @@ import { followRules } from './shared.mjs';
 
 export async function serve() {
   const stderr = process.stderr.write.bind(process.stderr);
+  const exit = process.exit.bind(process);
   const log = text => stderr(String(text) + '\n');
   const saves = new AsyncLocalStorage();
   const channel = createChannel(process, { token: () => saves.getStore(), run: (save, action) => saves.run(save, action) });
@@ -29,7 +31,7 @@ export async function serve() {
   const received = new Emitter(), backups = askBackups(post);
   quietProxies();
   // Without the first host nobody needs this one.
-  process.on('disconnect', () => process.exit());
+  process.on('disconnect', () => exit());
   process.on('unhandledRejection', error => { if (!isCancellationError(error)) log(error?.stack || error); });
 
   // More may arrive before the extensions can take it.
@@ -44,13 +46,16 @@ export async function serve() {
   if (!navigator) hideNavigator(log);
   indexModelVendors(init.extensions.allExtensions);
   const mine = new Set(init.extensions.myExtensions.map(({ value }) => value));
+  silence(process.stdout);
+  silence(process.stderr);
+  guardExit(process, init.environment.extensionTestsLocationURI);
   const main = new ExtensionHostMain({ onMessage: received.event, send: packet => channel.packet(packet) }, init, {
     pid: process.pid,
     exit(code) {
       // Everything before this message has arrived when the callback runs.
-      if (!process.connected) process.exit(code);
+      if (!process.connected) exit(code);
       channel.flush();
-      process.send([], () => process.exit(code));
+      process.send([], () => exit(code));
     },
     fsExists: async path => existsSync(path), fsRealpath: realpath,
   }, null);
@@ -65,7 +70,8 @@ export async function serve() {
   early.forEach(receive);
   process.on('uncaughtException', error => { if (error?.code !== 'EPIPE') log(error?.stack || error); });
   catchErrors(process, stack => post({ type: 'quiet', stack }));
-  createProfiler({
+  // Whoever looks at a line stops all others here.
+  if (!inspected) createProfiler({
     extensions: init.extensions.allExtensions.filter(({ identifier }) => mine.has(identifier.value)), log,
     folder: URI.revive(init.logsLocation).fsPath, stuck: (id, took) => post({ type: 'stuck', id, took }),
     // The page of the workbench shows the profile of the first host.

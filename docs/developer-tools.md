@@ -1,6 +1,6 @@
 # Tools for extension authors
 
-These commands explain what the editor does. They are in the Command Palette, and their names start with **Developer**.
+These commands explain what the editor does. They are in the Command Palette, and their names start with **Developer**. To try, debug and test an extension of your own, see [Develop an extension](extension-development.md).
 
 ## Find out why text has its color
 

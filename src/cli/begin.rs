@@ -1,6 +1,7 @@
 //! The beginning of a start. What needs no window is done here.
 use super::{
     argv::Args,
+    develop::Develop,
     extensions, options,
     session::Session,
     stdin::{self, Input},
@@ -93,10 +94,11 @@ pub(crate) fn begin(raw: &[OsString], worker: bool) -> Result<Begin> {
         }
         put_input(&mut args);
     }
-    let (session, wrong) = Session::read(&args);
+    let (mut session, wrong) = Session::read(&args);
     if !worker {
         warn(&wrong);
     }
+    session.develop(Develop::read(&args)?);
     session.begin();
     Ok(Begin::Open(args.into(), input))
 }
@@ -105,8 +107,9 @@ pub(crate) fn begin(raw: &[OsString], worker: bool) -> Result<Begin> {
 #[cfg(feature = "smoke")]
 pub(crate) fn pretend(raw: &[OsString]) -> Result<super::Launch> {
     let args = Args::parse(raw);
-    let (session, wrong) = Session::read(&args);
+    let (mut session, wrong) = Session::read(&args);
     anyhow::ensure!(args.warnings.is_empty() && wrong.is_empty());
+    session.develop(Develop::read(&args)?);
     session.begin();
     Ok(super::Asked::read(&args)?.launch)
 }
@@ -210,7 +213,7 @@ fn name_addresses(args: &mut Args) -> Result<()> {
     Ok(())
 }
 
-fn of_address(text: &str) -> Result<PathBuf> {
+pub(super) fn of_address(text: &str) -> Result<PathBuf> {
     let url = url::Url::parse(text).with_context(|| format!("Invalid address {text}"))?;
     match url.scheme() {
         "file" => {

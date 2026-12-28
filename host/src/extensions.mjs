@@ -27,6 +27,7 @@ import { userTasks } from './standalone-settings.mjs';
 import { createStorage, sharedState } from './extension-storage.mjs';
 import { addRemoteExplorer, mayHaveViews, remoteCommands, remoteHelp, remoteView } from './remote/explorer.mjs';
 import { welcomeContents } from './views-welcome.mjs';
+import { consoleForward, environment, isDeveloped } from './development.mjs';
 import { walkthroughs } from './walkthroughs.mjs';
 import { hasWorkspace, workspaceLayout } from './workspace.mjs';
 import { choose } from './remote/choice.mjs';
@@ -231,7 +232,7 @@ async function loadExtension(root, language, packs) {
     l10n: bundleDirectory(manifest.l10n),
     identifier: new ExtensionIdentifier(id),
     extensionLocation: URI.file(root),
-    isBuiltin: false, isUserBuiltin: false, isUnderDevelopment: false, targetPlatform: 'undefined',
+    isBuiltin: false, isUserBuiltin: false, isUnderDevelopment: isDeveloped(root), targetPlatform: 'undefined',
   };
   const welcome = welcomeContents(many(contributes.viewsWelcome), label, manifest.enabledApiProposals);
   const guides = walkthroughs(contributes.walkthroughs, { id, root, icon: manifest.icon, source: label(manifest.displayName) || name, label });
@@ -285,7 +286,7 @@ export async function setup(workspace, roots, report, mode) {
     builtins.push(...['ipynb', 'notebook-renderers'].map(name => resolve(import.meta.dirname, 'notebooks', name)));
   }
   builtins.push(...bundledExtensions(process.env.CODE_GPUI_BUILTIN_EXTENSIONS));
-  const disabled = JSON.parse(process.env.CODE_GPUI_DISABLED_EXTENSIONS ?? '[]');
+  let disabled = JSON.parse(process.env.CODE_GPUI_DISABLED_EXTENSIONS ?? '[]');
   const packs = await packedMessages(roots, appLanguage, disabled);
   roots = [...builtins, ...roots];
   const candidates = [], both = [];
@@ -301,13 +302,21 @@ export async function setup(workspace, roots, report, mode) {
         both.push(item);
         continue;
       }
-      if (activationEvents[key]) throw new Error('Duplicate extension ' + key);
+      const other = candidates.findIndex(({ info }) => info.id.toLowerCase() === key);
+      if (other >= 0) {
+        // The one that somebody works on counts, wherever another copy comes from.
+        if (candidates[other].description.isUnderDevelopment) continue;
+        if (!item.description.isUnderDevelopment) throw new Error('Duplicate extension ' + key);
+        candidates.splice(other, 1);
+      }
       activationEvents[key] = item.events;
       candidates.push(item);
     } catch (error) {
       report(error);
     }
   }
+  // Whoever works on an extension wants to see it.
+  disabled = disabled.filter(id => !candidates.some(({ info, description }) => description.isUnderDevelopment && info.id.toLowerCase() === id));
   const chosen = mode.remote === undefined ? undefined : choose([...candidates, ...both], { ...mode, authority: mode.remote, trusted: mode.granted, added: runsGit(mode) ? [GIT] : [] });
   if (chosen) {
     candidates.splice(0, candidates.length, ...[...chosen.values()].map(({ item }) => item).sort((a, b) => a.rootIndex - b.rootIndex));
@@ -1088,7 +1097,7 @@ export async function setup(workspace, roots, report, mode) {
       version: CODE_OSS_VERSION, quality: 'stable', parentPid: process.ppid,
       environment: {
         appName: 'Code GPUI', appHost: 'desktop', appLanguage, appUriScheme: 'code-gpui',
-        appRoot: URI.file(import.meta.dirname), isExtensionDevelopmentDebug: false,
+        appRoot: URI.file(import.meta.dirname), ...environment,
         isExtensionTelemetryLoggingOnly: true, extensionLogLevel: levels.extensions,
         globalStorageHome: URI.file(join(dataDir, 'globalStorage')),
         workspaceStorageHome: URI.file(join(dataDir, 'workspaceStorage')),
@@ -1101,7 +1110,7 @@ export async function setup(workspace, roots, report, mode) {
       telemetryInfo: identity(dataDir),
       logLevel: levels.base, loggers: [], logsLocation: URI.file(logs),
       autoStart: true, remote: { isRemote: false, connectionData: null },
-      consoleForward: { includeStack: false, logNative: false }, uiKind: 1,
+      consoleForward, uiKind: 1,
     },
   };
 }

@@ -227,6 +227,7 @@ pub(crate) fn run(cx: &mut App) {
         || std::env::var_os("CODE_GPUI_EXTENSION_EVERYWHERE_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_EXTENSION_CLI_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_START_OPTIONS_PROBE").is_some()
+        || std::env::var_os("CODE_GPUI_DEVELOPMENT_WINDOW_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_APP_LINKS_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_SCENARIOS_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_PROFILE_TRANSFER_PROBE").is_some()
@@ -1005,6 +1006,10 @@ pub(crate) fn run(cx: &mut App) {
     }
     if std::env::var_os("CODE_GPUI_CONFIGURATION_FILES_PROBE").is_some() {
         let launch = configuration_files_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
+    if std::env::var_os("CODE_GPUI_EXTENSION_DEBUG_PROBE").is_some() {
+        let launch = extension_debug_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
     if std::env::var_os("CODE_GPUI_JS_DEBUG_PROBE").is_some() {
@@ -3038,6 +3043,8 @@ mod editor_kind_probe;
 mod every_menu_probe;
 #[path = "smoke/every_window.rs"]
 mod every_window_probe;
+#[path = "smoke/extension_debug.rs"]
+mod extension_debug_probe;
 #[path = "smoke/halves.rs"]
 mod halves_probe;
 #[path = "smoke/inline_edits.rs"]
@@ -4757,6 +4764,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_CONFIGURATION_FILES_PROBE").is_some() {
         configuration_files_probe::exercise(&view, cx, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_EXTENSION_DEBUG_PROBE").is_some() {
+        extension_debug_probe::exercise(&root, &view, cx, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_JS_DEBUG_PROBE").is_some() {

@@ -1,6 +1,6 @@
 //! What the options of a start change for all of its windows. Nothing of it is
 //! remembered.
-use super::argv::Args;
+use super::{argv::Args, develop::Develop};
 use std::{collections::BTreeMap, net::TcpListener, sync::RwLock};
 
 /// The port where debuggers look for a Node.js program.
@@ -8,7 +8,7 @@ const INSPECTOR: u16 = 9229;
 /// How many ports after a taken one are worth a try.
 const TRIES: u16 = 10;
 
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Session {
     /// Extensions that stay off, in small letters.
     pub without: Vec<String>,
@@ -16,10 +16,14 @@ pub(crate) struct Session {
     pub skips_welcome: bool,
     /// Whether what it opens stays out of the recent list.
     pub forgets: bool,
+    /// Nobody looks for a new version of the app.
+    pub stays_as_it_is: bool,
     /// Whether the log of the app goes to the terminal too.
     pub verbose: bool,
     pub log: Log,
     pub inspect: Option<Inspect>,
+    /// The extensions that somebody works on.
+    pub develop: Develop,
 }
 
 /// The levels by their names in `log-levels.json`.
@@ -43,12 +47,14 @@ static USUAL: Session = Session {
     trusts_all: false,
     skips_welcome: false,
     forgets: false,
+    stays_as_it_is: false,
     verbose: false,
     log: Log {
         default: None,
         extensions: BTreeMap::new(),
     },
     inspect: None,
+    develop: Develop::NONE,
 };
 
 pub(crate) fn session() -> &'static Session {
@@ -106,7 +112,8 @@ impl Session {
                 continue;
             };
             match text.parse() {
-                Ok(port) if port > 0 => inspect = Some(Inspect { port, pause }),
+                // The system finds a free one for 0.
+                Ok(port) => inspect = Some(Inspect { port, pause }),
                 _ if text.is_empty() => {
                     let port = INSPECTOR;
                     inspect = Some(Inspect { port, pause });
@@ -122,9 +129,11 @@ impl Session {
             trusts_all: args.has("disable-workspace-trust"),
             skips_welcome: args.has("skip-welcome"),
             forgets: args.has("skip-add-to-recently-opened") || args.input.is_some(),
+            stays_as_it_is: args.has("disable-updates"),
             verbose,
             log,
             inspect,
+            develop: Develop::NONE,
         };
         (session, wrong)
     }
@@ -133,6 +142,18 @@ impl Session {
     pub(crate) fn begin(self) {
         let session = (self != USUAL).then(|| &*Box::leak(Box::new(self)));
         *SESSION.write().unwrap_or_else(|error| error.into_inner()) = session;
+    }
+
+    pub(super) fn develop(&mut self, develop: Develop) {
+        // Tests start by themselves, so nobody is there to trust a folder.
+        self.trusts_all |= develop.tests.is_some();
+        self.skips_welcome |= develop.is_on();
+        self.stays_as_it_is |= develop.tests.is_some();
+        self.develop = develop;
+    }
+
+    pub fn is_usual(&self) -> bool {
+        *self == USUAL
     }
 
     pub fn is_without(&self, id: &str) -> bool {
@@ -179,7 +200,7 @@ mod tests {
         assert_eq!(text, r#"{"extensions":{"a.b":"off"}}"#);
 
         let (session, wrong) = read("--log loud --log a.b:quiet");
-        assert_eq!((session, wrong.len()), (Session::default(), 2));
+        assert_eq!((session, wrong.len()), (USUAL.clone(), 2));
         assert!(wrong[0].starts_with("Warning: 'loud' is no log level."));
         // More words don't change what somebody asked for.
         assert_eq!(read("--verbose").0.log.default, Some("trace"));
@@ -194,7 +215,8 @@ mod tests {
         );
         assert!(session.is_without("pub.ONE") && !session.is_without("pub.three"));
         assert!(session.trusts_all && session.skips_welcome && !session.forgets);
-        assert!(wrong.is_empty() && session.inspect.is_none());
+        assert!(wrong.is_empty() && session.inspect.is_none() && !session.stays_as_it_is);
+        assert!(read("--disable-updates").0.stays_as_it_is);
     }
 
     #[test]

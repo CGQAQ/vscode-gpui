@@ -1,5 +1,20 @@
 # Milestones
 
+## 0.811.0
+
+You can [develop an extension](docs/extension-development.md) with Code GPUI itself.
+
+- Open the folder of your extension and press **F5**. A second window opens and runs it, and your breakpoints stop there, also in TypeScript. You need no configuration, and those that you wrote for VS Code work.
+- **Ctrl+Shift+F5** loads the second window again after a change, and so does **Ctrl+R** in that window.
+- `--extensionTestsPath` runs the tests of an extension from a terminal or a script. The window closes after them, and the exit code says how they went.
+- In such a window `context.extensionMode` is `Development` or `Test`. An installed copy of the extension stays out of the way.
+- An extension that calls `process.exit()` no longer ends all others. The log says which one it was.
+- What extensions write to their console is easier to read in **Output**: `hello 42` instead of `["hello",42]`.
+- `--disable-updates` turns off updates of the app until you close it.
+- The [box in the title bar](docs/window.md#change-the-title) shows your own `window.title`, or the file if tabs are hidden. Rest the mouse on it to see its shortcut. Windows of an app that runs as administrator say so.
+
+Pages of an extension have no debugger yet. The checks debug and test small extensions on Windows. Nobody has tried this on macOS or Linux.
+
 ## 0.810.0
 
 Code GPUI [signs in to a proxy](docs/network.md#sign-in-to-a-proxy) once, for extensions, for the search on Open VSX and for new versions of the app. Until now only extensions could sign in, and the question came again for each connection.

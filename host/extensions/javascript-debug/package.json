@@ -6,7 +6,7 @@
   "categories": [
     "Debuggers"
   ],
-  "description": "Debugs JavaScript and TypeScript in Node.js, Chrome and Edge.",
+  "description": "Debugs JavaScript and TypeScript in Node.js, Chrome and Edge, and extensions.",
   "engines": {
     "vscode": "^1.100.0"
   },
@@ -24,6 +24,8 @@
     "onDebugInitialConfigurations",
     "onDebugResolve:node",
     "onDebugResolve:pwa-node",
+    "onDebugResolve:extensionHost",
+    "onDebugResolve:pwa-extensionHost",
     "onDebugResolve:node-terminal",
     "onCommand:extension.js-debug.setAutoAttachVariables",
     "onCommand:extension.js-debug.clearAutoAttachVariables",
@@ -113,11 +115,11 @@
         },
         {
           "command": "extension.js-debug.toggleSkippingFile",
-          "when": "inDebugMode && debugType =~ /^(node|node-terminal|chrome|msedge|pwa-(node|chrome|msedge))$/"
+          "when": "inDebugMode && debugType =~ /^(node|node-terminal|extensionHost|chrome|msedge|pwa-(node|extensionHost|chrome|msedge))$/"
         },
         {
           "command": "extension.js-debug.startProfile",
-          "when": "inDebugMode && !jsDebugIsProfiling && debugType =~ /^(node|node-terminal|chrome|msedge|pwa-(node|chrome|msedge))$/"
+          "when": "inDebugMode && !jsDebugIsProfiling && debugType =~ /^(node|node-terminal|extensionHost|chrome|msedge|pwa-(node|extensionHost|chrome|msedge))$/"
         },
         {
           "command": "extension.js-debug.stopProfile",
@@ -127,33 +129,33 @@
       "debug/callstack/context": [
         {
           "command": "extension.js-debug.toggleSkippingFile",
-          "when": "inDebugMode && callStackItemType == 'stackFrame' && debugType =~ /^(node|node-terminal|chrome|msedge|pwa-(node|chrome|msedge))$/"
+          "when": "inDebugMode && callStackItemType == 'stackFrame' && debugType =~ /^(node|node-terminal|extensionHost|chrome|msedge|pwa-(node|extensionHost|chrome|msedge))$/"
         },
         {
           "command": "extension.js-debug.startProfile",
           "group": "navigation@50",
-          "when": "callStackItemType == 'session' && !jsDebugIsProfiling && debugType =~ /^(node|node-terminal|chrome|msedge|pwa-(node|chrome|msedge))$/"
+          "when": "callStackItemType == 'session' && !jsDebugIsProfiling && debugType =~ /^(node|node-terminal|extensionHost|chrome|msedge|pwa-(node|extensionHost|chrome|msedge))$/"
         },
         {
           "command": "extension.js-debug.stopProfile",
           "group": "navigation@50",
-          "when": "callStackItemType == 'session' && jsDebugIsProfiling && debugType =~ /^(node|node-terminal|chrome|msedge|pwa-(node|chrome|msedge))$/"
+          "when": "callStackItemType == 'session' && jsDebugIsProfiling && debugType =~ /^(node|node-terminal|extensionHost|chrome|msedge|pwa-(node|extensionHost|chrome|msedge))$/"
         },
         {
           "command": "extension.js-debug.startProfile",
           "group": "navigation@50",
-          "when": "callStackItemType == 'thread' && !jsDebugIsProfiling && debugType =~ /^(node|node-terminal|chrome|msedge|pwa-(node|chrome|msedge))$/"
+          "when": "callStackItemType == 'thread' && !jsDebugIsProfiling && debugType =~ /^(node|node-terminal|extensionHost|chrome|msedge|pwa-(node|extensionHost|chrome|msedge))$/"
         },
         {
           "command": "extension.js-debug.stopProfile",
           "group": "navigation@50",
-          "when": "callStackItemType == 'thread' && jsDebugIsProfiling && debugType =~ /^(node|node-terminal|chrome|msedge|pwa-(node|chrome|msedge))$/"
+          "when": "callStackItemType == 'thread' && jsDebugIsProfiling && debugType =~ /^(node|node-terminal|extensionHost|chrome|msedge|pwa-(node|extensionHost|chrome|msedge))$/"
         }
       ],
       "debug/toolBar": [
         {
           "command": "extension.js-debug.stopProfile",
-          "when": "jsDebugIsProfiling && debugType =~ /^(node|node-terminal|chrome|msedge|pwa-(node|chrome|msedge))$/"
+          "when": "jsDebugIsProfiling && debugType =~ /^(node|node-terminal|extensionHost|chrome|msedge|pwa-(node|extensionHost|chrome|msedge))$/"
         }
       ]
     },
@@ -1154,6 +1156,307 @@
         },
         "variables": {
           "PickProcess": "extension.pickNodeProcess"
+        }
+      },
+      {
+        "type": "extensionHost",
+        "label": "VS Code Extension Development",
+        "languages": [],
+        "configurationAttributes": {
+          "launch": {
+            "properties": {
+              "args": {
+                "type": [
+                  "array",
+                  "string"
+                ],
+                "items": {
+                  "type": "string"
+                },
+                "description": "Command line arguments passed to the window.",
+                "default": [
+                  "--extensionDevelopmentPath=${workspaceFolder}"
+                ]
+              },
+              "autoAttachChildProcesses": {
+                "type": "boolean",
+                "description": "Attach the debugger to new child processes automatically.",
+                "default": false
+              },
+              "runtimeExecutable": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "markdownDescription": "The app that opens the window. Without a value it is this app.",
+                "default": "${execPath}"
+              },
+              "cwd": {
+                "type": "string",
+                "description": "Absolute path to the working directory of the program being debugged.",
+                "default": "${workspaceFolder}"
+              },
+              "env": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "description": "Environment variables for the program. `null` removes one.",
+                "default": {}
+              },
+              "envFile": {
+                "type": [
+                  "string",
+                  "array"
+                ],
+                "items": {
+                  "type": "string"
+                },
+                "description": "Absolute path to a file with environment variables.",
+                "default": "${workspaceFolder}/.env"
+              },
+              "outFiles": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Patterns for the generated JavaScript files. They are only needed if `program` is a file that has to be built, such as TypeScript.",
+                "default": [
+                  "${workspaceFolder}/**/*.(m|c|)js",
+                  "!**/node_modules/**"
+                ]
+              },
+              "outputCapture": {
+                "type": "string",
+                "enum": [
+                  "console",
+                  "std"
+                ],
+                "description": "Where output comes from: the `console` of the program, or everything that it writes.",
+                "default": "console"
+              },
+              "resolveSourceMapLocations": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "string"
+                },
+                "description": "Patterns for the files whose source maps the debugger reads.",
+                "default": [
+                  "${workspaceFolder}/**",
+                  "!**/node_modules/**"
+                ]
+              },
+              "showAsyncStacks": {
+                "type": "boolean",
+                "description": "Show the async calls that led to the current call stack.",
+                "default": true
+              },
+              "skipFiles": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Patterns for files that the debugger skips. `<node_internals>` stands for the inner parts of Node.js.",
+                "default": [
+                  "<node_internals>/**"
+                ]
+              },
+              "smartStep": {
+                "type": "boolean",
+                "description": "Step through generated code that no source file has.",
+                "default": true
+              },
+              "sourceMapPathOverrides": {
+                "type": "object",
+                "description": "Names in source maps, and where these files are.",
+                "default": {
+                  "webpack:///./*": "${workspaceFolder}/*"
+                },
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "sourceMaps": {
+                "type": "boolean",
+                "description": "Use source maps if they exist.",
+                "default": true
+              }
+            }
+          }
+        },
+        "configurationSnippets": [
+          {
+            "label": "VS Code Extension Development",
+            "description": "Try an extension in a new window",
+            "body": {
+              "name": "${1:Run Extension}",
+              "type": "extensionHost",
+              "request": "launch",
+              "args": [
+                "^\"--extensionDevelopmentPath=\\${workspaceFolder}\""
+              ],
+              "outFiles": [
+                "^\"\\${workspaceFolder}/out/**/*.js\""
+              ],
+              "preLaunchTask": "^\"\\${defaultBuildTask}\""
+            }
+          },
+          {
+            "label": "VS Code Extension Tests",
+            "description": "Run the tests of an extension in a new window",
+            "body": {
+              "name": "${1:Extension Tests}",
+              "type": "extensionHost",
+              "request": "launch",
+              "args": [
+                "^\"--extensionDevelopmentPath=\\${workspaceFolder}\"",
+                "^\"--extensionTestsPath=\\${workspaceFolder}/out/test/suite/index\""
+              ],
+              "outFiles": [
+                "^\"\\${workspaceFolder}/out/test/**/*.js\""
+              ],
+              "preLaunchTask": "^\"\\${defaultBuildTask}\""
+            }
+          }
+        ]
+      },
+      {
+        "type": "pwa-extensionHost",
+        "label": "VS Code Extension Development",
+        "deprecated": "Please use type extensionHost instead",
+        "configurationAttributes": {
+          "launch": {
+            "properties": {
+              "args": {
+                "type": [
+                  "array",
+                  "string"
+                ],
+                "items": {
+                  "type": "string"
+                },
+                "description": "Command line arguments passed to the window.",
+                "default": [
+                  "--extensionDevelopmentPath=${workspaceFolder}"
+                ]
+              },
+              "autoAttachChildProcesses": {
+                "type": "boolean",
+                "description": "Attach the debugger to new child processes automatically.",
+                "default": false
+              },
+              "runtimeExecutable": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "markdownDescription": "The app that opens the window. Without a value it is this app.",
+                "default": "${execPath}"
+              },
+              "cwd": {
+                "type": "string",
+                "description": "Absolute path to the working directory of the program being debugged.",
+                "default": "${workspaceFolder}"
+              },
+              "env": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "description": "Environment variables for the program. `null` removes one.",
+                "default": {}
+              },
+              "envFile": {
+                "type": [
+                  "string",
+                  "array"
+                ],
+                "items": {
+                  "type": "string"
+                },
+                "description": "Absolute path to a file with environment variables.",
+                "default": "${workspaceFolder}/.env"
+              },
+              "outFiles": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Patterns for the generated JavaScript files. They are only needed if `program` is a file that has to be built, such as TypeScript.",
+                "default": [
+                  "${workspaceFolder}/**/*.(m|c|)js",
+                  "!**/node_modules/**"
+                ]
+              },
+              "outputCapture": {
+                "type": "string",
+                "enum": [
+                  "console",
+                  "std"
+                ],
+                "description": "Where output comes from: the `console` of the program, or everything that it writes.",
+                "default": "console"
+              },
+              "resolveSourceMapLocations": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "string"
+                },
+                "description": "Patterns for the files whose source maps the debugger reads.",
+                "default": [
+                  "${workspaceFolder}/**",
+                  "!**/node_modules/**"
+                ]
+              },
+              "showAsyncStacks": {
+                "type": "boolean",
+                "description": "Show the async calls that led to the current call stack.",
+                "default": true
+              },
+              "skipFiles": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Patterns for files that the debugger skips. `<node_internals>` stands for the inner parts of Node.js.",
+                "default": [
+                  "<node_internals>/**"
+                ]
+              },
+              "smartStep": {
+                "type": "boolean",
+                "description": "Step through generated code that no source file has.",
+                "default": true
+              },
+              "sourceMapPathOverrides": {
+                "type": "object",
+                "description": "Names in source maps, and where these files are.",
+                "default": {
+                  "webpack:///./*": "${workspaceFolder}/*"
+                },
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "sourceMaps": {
+                "type": "boolean",
+                "description": "Use source maps if they exist.",
+                "default": true
+              }
+            }
+          }
         }
       },
       {

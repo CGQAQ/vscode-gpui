@@ -5,11 +5,12 @@ import { URI } from 'vs/base/common/uri.js';
 import { ExtHostContext, MainContext } from 'vs/workbench/api/common/extHost.protocol.js';
 import { RPCProtocol } from 'vs/workbench/services/extensions/common/rpcProtocol.js';
 import { hostEnvironment } from '../code-cache.mjs';
+import { inspected } from '../development.mjs';
 import { startThere } from '../remote/host.mjs';
 import { saveChain } from '../save.mjs';
 import { createChannel } from './channel.mjs';
 import { createPatience } from './patience.mjs';
-import { createFilter, createOwners, register, route } from './routes.mjs';
+import { createFilter, createOwners, register, route, TESTED } from './routes.mjs';
 
 // How long a host may take to end.
 const EXIT = 6000;
@@ -27,8 +28,9 @@ const processName = ({ web, affinity }) => 'extension-host' + (web ? '-web' : ''
 function startHost(number, place, { log, answer, ended }) {
   const child = fork(process.argv[1], ['--apart', String(number), processName(place)], {
     serialization: 'advanced', stdio: ['ignore', 'pipe', 'pipe', 'ipc'], windowsHide: true, env: hostEnvironment(),
-    // The first host has the port of the debugger.
-    execArgv: process.execArgv.filter(option => !option.startsWith('--inspect')),
+    // The first host has the port of the debugger. Only the extensions that somebody works on have another one.
+    execArgv: [...process.execArgv.filter(option => !option.startsWith('--inspect')),
+      ...inspected && place.extensions.some(({ isUnderDevelopment }) => isUnderDevelopment) ? ['--inspect-brk=127.0.0.1:0'] : []],
   });
   const name = hostName(place), received = new Emitter(), gone = Promise.withResolvers();
   let stopping = false, alive = true;
@@ -101,6 +103,7 @@ export function createHosts({ rpc, places, events, log, answer = () => {}, ended
   const hosts = [{ rpc, alive: () => true, wait: call => call }, ...others];
   for (const [host, { extensions }] of places.entries()) {
     for (const extension of extensions) owners.set('extension', extension.identifier.value.toLowerCase(), host);
+    if (extensions.some(({ isUnderDevelopment }) => isUnderDevelopment)) owners.set('extension', TESTED, host);
   }
 
   // As in VS Code, a host whose extensions don't wait for an event hears nothing of it.

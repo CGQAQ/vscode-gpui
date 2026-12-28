@@ -108,9 +108,9 @@ export function words(text) {
 const guard = text => text.replace(/[()\][%!^"`<>&|;, *?]/g, '^$&');
 const shellWord = word => guard(`"${word.replace(/(\\*)"/g, '$1$1\\"').replace(/(\\*)$/, '$1$1')}"`);
 
-/** Starts a program whose streams the debugger reads. */
-export function start(file, args, { cwd, env }) {
-  const options = { cwd, env, windowsHide: true, detached: !WINDOWS, stdio: ['pipe', 'pipe', 'pipe'] };
+/** Starts a program whose streams the debugger reads. One that `shows` a window has no console of its own to hide. */
+export function start(file, args, { cwd, env, shows = false }) {
+  const options = { cwd, env, windowsHide: !shows, detached: !WINDOWS, stdio: ['pipe', 'pipe', 'pipe'] };
   if (WINDOWS && /\.(cmd|bat)$/i.test(file)) {
     // Node doesn't start these by itself.
     const line = [guard(file), ...args.map(shellWord)].join(' ');

@@ -250,6 +250,11 @@ pub(super) const OPTIONS: &[Opt] = &[
     opt("skip-welcome", "", Nothing),
     opt("skip-add-to-recently-opened", "", Nothing),
     opt("disable-workspace-trust", "", Nothing),
+    opt("disable-updates", "", Nothing),
+    opt("extensionDevelopmentPath", "", Texts),
+    opt("extensionTestsPath", "", Text),
+    // The debugger of VS Code names its session so. Here it says that one is there.
+    opt("debugId", "", Text),
     opt("open-url", "", Nothing),
     // "New Window" in the Jump List of Windows.
     opt(crate::workbench::launcher::OPTION, "", Text),
@@ -262,6 +267,11 @@ pub(super) const OPTIONS: &[Opt] = &[
         "enable-proposed-api",
         Texts,
         "Extensions can always use the proposals that they name.",
+    ),
+    idle(
+        "extensionDevelopmentKind",
+        Texts,
+        "Each extension runs where its manifest says.",
     ),
     idle("sync", Text, "Code GPUI has no Settings Sync."),
     idle("telemetry", Nothing, SENDS_NOTHING),

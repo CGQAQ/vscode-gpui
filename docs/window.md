@@ -528,7 +528,7 @@ On Windows 11, `window.border` sets the color of the thin line around the window
 
 ## Change the title
 
-`window.title` sets the text that the taskbar and the window list show. Turn off `window.commandCenter` to show it in the title bar too, in place of the command box.
+`window.title` sets the text that the taskbar and the window list show. The command box shows it as well, once you have changed it. Without `window.commandCenter`, the title bar has it in place of the command box.
 
 ```json
 "window.title": "${dirty}${activeEditorMedium}${separator}${rootName}",
@@ -544,6 +544,8 @@ Separators disappear when there is nothing beside them. These variables have a v
 - **Window** · `appName`, `focusedView` and `profileName`, which is empty for the Default profile
 
 On macOS, right-click the command box or the title in the title bar, or click it while you hold ⌘. A menu lists the file and all folders above it. Choose one to see it in Finder.
+
+The title ends with `[Administrator]` if the app runs with the rights of an administrator on Windows, and with `[Superuser]` on macOS and Linux. A window that [runs an extension you develop](extension-development.md) starts with `[Extension Development Host]`.
 
 Extensions can add variables of their own with the command `registerWindowTitleVariable`. It takes the name for the title and the name of a context key, whose text it shows.
 

@@ -204,6 +204,7 @@ Press Ctrl+Shift+X and search. Extensions come from [Open VSX](https://open-vsx.
 - [Find and update extensions](docs/extensions.md): the filters of the [Extensions view](docs/gallery.png), updates, recommendations, and rules for what may run.
 - [Lists, questions, views and messages of extensions](docs/extension-ui.md).
 - [Extensions that come with the editor](docs/built-in-extensions.md).
+- [Develop an extension](docs/extension-development.md): try it in a window of its own, debug it and run its tests.
 
 <a id="extension-accounts"></a>
 <a id="use-a-speech-extension"></a>

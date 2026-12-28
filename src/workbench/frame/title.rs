@@ -172,8 +172,49 @@ impl Workbench {
         String::new()
     }
 
+    /// What the box in the title bar says.
+    pub(in crate::workbench) fn center_label(&self, w: &Window, cx: &App) -> String {
+        let ix = self.groups.outer(self.active);
+        let differs = |name: &str, usual: &str| {
+            let now = self.settings.get(name, "");
+            now.as_str().is_some_and(|now| now != usual)
+        };
+        let own = self.reader_optimized()
+            || differs("window.title", DEFAULT)
+            || differs("window.titleSeparator", SEPARATOR);
+        let label = if own {
+            self.bare_title(ix, w, cx)
+        } else if self.settings.get("workbench.editor.showTabs", "") == "none"
+            && self.tabs.get(ix).is_some()
+        {
+            self.title_value("dirty", ix, w, cx) + &self.tab_name(ix)
+        } else {
+            self.workspace.project.name()
+        };
+        let label = match label.trim() {
+            "" => "Search".to_owned(),
+            label => label.replace("\r\n", "⏎").replace(['\n', '\r'], "⏎"),
+        };
+        self.decorated(label)
+    }
+
     /// The title of a window that shows this editor.
     pub(in crate::workbench) fn window_title(&self, ix: usize, w: &Window, cx: &App) -> String {
+        let title = self.bare_title(ix, w, cx);
+        // Taskbars and window lists need a name.
+        self.decorated(if title.is_empty() { APP.into() } else { title })
+    }
+
+    /// A title with what is special about its window.
+    fn decorated(&self, title: String) -> String {
+        let title = self.title_of_development(title);
+        match crate::elevated::is_administrator() {
+            true => format!("{title} {}", crate::elevated::MARK),
+            false => title,
+        }
+    }
+
+    fn bare_title(&self, ix: usize, w: &Window, cx: &App) -> String {
         let ix = self.groups.outer(ix);
         let template = self.settings.get("window.title", "");
         let template = template.as_str().unwrap_or(DEFAULT);
@@ -184,9 +225,7 @@ impl Workbench {
             separator.as_str().unwrap_or(SEPARATOR),
             |name| self.title_value(name, ix, w, cx),
         );
-        // Taskbars and window lists need a name.
-        let title = title.trim().replace(['\n', '\r'], " ");
-        if title.is_empty() { APP.into() } else { title }
+        title.trim().replace(['\n', '\r'], " ")
     }
 }
 

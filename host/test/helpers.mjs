@@ -177,6 +177,8 @@ export async function launch(t, { dir, root, hosts, env, preload, handle, matche
     send, next, ready, result, told, take, rows,
     pendingTypes: () => queue.map(event => event.type),
     command: id => send({ type: 'command', id, args: [] }),
+    /** The code and the signal that the process ends with. */
+    ended: exited,
     message: async () => JSON.parse((await told()).text),
     async crash() {
       child.kill('SIGKILL');

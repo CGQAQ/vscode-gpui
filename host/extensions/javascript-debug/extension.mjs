@@ -12,10 +12,12 @@ import { expression, slashes } from './glob.mjs';
 import { lenses } from './npm-lens.mjs';
 import { listenFor, NAME, newAddress, OPTIONS, variables } from './launch.mjs';
 import { profiling } from './profiling.mjs';
+import { WINDOW_TYPES } from './window.mjs';
 
 const TYPES = ['node', 'pwa-node', 'node-terminal'];
 const SKIP = ['<node_internals>/**'];
 const TERMINAL = 'JavaScript Debug Terminal';
+const EXTENSION = { name: 'Run Extension', type: 'extensionHost', request: 'launch', args: ['--extensionDevelopmentPath=${workspaceFolder}'] };
 // Programs that run the code of a project, though they are in node_modules.
 const TOOLS = ['ava', 'esbuild-runner', 'gulp', 'jest', 'mocha', 'nodemon', 'nyc', 'jasmine', 'pm2', 'swc-node', 'ts-node', 'ts-node-dev', 'tsx', 'vitest', 'playwright', 'react-scripts', 'next', 'webpack-cli', 'webpack', 'vite', 'node-dev', 'tape', 'tap', 'c8', '@babel'];
 
@@ -125,8 +127,18 @@ async function pickProcess() {
   return row?.value ?? null;
 }
 
+/** How to try an extension, if the folder is one. */
+function ofExtension(folder) {
+  const about = folder && json(resolve(folder.uri.fsPath, 'package.json'));
+  if (!about?.engines?.vscode) return;
+  const built = typeof about.main === 'string' ? slashes(dirname(about.main)).replace(/^\.\/?/, '') : 'out';
+  return { ...EXTENSION, outFiles: [`\${workspaceFolder}/${built && built + '/'}**/*.js`, '!**/node_modules/**'] };
+}
+
 /** What to start when nobody has written a configuration. */
 function fromContext(folder, resolved) {
+  const extension = ofExtension(folder);
+  if (extension) return extension;
   const root = folder?.uri.fsPath, editor = vscode.window.activeTextEditor?.document;
   const inFolder = path => resolved ? resolve(root, path) : '${workspaceFolder}/' + slashes(path).replace(/^\.\//, '');
   const config = { type: 'node', request: 'launch', name: 'Launch Program', skipFiles: SKIP };
@@ -144,7 +156,7 @@ const provider = {
   resolveDebugConfiguration(folder, config) {
     if (config.request || config.name) return config;
     const found = fromContext(folder ?? firstFolder(), true);
-    if (found.program) return { ...config, ...found };
+    if (found.program || found.args) return { ...config, ...found };
     void vscode.window.showErrorMessage('Cannot find a program to debug');
   },
   async resolveDebugConfigurationWithSubstitutedVariables(folder, config) {
@@ -165,11 +177,35 @@ const provider = {
   },
 };
 
+/** The window of an extension that somebody works on. */
+const windowProvider = {
+  resolveDebugConfiguration(folder, config) {
+    if (config.testConfiguration) {
+      void vscode.window.showErrorMessage('The debugger does not read "testConfiguration". Name the tests in "args" with --extensionTestsPath.');
+      return;
+    }
+    return { ...!config.request && !config.name && ofExtension(folder ?? firstFolder()), runtimeExecutable: '${execPath}', args: EXTENSION.args, autoAttachChildProcesses: false, skipFiles: SKIP, ...config, request: 'launch' };
+  },
+  resolveDebugConfigurationWithSubstitutedVariables(folder, config) {
+    const root = folder?.uri.fsPath ?? vscode.workspace.workspaceFolders?.[0]?.uri.fsPath, base = root ?? process.cwd();
+    // The app is not what the author of an extension looks for.
+    const own = [vscode.env.appRoot, resolve(vscode.env.appRoot, '../builtin')].map(path => slashes(path) + '/**');
+    return {
+      ...config, __workspace: root, cwd: config.cwd ? resolve(base, config.cwd) : base, continueOnAttach: true,
+      ...config.envFile && { envFile: [config.envFile].flat().map(path => resolve(base, path)) },
+      skipFiles: [...config.skipFiles, ...own],
+      resolveSourceMapLocations: [...config.resolveSourceMapLocations ?? ['**', '!**/node_modules/**'], ...own.map(glob => '!' + glob)],
+      breakOnConditionalError: settings(folder).get('breakOnConditionalError'),
+    };
+  },
+};
+
 /** What the list of configurations shows without a file. */
 const found = {
   async provideDebugConfigurations(folder) {
-    const cwd = folder?.uri.fsPath, scripts = Object.keys(cwd && json(resolve(cwd, 'package.json'))?.scripts || {});
+    const extension = ofExtension(folder), cwd = folder?.uri.fsPath, scripts = Object.keys(cwd && json(resolve(cwd, 'package.json'))?.scripts || {});
     return [
+      ...extension ? [extension] : [],
       { type: 'node-terminal', name: TERMINAL, request: 'launch', cwd },
       ...await Promise.all(scripts.map(async name => ({ type: 'node-terminal', name: `Run Script: ${name}`, request: 'launch', command: await runScript(folder.uri, name), cwd }))),
       { type: 'node', name: 'Run Current File', request: 'launch', program: '${file}', skipFiles: SKIP },
@@ -229,6 +265,8 @@ export function activate(context) {
     ...['chrome', 'msedge'].map(type => debug.registerDebugConfigurationProvider(type, firstPages(type))),
     vscode.window.registerTerminalLinkProvider(linkProvider(terminal => ours.has(terminal) || terminal.name === TERMINAL)),
     command('extension.js-debug.debugLink', address => openLink(typeof address === 'string' ? address : undefined)),
+    ...WINDOW_TYPES.flatMap(type => [debug.registerDebugAdapterDescriptorFactory(type, factory), debug.registerDebugConfigurationProvider(type, windowProvider)]),
+    debug.registerDebugConfigurationProvider('extensionHost', { provideDebugConfigurations: folder => [ofExtension(folder) ?? { ...EXTENSION, outFiles: ['${workspaceFolder}/out/**/*.js'] }] }),
     ...TYPES.flatMap(type => [debug.registerDebugAdapterDescriptorFactory(type, factory), debug.registerDebugConfigurationProvider(type, provider)]),
     debug.registerDebugConfigurationProvider('node', { provideDebugConfigurations: folder => [fromContext(folder, false)] }),
     debug.registerDebugConfigurationProvider('node', found, vscode.DebugConfigurationProviderTriggerKind.Dynamic),
