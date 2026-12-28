@@ -1,6 +1,7 @@
 //! The application menus, as `menus/table.txt` has them. macOS draws them
 //! itself. Other systems get the menu bar in `view/menu_bar.rs`.
 use super::*;
+use frame::on_top::{self, TOGGLE};
 use gpui::{App, Menu, MenuItem};
 use menus::items::{Facts, Items, PROFILE, Row};
 
@@ -28,7 +29,10 @@ pub(super) enum Listed {
 }
 
 // What macOS does for every app, if its menus ask for it.
-gpui::actions!(mac, [Hide, HideOthers, ShowAll, Minimize, Zoom]);
+gpui::actions!(
+    mac,
+    [Hide, HideOthers, ShowAll, Minimize, Zoom, BringAllToFront]
+);
 
 pub fn bind_mac(cx: &mut App) {
     cx.bind_keys([
@@ -41,6 +45,10 @@ pub fn bind_mac(cx: &mut App) {
     cx.on_action(|_: &ShowAll, cx| cx.unhide_other_apps());
     cx.on_action(|_: &Minimize, cx| in_front(cx, |w| w.minimize_window()));
     cx.on_action(|_: &Zoom, cx| in_front(cx, |w| w.zoom_window()));
+    #[cfg(target_os = "macos")]
+    cx.on_action(|_: &BringAllToFront, cx| {
+        cx.spawn(async |_| frame::cocoa::all_to_front()).detach();
+    });
 }
 
 /// The window can still be busy with the key.
@@ -92,8 +100,11 @@ pub(super) fn menus(mac: bool, facts: &Facts) -> Vec<Menu> {
             menus.push(Menu::new(locale::menu("Window")).items([
                 MenuItem::action(say("Minimize"), Minimize),
                 MenuItem::action(say("Zoom"), Zoom),
+                item("Always on Top", TOGGLE).checked(facts.on.contains(&TOGGLE)),
                 line(),
                 item("Switch Window…", windows::SWITCH),
+                line(),
+                MenuItem::action(say("Bring All to Front"), BringAllToFront),
             ]));
         }
         menus.push(Menu::new(locale::menu(title)).items(rows(name, facts)));
@@ -151,6 +162,9 @@ impl Workbench {
             checked: false,
         };
         self.add_to_bar(&mut facts, cx);
+        if on_top::now(w) {
+            facts.on.push(TOGGLE);
+        }
         let recent = recent::known(cx);
         for (group, files) in [("2_folders", false), ("3_files", true)] {
             let entries = recent.iter().enumerate();

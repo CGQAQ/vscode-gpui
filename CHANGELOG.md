@@ -1,5 +1,15 @@
 # Milestones
 
+## 0.829.0
+
+On macOS, you can [keep a window on top](docs/window.md#keep-a-window-on-top) of those of other apps.
+
+- Choose **Always on Top** in the **Window** menu, or run **View: Toggle Window Always on Top**. A pin in the title bar shows that this is on.
+- Windows with editors have the pin at the right end of their tabs, as on Windows.
+- **Bring All to Front** in the same menu shows all windows of Code GPUI before those of other apps.
+
+We could not try this on a Mac yet. Only its types were checked.
+
 ## 0.828.0
 
 On macOS, [HTML files open in browser tabs](docs/browser.md#files) too, and pages have [developer tools](docs/browser.md#developer-tools).

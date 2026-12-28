@@ -121,7 +121,7 @@ On both, [links](extensions.md#links-to-files) that start with `code-gpui:` open
 
 ## Keep a window on top
 
-On Windows, **View: Toggle Window Always on Top** keeps a window above those of other apps. A pin in the title bar shows that this is on. Click it to turn it off. The window is on top again at the next start, but new windows are not.
+On Windows and macOS, **View: Toggle Window Always on Top** keeps a window above those of other apps. A pin in the title bar shows that this is on. Click it to turn it off. On macOS, **Always on Top** in the **Window** menu does the same. The window is on top again at the next start, but new windows are not.
 
 [Windows with editors](editor-windows.md) always have a pin at the right end of their tabs.
 
@@ -572,5 +572,5 @@ Turn off `workbench.navigationControl.enabled` or `workbench.layoutControl.enabl
 - Zoom on macOS and Linux.
 - Native menus on Windows and Linux together with the title bar of the app.
 - One list of windows for several running copies.
-- Windows that stay on top and `window.border` on macOS and Linux.
+- Windows that stay on top on Linux.
 - Windows in one macOS window as tabs.

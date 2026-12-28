@@ -156,7 +156,7 @@ impl Workbench {
             groups.len() > 1 || self.groups.indices(groups.start).len() > 1
         };
         let mut buttons = vec![];
-        if cfg!(windows) {
+        if on_top::HERE {
             let peer = self.auxiliary.peer(window);
             buttons.push(match peer.is_some_and(|peer| peer.placement.on_top) {
                 true => (on_top::OFF, "Turn Off Always on Top", icons::pinned(false)),

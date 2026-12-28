@@ -47,7 +47,7 @@ Click the button with four corners in the title bar to hide the tabs and the sta
 
 ### Keep it on top
 
-On Windows, click the pin in the title bar to keep the window above all others, for example while you type in another app. Click it again to stop.
+On Windows and macOS, click the pin in the title bar to keep the window above all others, for example while you type in another app. Click it again to stop.
 
 ## After a restart
 

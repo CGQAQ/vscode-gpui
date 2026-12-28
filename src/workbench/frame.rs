@@ -2,6 +2,8 @@
 //! parts of the title bar.
 pub(super) mod bar;
 pub(super) mod border;
+#[cfg(target_os = "macos")]
+pub(super) mod cocoa;
 pub(super) mod mark;
 pub(super) mod on_top;
 #[cfg(windows)]
