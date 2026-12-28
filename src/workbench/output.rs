@@ -213,7 +213,7 @@ impl Channels {
     }
 
     /// The channel that shows, which is the log of the app without another.
-    fn shown(&self) -> &Channel {
+    pub fn shown(&self) -> &Channel {
         self.active().unwrap_or(&self.own)
     }
 

@@ -1,5 +1,16 @@
 # Milestones
 
+## 0.823.0
+
+On macOS and Linux, [dialogs for files](docs/opening.md#where-dialogs-start) know more about what you look for.
+
+- They start in the folder of the last file or in the workspace. Until now, those for opening started wherever the last one was.
+- If an extension asks for certain kinds of files, only those can be chosen. With several kinds, a list switches between them.
+- On Linux, the title says what the dialog is for. If the desktop has no dialog for files, the list in the window opens. Until now, nothing happened.
+- Dialogs for logs, profiles, pictures and downloads also use the list in the window if you turned it on.
+
+We could not try the dialogs of macOS and Linux yet. Only their types were checked.
+
 ## 0.822.0
 
 While the list of suggestions is open, [grey text of extensions](docs/suggestions.md#see-suggestions-as-grey-text) goes on after the selected suggestion.

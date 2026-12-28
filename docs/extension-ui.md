@@ -61,5 +61,5 @@ An extension can make a link to a file, or to the text that you selected in it. 
 
 ## Differences from VS Code
 
-- On macOS and Linux, the dialog of the system shows neither the title nor the kinds of files.
+- On Linux, one dialog can't choose files and folders together. If an extension asks for both, you can choose folders.
 - On macOS, a page can't reach a server of its extension if the server listens on another port than the page expects.

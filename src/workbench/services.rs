@@ -207,15 +207,10 @@ impl Workbench {
             }
             _ => (start, None),
         };
-        // Other systems have no room for a title.
-        let label = match cfg!(windows) || self.simple_dialogs() {
-            true => dialog.label,
-            false => dialog.label.or(dialog.title.clone()),
-        };
         let ask = Ask {
             many: dialog.multiple,
             title: dialog.title,
-            label,
+            label: dialog.label,
             name,
             filters: dialog.filters,
             types: dialog.types,

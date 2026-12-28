@@ -1,6 +1,7 @@
 //! The extensions that started, what they cost, and what the extension host
 //! does at the moment.
 use super::*;
+use crate::workbench::file_dialogs::{Ask, Kind};
 use crate::workbench::menus::{items::Row, rows::RowMenu};
 use gpui::Task;
 use host::Running as Extension;
@@ -210,9 +211,10 @@ impl Workbench {
             }
             SAVE if state.profile.known => {
                 let name = file_name(jiff::Timestamp::now());
-                let prompt = cx.prompt_for_new_path(&self.own_folder(), Some(&name));
+                let ask = Ask::new(Kind::Save, self.own_folder()).title("Save Profile");
+                let prompt = self.ask_path(ask.name(&name), w, cx);
                 cx.spawn_in(w, async move |this, cx| {
-                    if let Ok(Ok(Some(path))) = prompt.await {
+                    if let Some(path) = prompt.await {
                         let _ = this.update(cx, |app, _| app.save_host_profile(&path));
                     }
                 })

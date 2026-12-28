@@ -2,6 +2,7 @@
 //! several as one, and choose how much they tell.
 use super::*;
 use crate::host::{PickItem, Placement};
+use crate::workbench::file_dialogs::{Ask, Kind};
 use anyhow::{Result, ensure};
 use std::{
     collections::{BTreeSet, HashSet},
@@ -604,12 +605,12 @@ impl Workbench {
         };
         let name = label.map_or("output", String::as_str);
         let name = files::file_name(name) + ".log";
-        let prompt = cx.prompt_for_new_path(&self.own_folder(), Some(&name));
+        let ask = Ask::new(Kind::Save, self.own_folder()).title("Save Output As");
+        let prompt = self.ask_path(ask.name(&name), w, cx);
         cx.spawn_in(w, async move |this, cx| {
-            let Ok(Ok(Some(path))) = prompt.await else {
-                return;
-            };
-            let _ = this.update(cx, |app, cx| app.write_logs(&ids, &path, cx));
+            if let Some(path) = prompt.await {
+                let _ = this.update(cx, |app, cx| app.write_logs(&ids, &path, cx));
+            }
         })
         .detach();
     }
@@ -643,17 +644,12 @@ impl Workbench {
     }
 
     fn ask_for_logs(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        let prompt = cx.prompt_for_paths(PathPromptOptions {
-            files: true,
-            directories: false,
-            multiple: true,
-            prompt: Some("Import Log File".into()),
-        });
+        let ask = Ask::new(Kind::File, self.own_folder()).title("Import Log File");
+        let prompt = self.ask_paths(ask.label("Import").many(), w, cx);
         cx.spawn_in(w, async move |this, cx| {
-            let Ok(Ok(Some(paths))) = prompt.await else {
-                return;
-            };
-            let _ = this.update_here(cx, |app, w, cx| app.import_logs(&paths, w, cx));
+            if let Some(paths) = prompt.await {
+                let _ = this.update_here(cx, |app, w, cx| app.import_logs(&paths, w, cx));
+            }
         })
         .detach();
     }

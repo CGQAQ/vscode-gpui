@@ -276,8 +276,8 @@ use crate::{
 };
 use bound::{Here as _, UpdateHere as _};
 use gpui::{
-    Context, Entity, FocusHandle, Focusable, KeyDownEvent, PathPromptOptions, PromptLevel,
-    ScrollStrategy, SharedString, Task, UniformListScrollHandle, Window, prelude::*,
+    Context, Entity, FocusHandle, Focusable, KeyDownEvent, PromptLevel, ScrollStrategy,
+    SharedString, Task, UniformListScrollHandle, Window, prelude::*,
 };
 use gpui_kit::component::input::{EditorState, InputEvent, InputState, TabSize};
 use locale::{Ask as _, NativeMenu, Tooltip, phrase, say, translated};

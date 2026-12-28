@@ -1,6 +1,6 @@
 # Code GPUI roadmap
 
-**Current release** [0.822.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.823.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 This page says [what works and what is missing](#what-works-today), and [what nobody has seen working yet](#behavior-still-to-verify).
 
@@ -58,6 +58,7 @@ What comes first is at the top.
 
 ## Recent milestones
 
+- [x] **0.823** · [Dialogs for files](docs/opening.md#where-dialogs-start) on macOS and Linux start in the right folder, and show only the kinds of files that an extension asks for.
 - [x] **0.822** · [Grey text of extensions](docs/suggestions.md#see-suggestions-as-grey-text) goes on after the suggestion that is selected in the list.
 - [x] **0.821** · Shortcuts can [name a key by its place](docs/shortcuts.md#name-a-key-by-its-place), whatever the layout of the keyboard is.
 - [x] **0.820** · Extensions that search with VS Code's `rg` find [a program like it](host/README.md#the-search-program).

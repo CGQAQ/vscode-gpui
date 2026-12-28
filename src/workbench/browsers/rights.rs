@@ -2,6 +2,7 @@
 //! someone answers.
 use super::*;
 use crate::webview::{Download, Request, Right, Verdict, origin};
+use crate::workbench::file_dialogs::{Ask, Kind};
 use gpui::PromptButton;
 use std::collections::VecDeque;
 
@@ -178,11 +179,12 @@ impl Workbench {
                             // A workflow leaves the folders of the user alone.
                             Some(_) => store::dir().map(|dir| dir.join(&name)),
                             None => {
-                                let dialog = this.update(cx, |_, cx| {
-                                    cx.prompt_for_new_path(&folder, Some(&name))
+                                let dialog = this.update_here(cx, |app, w, cx| {
+                                    let ask = Ask::new(Kind::Save, folder).name(&name);
+                                    app.ask_path(ask.title("Save As"), w, cx)
                                 });
                                 match dialog {
-                                    Ok(dialog) => dialog.await.ok().and_then(Result::ok).flatten(),
+                                    Ok(dialog) => dialog.await,
                                     Err(_) => None,
                                 }
                             }

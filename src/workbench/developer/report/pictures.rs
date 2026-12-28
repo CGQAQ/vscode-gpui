@@ -2,6 +2,7 @@
 //! until somebody copies or saves one.
 use super::*;
 use crate::window_picture::{self, Subject};
+use crate::workbench::file_dialogs::{Ask, Kind};
 use anyhow::{Context as _, Result};
 use gpui::Task;
 use notices::{
@@ -189,9 +190,10 @@ impl Workbench {
             return;
         };
         let name = format!("{}.png", picture.name());
-        let prompt = cx.prompt_for_new_path(&self.own_folder(), Some(&name));
+        let ask = Ask::new(Kind::Save, self.own_folder()).title("Save Picture");
+        let prompt = self.ask_path(ask.name(&name), w, cx);
         cx.spawn_in(w, async move |app, cx| {
-            if let Ok(Ok(Some(path))) = prompt.await {
+            if let Some(path) = prompt.await {
                 let _ = app.update(cx, |app, cx| {
                     app.write_picture(&path, picture.image.bytes(), cx);
                 });

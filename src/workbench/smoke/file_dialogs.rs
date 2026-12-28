@@ -1,7 +1,7 @@
 //! The list that replaces the file dialogs of the system, "New File…", and
 //! comparisons of documents that have no file.
 use super::*;
-use crate::workbench::{comparing, new_file};
+use crate::workbench::{comparing, new_file, output};
 use gpui::AsyncApp;
 
 const SIMPLE: &str = "files.simpleDialog.enable";
@@ -179,6 +179,23 @@ pub(super) async fn exercise(
     key(cx, "escape");
     view.read_with(cx, |app, _| assert!(app.picker.is_none()));
 
+    // A log comes from this list too, and goes to a new file.
+    run(cx, output::IMPORT);
+    wait_for!(|app: &Workbench, _: &App| open(app));
+    draw(cx, "");
+    assert_eq!(dialog(cx).0, "/");
+    write(cx, "notes.txt");
+    key(cx, "enter");
+    let shown = |app: &Workbench| app.channels.shown().label == "notes.txt";
+    wait_for!(|app: &Workbench, _: &App| shown(app));
+    run(cx, output::SAVE);
+    wait_for!(|app: &Workbench, _: &App| open(app));
+    draw(cx, "file-dialog-log");
+    assert_eq!(dialog(cx).0, "/notes.txt.log");
+    key(cx, "enter");
+    let log = root.join("notes.txt.log");
+    wait_for!(|_: &Workbench, _: &App| fs::read(&log).is_ok_and(|text| text == b"notes\n"));
+
     // New File lists what extensions offer, and creates typed names.
     run(cx, new_file::LIST);
     draw(cx, "new-file");
@@ -241,6 +258,6 @@ pub(super) async fn exercise(
         assert_eq!(text(app).unwrap().1, "two");
     });
     println!(
-        "Verified the simple file dialog with its questions, messages and dot files, New File entries of an extension and typed names, and a comparison of two new documents that follows the typing."
+        "Verified the simple file dialog with its questions, messages, dot files and logs, New File entries of an extension and typed names, and a comparison of two new documents that follows the typing."
     );
 }

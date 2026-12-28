@@ -16,7 +16,7 @@ Drop files from another program on an editor to open them there. Drop a folder o
 
 Dialogs for files start in the folder of the last file that you used, then in the workspace. When nothing is open, they start in the folder of `files.dialog.defaultPath`, or in your home folder. This setting works only in user settings.
 
-On macOS and Linux, the dialog of the system decides itself where it starts when you open files. Only the one for saving gets the folder. On Windows and in the list in the window, all dialogs start there.
+On Linux, the desktop decides whether its dialog starts there. If it has no dialog for files, the list in the window opens instead.
 
 ## Choose files without the dialog of the system
 

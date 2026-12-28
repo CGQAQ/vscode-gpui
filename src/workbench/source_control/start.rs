@@ -63,30 +63,17 @@ fn place_after_clone(setting: &Value, has_folders: bool) -> Option<Place> {
 
 impl Flow {
     pub(super) async fn pick_folder(&mut self, label: &str) -> Step<PathBuf> {
-        let there = self.app(|app, w, cx| {
-            app.authority()?;
-            let ask = Ask::new(Kind::Folder, app.folder_folder()).title(label);
-            Some(app.ask_path(ask.there(), w, cx))
-        })?;
-        if let Some(there) = there {
-            return match there.await {
-                Some(path) if remote::is(&path) => Ok(path),
-                Some(_) => Stop::info("Choose a folder of the other computer. Git runs there."),
-                None => Err(Stop::Quiet),
-            };
-        }
-        let label = SharedString::from(label.to_owned());
-        let picked = self.app(|_, _, cx| {
-            cx.prompt_for_paths(PathPromptOptions {
-                files: false,
-                directories: true,
-                multiple: false,
-                prompt: Some(label),
-            })
+        let (picked, there) = self.app(|app, w, cx| {
+            let there = app.authority().is_some();
+            let ask = Ask::new(Kind::Folder, app.folder_folder());
+            let ask = Ask { there, ..ask };
+            let picked = app.ask_path(ask.title(label).label(label), w, cx);
+            (picked, there)
         })?;
         match picked.await {
-            Ok(Ok(Some(mut paths))) if !paths.is_empty() => Ok(paths.swap_remove(0)),
-            _ => Err(Stop::Quiet),
+            Some(path) if !there || remote::is(&path) => Ok(path),
+            Some(_) => Stop::info("Choose a folder of the other computer. Git runs there."),
+            None => Err(Stop::Quiet),
         }
     }
 

@@ -734,17 +734,13 @@ impl Workbench {
     }
 
     fn add_profile_folders(&mut self, id: String, w: &mut Window, cx: &mut Context<Self>) {
-        let paths = cx.prompt_for_paths(gpui::PathPromptOptions {
-            files: false,
-            directories: true,
-            multiple: true,
-            prompt: Some("Add Folder".into()),
-        });
+        let ask = file_dialogs::Ask::new(file_dialogs::Kind::Folder, self.folder_folder());
+        let ask = ask.title("Add Folder").label("Add").many();
+        let paths = self.ask_paths(ask, w, cx);
         cx.spawn_in(w, async move |this, cx| {
-            let Ok(Ok(Some(paths))) = paths.await else {
-                return;
-            };
-            let _ = this.update_here(cx, |app, w, cx| app.add_folders(&id, paths, w, cx));
+            if let Some(paths) = paths.await {
+                let _ = this.update_here(cx, |app, w, cx| app.add_folders(&id, paths, w, cx));
+            }
         })
         .detach();
     }

@@ -9,6 +9,12 @@ pub(super) use computer::clean;
 pub(in crate::workbench) mod local;
 #[cfg(windows)]
 mod native;
+#[cfg(target_os = "macos")]
+#[path = "file_dialogs/macos.rs"]
+mod native;
+#[cfg(target_os = "linux")]
+#[path = "file_dialogs/linux.rs"]
+mod native;
 pub(super) mod simple;
 mod there;
 use simple::{Dialog, Field, Step};
@@ -36,8 +42,6 @@ pub(super) struct Ask {
     /// The first name for a new file.
     pub name: Option<String>,
     /// The kinds of files that somebody can choose from, with their endings.
-    /// The dialogs of other systems have no place for them.
-    #[cfg_attr(not(windows), allow(dead_code))]
     pub filters: Vec<(String, Vec<String>)>,
     /// The endings of the files that fit. Empty means all.
     pub types: Vec<String>,
@@ -65,6 +69,16 @@ impl Ask {
         self
     }
 
+    pub fn label(mut self, label: &str) -> Self {
+        self.label = Some(label.to_owned());
+        self
+    }
+
+    pub fn many(mut self) -> Self {
+        self.many = true;
+        self
+    }
+
     /// The dialog may show the place that has the folder of this window.
     pub fn there(mut self) -> Self {
         self.there = true;
@@ -75,6 +89,40 @@ impl Ask {
         self.name = Some(name.to_owned());
         self
     }
+}
+
+/// What a system goes by if a file has several endings, such as `tar.gz`.
+#[cfg(any(target_os = "macos", test))]
+fn last_part(ending: &str) -> &str {
+    ending.rsplit('.').next().unwrap_or(ending)
+}
+
+/// macOS 15 can add the start of an ending once more: `a.sql` becomes
+/// `a.sql.s`.
+#[cfg(any(target_os = "macos", test))]
+fn without_echo(path: PathBuf) -> PathBuf {
+    let name = path.file_name().and_then(|name| name.to_str());
+    let parts: Vec<_> = name.unwrap_or_default().split('.').collect();
+    match parts[..] {
+        [_, ending, echo] if !echo.is_empty() && ending.starts_with(echo) => {
+            path.with_extension("")
+        }
+        _ => path,
+    }
+}
+
+/// A pattern for this ending in small and capital letters.
+#[cfg(any(target_os = "linux", test))]
+fn any_case(ending: &str) -> String {
+    let letters = ending.chars().map(|letter| match letter {
+        '*' | '?' | '[' | '\\' => format!("\\{letter}"),
+        letter if letter.is_ascii_alphabetic() => {
+            let (small, large) = (letter.to_ascii_lowercase(), letter.to_ascii_uppercase());
+            format!("[{small}{large}]")
+        }
+        letter => letter.to_string(),
+    });
+    letters.collect()
 }
 
 /// `files.dialog.defaultPath`, when it names an existing folder.
@@ -186,17 +234,23 @@ impl Workbench {
         return native::ask(ask, crate::webview::handle(w));
         #[cfg(not(windows))]
         {
-            if ask.kind == Kind::Save {
-                let path = cx.prompt_for_new_path(&ask.folder, ask.name.as_deref());
-                return Box::pin(async move { Some(vec![path.await.ok()?.ok()??]) });
-            }
-            let paths = cx.prompt_for_paths(PathPromptOptions {
-                files: ask.kind != Kind::Folder,
-                directories: ask.kind != Kind::File,
-                multiple: ask.many,
-                prompt: ask.label.map(Into::into),
-            });
-            Box::pin(async move { paths.await.ok()?.ok()? })
+            let (answer, reply) = async_channel::bounded(1);
+            let dialog = native::ask(ask.clone(), w, cx);
+            cx.spawn_in(w, async move |app, cx| match dialog.await {
+                Ok(Some(paths)) => {
+                    let _ = answer.send(paths).await;
+                }
+                Ok(None) => {}
+                // Not every desktop has one. The list in the window always works.
+                Err(error) => {
+                    eprintln!("Cannot show the file dialog of the system: {error:#}");
+                    let _ = app.update_here(cx, |app, w, cx| {
+                        app.show_path_dialog(ask, answer, w, cx);
+                    });
+                }
+            })
+            .detach();
+            Box::pin(async move { reply.recv().await.ok() })
         }
     }
 
@@ -374,6 +428,29 @@ impl Workbench {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn systems_get_endings_as_they_know_them() {
+        assert_eq!(["gz", "tar.gz", ""].map(last_part), ["gz", "gz", ""]);
+        assert_eq!(any_case("tar.Z7"), "[tT][aA][rR].[zZ]7");
+        assert_eq!(any_case("a*[é"), "[aA]\\*\\[é");
+    }
+
+    #[test]
+    fn an_ending_that_macos_repeats_goes_away() {
+        let kept = |name: &str| without_echo(Path::new("folder").join(name));
+        for (name, wanted) in [
+            ("a.sql.s", "a.sql"),
+            ("a.txtx.txt", "a.txtx"),
+            ("a.sql", "a.sql"),
+            ("a.js.map", "a.js.map"),
+            ("a.b.sql.s", "a.b.sql.s"),
+            ("a.sql.", "a.sql."),
+            ("a", "a"),
+        ] {
+            assert_eq!(kept(name), Path::new("folder").join(wanted), "{name}");
+        }
+    }
 
     #[test]
     fn only_an_existing_folder_of_the_user_is_preferred() {

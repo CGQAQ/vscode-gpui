@@ -573,7 +573,7 @@ export const probes = [
   ['editor', 'REMOTE_SETTINGS', 'smoke/remote_settings.rs',
     'Verified the settings of the user on another computer: they count without trust, the page, commands and the file change them there, and everything else stays here.'],
   ['editor', 'FILE_DIALOGS', 'smoke/file_dialogs.rs',
-    'Verified the simple file dialog with its questions, messages and dot files, New File entries of an extension and typed names, and a comparison of two new documents that follows the typing.'],
+    'Verified the simple file dialog with its questions, messages, dot files and logs, New File entries of an extension and typed names, and a comparison of two new documents that follows the typing.'],
   ['editor', 'PAGE_WINDOWS', 'smoke/page_windows.rs',
     'Verified pictures, sound, settings and shortcuts in windows of their own, copies, Quick Open and recorded keys there, and their return at the next start.'],
   ['editor', 'WINDOW_BARS', 'smoke/window_bars.rs',
