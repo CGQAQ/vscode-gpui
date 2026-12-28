@@ -14,6 +14,7 @@ pub mod policy;
 pub mod profiles;
 pub mod reaching;
 pub mod support;
+pub mod unpacked;
 
 use crate::vsix;
 use anyhow::{Context, Result, ensure};

@@ -20,8 +20,24 @@ pub fn extract(path: &Path) -> Result<TempDir> {
     unpack(path, MAX_CONTENTS).with_context(|| format!("Cannot open VSIX {}", path.display()))
 }
 
-fn unpack(path: &Path, mut remaining: u64) -> Result<TempDir> {
-    let file = File::open(path)?;
+/// Unpacks an open package into a new folder next to others.
+pub fn extract_in(file: File, prefix: &'static str, parent: &Path) -> Result<TempDir> {
+    unpack_in(file, MAX_CONTENTS, |builder| {
+        builder.prefix(prefix).tempdir_in(parent)
+    })
+}
+
+fn unpack(path: &Path, remaining: u64) -> Result<TempDir> {
+    unpack_in(File::open(path)?, remaining, |builder| {
+        builder.prefix("code-gpui-").tempdir()
+    })
+}
+
+fn unpack_in(
+    file: File,
+    mut remaining: u64,
+    place: impl FnOnce(&mut tempfile::Builder) -> io::Result<TempDir>,
+) -> Result<TempDir> {
     ensure!(
         file.metadata()?.len() <= MAX_ARCHIVE,
         "VSIX exceeds 512 MiB"
@@ -36,7 +52,7 @@ fn unpack(path: &Path, mut remaining: u64) -> Result<TempDir> {
     let mut builder = tempfile::Builder::new();
     #[cfg(unix)]
     builder.permissions(fs::Permissions::from_mode(0o700));
-    let dir = builder.prefix("code-gpui-").tempdir()?;
+    let dir = place(&mut builder)?;
     for index in 0..archive.len() {
         let entry = archive.by_index(index)?;
         // The other root files describe the VSIX archive itself.

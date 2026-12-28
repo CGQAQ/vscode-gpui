@@ -1,5 +1,14 @@
 # Milestones
 
+## 0.815.0
+
+Extensions keep [their unpacked folder](docs/install-extensions.md#where-the-files-of-an-extension-are) between starts. Until now, Code GPUI unpacked every installed extension again into a temporary folder each time it started, and in each window.
+
+- Windows with large extensions start faster. Claude Code, for example, has more than 200 MB of files.
+- An extension finds what it downloaded into its own folder, such as a language server.
+- All windows share the folder of a package. It goes away when nobody has used it for 30 days.
+- An extension that you uninstall and install again starts with fresh files.
+
 ## 0.814.0
 
 [Discussions](docs/comments.md) have a heading that you can read again. This showed up while testing the notes of Claude Code beside a change.

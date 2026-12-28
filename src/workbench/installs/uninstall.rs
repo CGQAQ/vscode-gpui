@@ -148,8 +148,10 @@ impl Workbench {
         );
         let mut gone = vec![];
         let mut failed = None;
+        let data = installed::data_for(&self.workspace.root)?;
         // Dependents come after what they need, so remove them first.
         for (path, _) in files.iter().rev() {
+            installed::unpacked::give_up(&data, path);
             match std::fs::remove_file(path) {
                 Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
                     failed = Some(anyhow::Error::from(error).context(name(path)));

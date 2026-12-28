@@ -18,6 +18,21 @@ fn version(app: &Workbench, id: &str) -> Option<String> {
     app.local_info(id).map(|ext| ext.version.clone())
 }
 
+/// The folder that an extension runs from.
+fn home(app: &Workbench, id: &str) -> PathBuf {
+    let start = format!("{id}-{}-", version(app, id).unwrap());
+    let is_own = |root: &&PathBuf| {
+        root.file_name()
+            .unwrap()
+            .to_string_lossy()
+            .starts_with(&start)
+    };
+    let roots = &app.host.as_ref().unwrap().extension_roots;
+    let root = roots.iter().find(is_own).unwrap().clone();
+    assert_eq!(root.parent().unwrap().file_name().unwrap(), "unpacked");
+    root
+}
+
 /// What a window has and runs, sorted by name.
 fn has(app: &Workbench, ids: &[&str]) -> bool {
     app.gallery.installing.is_none()
@@ -85,6 +100,9 @@ pub(super) async fn exercise(tmp: &Path, cx: &mut AsyncApp) {
         has(first.1.read(cx), &[ALPHA, BETA, GAMMA])
     })
     .await;
+    let kept = first.1.read_with(cx, |app, _| home(app, BETA));
+    let seen = kept.join("seen.txt");
+    fs::write(&seen, "Beta was here").unwrap();
     with(cx, &first, |app, w, cx| {
         let project = workspace::Project::open(vec![two.clone()]);
         app.open_project(project, Place::New, w, cx)
@@ -128,6 +146,10 @@ pub(super) async fn exercise(tmp: &Path, cx: &mut AsyncApp) {
     })
     .await;
 
+    // An extension finds what it left in its folder, whoever starts it.
+    assert_eq!(second.1.read_with(cx, |app, _| home(app, BETA)), kept);
+    assert!(seen.exists());
+
     // So does a profile that starts without any.
     with(cx, &first, |app, w, cx| app.show_profiles(None, w, cx));
     act(cx, &first, Act::New);
@@ -163,6 +185,12 @@ pub(super) async fn exercise(tmp: &Path, cx: &mut AsyncApp) {
         has(app, &[ALPHA, BETA]) && version(app, ALPHA).as_deref() == Some("2.0.0")
     })
     .await;
+
+    first.1.read_with(cx, |app, _| {
+        assert_ne!(home(app, ALPHA), kept);
+        assert_eq!(home(app, BETA), kept);
+    });
+    assert!(seen.exists());
 
     // The folder where the user ends it keeps both. The profile only had
     // them because all have them.
@@ -215,6 +243,6 @@ pub(super) async fn exercise(tmp: &Path, cx: &mut AsyncApp) {
     settled(cx, "the end", |cx| cx.global::<Windows>().open.is_empty()).await;
     expect(cx, &[]);
     println!(
-        "Verified an extension and its pack for all profiles after a question, in another folder and in a new profile, an update for all, and how both end."
+        "Verified an extension and its pack for all profiles after a question, in another folder and in a new profile, an update for all, how both end, and that an extension keeps its unpacked folder."
     );
 }

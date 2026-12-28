@@ -40,6 +40,12 @@ Open the page of an extension and choose **Install Another Version…**. Type a 
 
 The extension then stays on this version and doesn't [update itself](extensions.md#extensions-that-update-themselves). An extension that is off stays off.
 
+## Where the files of an extension are
+
+Code GPUI unpacks a package once, into the folder `unpacked` of its data folder, and the extension runs from there in every window. So it starts faster the next time, and it finds what it downloaded into its own folder, such as a language server. Packages with the same content share a folder.
+
+A folder that nobody has used for 30 days goes away, and comes back when you need it. If you uninstall an extension and install it again, it starts with fresh files. If the data folder can't be written, the extension runs from a temporary folder until the window closes, and **Code GPUI** in Output says why.
+
 ## Go back without a network
 
 **Restore Cached Version…** on the page of an installed extension brings back a version that you had before. Code GPUI checks the package again without asking a server. For a signed package it uses the key from the time of the download, so it can't know whether the key has changed since. The other extensions that it needs have to be installed.

@@ -1117,7 +1117,7 @@ export const probes = [
   ['extensions', 'PROFILE_EXTENSIONS', 'windows/probe/extension_sets.rs',
     'Verified profiles with their own extensions in several folders, a copy of those of a folder, a change in another window, a profile without any, and one that shares them.'],
   ['extensions', 'EXTENSION_EVERYWHERE', 'windows/probe/everywhere.rs',
-    'Verified an extension and its pack for all profiles after a question, in another folder and in a new profile, an update for all, and how both end.'],
+    'Verified an extension and its pack for all profiles after a question, in another folder and in a new profile, an update for all, how both end, and that an extension keeps its unpacked folder.'],
   ['extensions', 'EXTENSION_CLI', 'windows/probe/command_line.rs',
     'Verified commands that list, install, update and remove extensions for all profiles, a folder and a profile in processes of their own, a wrong signature, and an open window that follows them.'],
   ['settings', 'PROFILE_FILES', 'windows/probe/profile_files.rs',

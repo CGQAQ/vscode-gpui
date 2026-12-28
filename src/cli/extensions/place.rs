@@ -291,13 +291,15 @@ impl Store for Place {
     fn remove(&mut self, packages: &[&Package]) -> Result<()> {
         let dir = self.folder()?;
         let ids: Vec<_> = packages.iter().map(|package| &*package.id).collect();
+        let data = installed::data()?;
         let delete = || {
-            packages
-                .iter()
-                .try_for_each(|package| match fs::remove_file(&package.path) {
+            packages.iter().try_for_each(|package| {
+                installed::unpacked::give_up(&data, &package.path);
+                match fs::remove_file(&package.path) {
                     Err(error) if error.kind() != ErrorKind::NotFound => Err(error),
                     _ => Ok(()),
-                })
+                }
+            })
         };
         let forget = || -> Result<()> {
             channels::change_locked(&dir, |all| ids.iter().for_each(|id| all.forget(id)))?;

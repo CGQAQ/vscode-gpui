@@ -20,6 +20,7 @@ pub mod terminals;
 pub mod testing;
 
 use crate::document::{Pos, Span, snippets::Tabstop};
+use crate::installed::unpacked;
 use crate::remote::link::{self, Link};
 use anyhow::{Context, Result, ensure};
 use serde::Deserialize;
@@ -3448,7 +3449,8 @@ pub struct Host {
     pub extension_roots: Vec<PathBuf>,
     /// Extensions provide files over these.
     ears: Ears,
-    _archives: Vec<tempfile::TempDir>,
+    /// The folders of packages stay for as long as it runs.
+    packages: Vec<unpacked::Unpacked>,
 }
 
 /// Nothing hears any more once the extension host has ended.
@@ -3702,13 +3704,14 @@ impl Host {
             }
         }
         command.arg("--experimental-vm-modules").arg(host).arg(root);
-        let mut archives = Vec::new();
+        let mut packages = Vec::new();
         let mut extension_roots = Vec::new();
+        let data = crate::installed::data_for(&workspace.root)?;
         for path in extensions {
             let extension = if path.is_file() {
-                let dir = crate::vsix::extract(path)?;
-                let root = dir.path().to_owned();
-                archives.push(dir);
+                let package = unpacked::open(&data, path)?;
+                let root = package.path().to_owned();
+                packages.push(package);
                 root
             } else {
                 std::path::absolute(path)?
@@ -3735,6 +3738,14 @@ impl Host {
         if let Some(text) = said {
             let _ = tx.try_send(Event::Output { text });
         }
+        for package in &packages {
+            if let Some(problem) = &package.problem {
+                let folder = package.path().display();
+                let text = format!("{folder} is only for now. {problem}");
+                let _ = tx.try_send(Event::Output { text });
+            }
+        }
+        unpacked::tidy(&data);
         let stalled = child.clone();
         let warning = tx.clone();
         let (sender, input) = queue::channel(move || {
@@ -3820,7 +3831,7 @@ impl Host {
                 launch_roots: extension_roots,
                 extension_roots: vec![],
                 ears,
-                _archives: archives,
+                packages,
             },
             events,
         ))
@@ -3873,7 +3884,7 @@ impl Drop for Host {
         }
         // Drop all senders on shutdown to deliver EOF. Reap even an unresponsive host.
         let child = self.child.clone();
-        let dirs = std::mem::take(&mut self._archives);
+        let dirs = std::mem::take(&mut self.packages);
         thread::spawn(move || {
             let _dirs = dirs;
             let mut child = child.lock().unwrap();
