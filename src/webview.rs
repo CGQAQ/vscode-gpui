@@ -154,6 +154,9 @@ pub use pdf::Finder;
 #[allow(unused_imports)]
 pub use windows::{cleanup_profiles, display_scale, handle, zoom};
 
+#[cfg(all(windows, feature = "smoke"))]
+#[allow(unused_imports)] // The standalone example has no find widget.
+pub use panel::WITHOUT_NATIVE_FIND;
 #[cfg(any(target_os = "macos", windows))]
 #[allow(unused_imports)]
 pub use panel::{Panel, Search, far_address, file_address};

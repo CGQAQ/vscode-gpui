@@ -23,6 +23,8 @@ use wry::{
 mod find;
 pub(in crate::webview) use find::Finder;
 pub use find::Search;
+#[cfg(all(windows, feature = "smoke"))]
+pub use find::WITHOUT_NATIVE_FIND;
 #[allow(dead_code)] // The standalone example has no menus.
 #[path = "menu.rs"]
 mod menu;

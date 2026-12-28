@@ -21,7 +21,7 @@ pub(super) struct Finder {
 fn count(hits: Hits) -> String {
     match hits {
         Hits { count: 0, .. } => "No results".into(),
-        // Without the native search only the next match is known.
+        // An old browser only goes from one match to the next.
         Hits { at: 0, .. } => String::new(),
         Hits { at, count } => format!("{at} of {count}"),
     }
@@ -46,7 +46,7 @@ impl Finder {
     }
 }
 
-#[cfg(all(windows, feature = "smoke"))]
+#[cfg(feature = "smoke")]
 impl Finder {
     pub fn found(&self) -> (usize, usize) {
         (self.hits.at, self.hits.count)

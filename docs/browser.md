@@ -61,7 +61,9 @@ Drag the handles beside and below the page to change its size. Double-click one 
 
 ## Find in a page
 
-Press Ctrl+F (Cmd+F on macOS) and type. On Windows the number of matches stands beside the field. Enter goes to the next one and Shift+Enter to the previous one. The button in the field is for capital letters. Escape closes the search.
+Press Ctrl+F (Cmd+F on macOS) and type. All matches have a color, and their number stands beside the field. Enter goes to the next one and Shift+Enter to the previous one. The button in the field is for capital letters. Escape closes the search and selects the last match.
+
+On macOS the search leaves out the text of input fields and frames of other sites. macOS 13 and the first versions of 14 can only go from one match to the next.
 
 ## Developer tools
 

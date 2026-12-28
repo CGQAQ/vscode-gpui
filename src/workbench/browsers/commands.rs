@@ -308,7 +308,7 @@ impl Workbench {
     }
 
     /// Open a page where the settings want it, or in any case to the side.
-    pub(super) fn open_aside(
+    pub(in crate::workbench) fn open_aside(
         &mut self,
         url: &str,
         beside: bool,

@@ -1080,6 +1080,8 @@ export const probes = [
     'Verified a page of an extension that changes its own address, loads itself again and still talks to its extension.'],
   ['extensions', 'PAGE_RIGHTS', 'smoke/page_rights.rs',
     'Verified a page of an extension that gets no camera, microphone or location, without a question.'],
+  ['extensions', 'PAGE_SEARCH', 'smoke/page_search.rs',
+    'Verified find in a browser tab with a script: words over several elements, blanks, hidden parts, frames, shadow trees, scrolling and the selection at the end.'],
   ['extensions', 'SEARCH_PROGRAM', 'smoke/search_program.rs',
     "Verified an extension that finds lines with the search program in the app's folder."],
   ['extensions', 'PANEL_ICON', 'smoke/panel_icon.rs',
@@ -1171,7 +1173,7 @@ export const probes = [
 // Linux has no view for web pages, and these open one.
 const pages = new Set([
   'APP_ZOOM', 'BROWSER', 'CUSTOM_NAVIGATION', 'CUSTOM_RESTORE', 'DIAGRAMS', 'EXTENSION_EDITORS', 'EXTENSION_PAGES', 'FORMULAS', 'INSET', 'MARKDOWN_PREVIEW', 'MODAL_EDITOR',
-  'MOVE_VIEWS', 'MOVED_PAGES', 'PAGE_ADDRESS', 'PAGE_DIFFS', 'PAGE_RIGHTS', 'PAGE_WINDOWS', 'PANEL_ICON', 'PART_HELPS', 'PDF', 'PLAYERS', 'PLAYER_DIFFS', 'SAVE', 'SECONDARY', 'SPLIT',
+  'MOVE_VIEWS', 'MOVED_PAGES', 'PAGE_ADDRESS', 'PAGE_DIFFS', 'PAGE_RIGHTS', 'PAGE_SEARCH', 'PAGE_WINDOWS', 'PANEL_ICON', 'PART_HELPS', 'PDF', 'PLAYERS', 'PLAYER_DIFFS', 'SAVE', 'SECONDARY', 'SPLIT',
   'VIEW_COLUMNS', 'VIEW_CONTAINERS', 'WEBVIEW_RESTORE', 'WORKBENCH',
 ]);
 

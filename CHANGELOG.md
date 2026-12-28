@@ -1,5 +1,16 @@
 # Milestones
 
+## 0.832.0
+
+On macOS, [Find in a browser tab](docs/browser.md#find-in-a-page) shows how many matches there are.
+
+- All matches have a color, and the input says which one is current, such as "3 of 11". So far, macOS only selected one match after another and gave no number.
+- It also finds words that go over several elements, and text in the frames of the same site.
+- Text that the page hides doesn't count.
+- macOS 13 and the first versions of 14 go from one match to the next as before.
+
+We could not try this on a Mac yet. A check on Windows searches with the same script.
+
 ## 0.831.0
 
 On macOS, windows can be [tabs of one window](docs/window.md#windows-as-tabs).

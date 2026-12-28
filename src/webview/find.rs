@@ -1,6 +1,13 @@
-//! Find in a page. WebView2 searches by itself and marks every match. An old
-//! runtime and WebKit only select one match after another.
+//! Find in a page. WebView2 searches by itself and marks every match. For
+//! WebKit and an old runtime a script does so.
 use super::*;
+
+const SCRIPT: &str = include_str!("find.js");
+#[cfg(all(windows, feature = "smoke"))]
+thread_local! {
+    /// Workflows can try the script here, too.
+    pub static WITHOUT_NATIVE_FIND: Cell<bool> = const { Cell::new(false) };
+}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Search {
@@ -16,14 +23,33 @@ pub(in crate::webview) struct Finder {
     native: OnceCell<Option<native::Finder>>,
 }
 
-fn script(text: &str, how: Search, case: bool) -> Result<String> {
-    let text = serde_json::to_string(text)?;
-    let stay = how == Search::Text;
-    let back = how == Search::Previous;
-    Ok(format!(
-        "(() => {{ const at = getSelection(); if ({stay} && at.rangeCount) at.collapseToStart(); \
-         return window.find({text}, {case}, {back}, true); }})()"
-    ))
+fn script(request: serde_json::Value) -> String {
+    format!("{}({request})", SCRIPT.trim_end())
+}
+
+fn hits(answer: &str) -> Hits {
+    let read = |text: &str| serde_json::from_str::<serde_json::Value>(text).unwrap_or_default();
+    let answer = match read(answer) {
+        // Wry gives the text of the script as JSON.
+        serde_json::Value::String(text) => read(&text),
+        answer => answer,
+    };
+    let number = |key: &str| answer[key].as_u64().unwrap_or_default() as usize;
+    Hits {
+        at: number("at"),
+        count: number("count"),
+    }
+}
+
+/// On macOS the page can't see or change what runs beside its own scripts.
+fn run(view: &WebView, script: &str, heard: impl Fn(Hits) + Send + 'static) -> Result<()> {
+    #[cfg(target_os = "macos")]
+    mac::evaluate(&wry::WebViewExtMacOS::webview(view), script, move |text| {
+        heard(hits(&text.unwrap_or_default()))
+    })?;
+    #[cfg(windows)]
+    view.evaluate_script_with_callback(script, move |answer| heard(hits(&answer)))?;
+    Ok(())
 }
 
 impl Finder {
@@ -36,16 +62,22 @@ impl Finder {
         heard: impl Fn(Hits) + Clone + Send + 'static,
     ) -> Result<()> {
         #[cfg(windows)]
-        if let Some(finder) =
-            (self.native).get_or_init(|| native::Finder::new(view, heard.clone()).ok())
-        {
+        if let Some(finder) = self.native.get_or_init(|| {
+            #[cfg(feature = "smoke")]
+            if WITHOUT_NATIVE_FIND.get() {
+                return None;
+            }
+            native::Finder::new(view, heard.clone()).ok()
+        }) {
             return finder.search(text, how, case);
         }
-        view.evaluate_script_with_callback(&script(text, how, case)?, move |found| {
-            let count = usize::from(found == "true");
-            heard(Hits { at: 0, count });
-        })?;
-        Ok(())
+        let how = match how {
+            Search::Text => "text",
+            Search::Next => "next",
+            Search::Previous => "previous",
+        };
+        let request = serde_json::json!({"how":how,"text":text,"case":case});
+        run(view, &script(request), heard)
     }
 
     /// The marks go away. What is selected can stay.
@@ -53,11 +85,13 @@ impl Finder {
         #[cfg(windows)]
         if let Some(Some(finder)) = self.native.get() {
             finder.stop()?;
+            if !keep {
+                view.evaluate_script("getSelection().removeAllRanges()")?;
+            }
+            return Ok(());
         }
-        if !keep {
-            view.evaluate_script("getSelection().removeAllRanges()")?;
-        }
-        Ok(())
+        let request = serde_json::json!({"how":"stop","keep":keep});
+        run(view, &script(request), |_| {})
     }
 }
 
@@ -196,14 +230,23 @@ mod tests {
 
     #[test]
     fn the_text_reaches_a_page_as_data() {
-        let text = script("a\"); alert(1); (\"\u{2028}", Search::Previous, false).unwrap();
-        assert!(text.contains(r#"window.find("a\"); alert(1); (\""#));
-        assert!(text.contains(", false, true, true)"));
-        assert!(text.contains("if (false &&"));
-        assert!(
-            script("a", Search::Text, true)
-                .unwrap()
-                .contains("if (true &&")
-        );
+        let request = serde_json::json!({"how":"text","text":"a\"}); alert(1); (\"\u{2028}"});
+        let text = script(request.clone());
+        let data = text.strip_prefix(SCRIPT.trim_end()).unwrap();
+        let data = data
+            .strip_prefix('(')
+            .and_then(|data| data.strip_suffix(')'));
+        let data: serde_json::Value = serde_json::from_str(data.unwrap()).unwrap();
+        assert_eq!(data, request);
+    }
+
+    #[test]
+    fn an_answer_is_two_numbers() {
+        let two = Hits { at: 2, count: 5 };
+        assert_eq!(hits(r#"{"at":2,"count":5}"#), two);
+        assert_eq!(hits(r#""{\"at\":2,\"count\":5}""#), two);
+        for nothing in ["", "null", "{}", r#""text""#, r#"{"at":-1,"count":"9"}"#] {
+            assert_eq!(hits(nothing), Hits::default(), "{nothing}");
+        }
     }
 }

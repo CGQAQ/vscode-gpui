@@ -429,9 +429,7 @@ mod native {
     use wry::{NewWindowResponse, WebView, WebViewBuilder};
     #[cfg(target_os = "macos")]
     use {
-        objc2::{MainThreadMarker, runtime::AnyObject},
-        objc2_foundation::{NSError, NSString, ns_string},
-        objc2_web_kit::WKContentWorld,
+        objc2_foundation::NSString,
         wry::{WebViewBuilderExtMacos, WebViewExtMacOS},
     };
     #[cfg(windows)]
@@ -910,27 +908,10 @@ mod native {
             measures: Option<bool>,
         ) -> Result<impl Future<Output = Result<String>> + use<>> {
             ensure!(measures.is_none(), "Measuring a node requires Windows");
-            let main = MainThreadMarker::new().context("Expected the UI thread")?;
             let (tx, rx) = async_channel::bounded(1);
-            let done = block2::RcBlock::new(move |value: *mut AnyObject, _: *mut NSError| {
-                // SAFETY: WebKit passes null or an object that outlives this call.
-                let text = unsafe { value.as_ref() }
-                    .and_then(|value| value.downcast_ref::<NSString>())
-                    .map(ToString::to_string);
+            mac::evaluate(&self.view.webview(), &script, move |text| {
                 let _ = tx.try_send(text);
-            });
-            // SAFETY: The view is live on the UI thread and copies the block.
-            unsafe {
-                let world = WKContentWorld::worldWithName(ns_string!("code-gpui"), main);
-                self.view
-                    .webview()
-                    .evaluateJavaScript_inFrame_inContentWorld_completionHandler(
-                        &NSString::from_str(&script),
-                        None,
-                        &world,
-                        Some(&done),
-                    );
-            }
+            })?;
             Ok(async move { rx.recv().await?.context("The page could not be inspected") })
         }
         pub fn history(&self, back: bool) -> Result<()> {

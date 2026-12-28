@@ -3188,6 +3188,8 @@ mod page_debug_probe;
 mod page_diffs_probe;
 #[path = "smoke/page_rights.rs"]
 mod page_rights_probe;
+#[path = "smoke/page_search.rs"]
+mod page_search_probe;
 #[path = "smoke/page_windows.rs"]
 mod page_windows_probe;
 #[path = "smoke/pairs.rs"]
@@ -3894,6 +3896,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_PAGE_ADDRESS_PROBE").is_some() {
         page_address_probe::exercise(&view, cx, draw).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_PAGE_SEARCH_PROBE").is_some() {
+        page_search_probe::exercise(&view, cx, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_PAGE_RIGHTS_PROBE").is_some() {

@@ -5,6 +5,15 @@ impl Page {
     pub fn loads(&self) -> u64 {
         self.loads
     }
+
+    pub fn find_field(&self) -> Option<Entity<InputState>> {
+        self.shown_finder().map(|finder| finder.query.clone())
+    }
+
+    /// The marked match and how many there are, if the find widget is open.
+    pub fn found(&self) -> Option<(usize, usize)> {
+        self.shown_finder().map(finder::Finder::found)
+    }
 }
 
 #[cfg(windows)]
@@ -29,15 +38,6 @@ impl Page {
     /// The size of the page.
     pub fn size(&self) -> String {
         zoom::percent(self.zoom)
-    }
-
-    pub fn find_field(&self) -> Option<Entity<InputState>> {
-        self.shown_finder().map(|finder| finder.query.clone())
-    }
-
-    /// The marked match and how many there are, if the find widget is open.
-    pub fn found(&self) -> Option<(usize, usize)> {
-        self.shown_finder().map(finder::Finder::found)
     }
 }
 
