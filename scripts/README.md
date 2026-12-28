@@ -200,7 +200,7 @@ For a debug bundle, run `cargo build --locked` and `scripts/package-macos.sh --d
 
 The app uses its own Node executable and Code - OSS host. Run `node scripts/smoke-package.mjs` after packaging to verify the runtime and the bundled TypeScript, JSON, CSS, HTML, Markdown and Emmet extensions with an empty `PATH`. The HTML checks include CSS value and JavaScript DOM completions. Pass `--extension` with a trusted extension directory or VSIX when launching the executable. Extensions have your user account's access to files and processes.
 
-The scripts skip Developer ID signing and notarization. Third-party notices are in `Contents/Resources/Notices`.
+The scripts skip Developer ID signing and notarization. The [license of Code GPUI](../LICENSE) and the notices of everything inside are in `Contents/Resources/Notices`.
 
 ## Linux
 

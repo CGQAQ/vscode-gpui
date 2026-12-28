@@ -59,9 +59,9 @@
     <key>CFBundleInfoDictionaryVersion</key>
     <string>6.0</string>
     <key>CFBundleShortVersionString</key>
-    <string>0.818.0</string>
+    <string>0.819.0</string>
     <key>CFBundleVersion</key>
-    <string>0.818.0</string>
+    <string>0.819.0</string>
     <key>NSHighResolutionCapable</key>
     <true/>
     <key>NSAppTransportSecurity</key>
@@ -71,6 +71,8 @@
         <key>NSAllowsLocalNetworking</key>
         <true/>
     </dict>
+    <key>NSHumanReadableCopyright</key>
+    <string>Copyright (c) 2026, CGQAQ. BSD 3-Clause License</string>
     <key>NSAppleEventsUsageDescription</key>
     <string>A program in Code GPUI wants to control another application.</string>
     <key>NSMicrophoneUsageDescription</key>

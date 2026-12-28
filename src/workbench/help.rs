@@ -27,11 +27,11 @@ fn page(id: &str) -> Option<&'static str> {
     })
 }
 
-/// The licenses of everything inside the app. A build from the sources only
-/// has the one of Code - OSS beside it.
+/// The license of the app and those of everything inside. A build from the
+/// sources only has the first one, which the readme beside it completes.
 fn license(program: &Path) -> Option<PathBuf> {
     let packed = program.with_file_name("../Resources/Notices/THIRD-PARTY-NOTICES.txt");
-    let own = Path::new(env!("CARGO_MANIFEST_DIR")).join("host/CODE-OSS-LICENSE.txt");
+    let own = Path::new(env!("CARGO_MANIFEST_DIR")).join("LICENSE");
     let found = [packed, own].into_iter().find(|path| path.is_file())?;
     workspace::canonicalize(&found).ok()
 }
@@ -91,7 +91,8 @@ mod tests {
         let program = dir.path().join("bin/code-gpui");
         std::fs::create_dir_all(dir.path().join("bin")).unwrap();
         let own = license(&program).unwrap();
-        assert!(own.ends_with("CODE-OSS-LICENSE.txt"));
+        let text = std::fs::read_to_string(own).unwrap();
+        assert!(text.starts_with("BSD 3-Clause License"));
         let notices = dir.path().join("Resources/Notices");
         std::fs::create_dir_all(&notices).unwrap();
         std::fs::write(notices.join("THIRD-PARTY-NOTICES.txt"), "all").unwrap();

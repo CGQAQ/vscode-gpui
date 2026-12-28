@@ -14,6 +14,7 @@ AppName={#Name}
 AppVersion={#Version}
 AppVerName={#Name} {#Version}
 AppPublisher={#Name}
+AppCopyright=Copyright (c) 2026, CGQAQ. BSD 3-Clause License
 VersionInfoVersion={#Version}
 ; For one user, so that Windows does not ask for an administrator.
 PrivilegesRequired=lowest

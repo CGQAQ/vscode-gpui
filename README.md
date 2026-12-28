@@ -1,39 +1,38 @@
 # Code GPUI
 
-A native editor that works like VS Code, for Windows and macOS. The window is written in Rust with GPUI. The extensions of VS Code run beside it in Node.js, with the code of VS Code's own extension host (Code - OSS 1.150.0). Pages of extensions use the browser of the system: WebView2 on Windows and WKWebView on macOS.
+A native code editor that works like VS Code and runs its extensions, for Windows and macOS.
 
-**Status** This is a working prototype. The [roadmap](ROADMAP.md) says [what works and what is missing](ROADMAP.md#what-works-today). New parts are made and tried on Windows. [Nobody has used them on macOS](ROADMAP.md#behavior-still-to-verify) since 0.337.0.
+![The editor with a Rust file, Explorer and the minimap](docs/editor.png)
 
-![GPUI workbench showing a Rust file in the native editor](docs/editor.png)
+- **A native window.** It is written in Rust and drawn with [GPUI](https://www.gpui.rs), not in a browser.
+- **The extensions of VS Code.** They run beside the window in Node.js, with the code of VS Code's own extension host. You find them on [Open VSX](https://open-vsx.org/).
+- **The same keys, commands and settings.** Default shortcuts, `settings.json`, tasks, launch configurations, snippets, profiles and themes work as you know them.
+- **Much of it without an extension.** Git with a graph and a merge editor, terminals, tests, notebooks, and suggestions and a debugger for JavaScript and TypeScript.
+- **Careful with your data.** New folders start in Restricted Mode. There is no telemetry, you need no account, and there is no Copilot.
+
+**Status** Code GPUI is young, and new versions come often. It is made and tested on Windows. On macOS it has been used only a little, and on Linux it has to be built from source. The [roadmap](ROADMAP.md) says [what works and what is missing](ROADMAP.md#what-works-today), and [what nobody has tried yet](ROADMAP.md#behavior-still-to-verify).
 
 - [Get the app](#get-the-app)
 - [Open files from the command line](#open-files-from-the-command-line)
 - [What you can do](#what-you-can-do)
 - [Keyboard shortcuts](#keyboard-shortcuts)
 - [What it can't do](#what-it-cant-do)
+- [How it is made](#how-it-is-made)
 - [Build from source](#build-from-source)
-- [Checks](#verification)
+- [Contribute](#contribute)
+- [License](#license)
 
 ## Get the app
 
-The [releases page](https://github.com/CGQAQ/vscode-gpui/releases) has a setup program for Windows (x64) and a disk image for Macs with Apple silicon. Neither has the signature of a registered publisher, so the system warns you before the first start. `SHA256SUMS.txt` beside them has their checksums. [New versions](docs/updates.md) explains how the app updates itself. There is no package for Linux. You can [build it there](#build-from-source).
+The [releases page](https://github.com/CGQAQ/vscode-gpui/releases) has an installer for each system:
 
-### Try the local build
+| System | File | The first start |
+| --- | --- | --- |
+| Windows 10 or later, x64 | `CodeGPUI-…-windows-x64-setup.exe` | Choose **More info**, then **Run anyway** |
+| macOS 13.5 or later, Apple silicon | `CodeGPUI-…-macos-arm64.dmg` | Open the app once, then choose **Open Anyway** in **System Settings > Privacy & Security** |
+| Linux | None yet | [Build it from source](#build-from-source) |
 
-To work on the app or on an extension, [build it from source](#build-from-source) and start it with the [example extension](examples/workbench-extension):
-
-```sh
-cargo run --locked -- . src/main.rs --extension examples/workbench-extension
-```
-
-Choose **Trust Workspace** if you trust this folder. The extension starts after that.
-
-1. Select a word, open the Command Palette with Ctrl+Shift+P (⇧⌘P on macOS) and run **GPUI: Uppercase Selection**.
-2. Press Ctrl+Alt+I (⌥⌘I) in a saved file for the Document Inspector. Select other text and click **Refresh** in it.
-3. Run **Show Open Documents** for a view with a tree. Right-click its rows for more commands.
-4. Open a saved `.txt` file and type `TO`. Suggestions offer `TODO: `. **Format Document** removes spaces at the ends of lines.
-
-There are more [examples](examples): a [debugger](examples/counter-debug), [custom editors](examples/custom-editors), a [color theme](examples/paper-theme), [snippets](examples/javascript-snippets), [tasks](examples/tasks-extension), [notebooks](examples/notebook-extension), [language models](examples/language-models) and a [worker for the web](examples/browser-worker).
+The systems ask because the installers don't have the signature of a registered publisher. `SHA256SUMS.txt` beside them has their checksums. [New versions](docs/updates.md) explains how the app updates itself.
 
 <a id="workspace-trust"></a>
 
@@ -302,17 +301,18 @@ The [roadmap](ROADMAP.md#what-works-today) has a table of what is missing in eac
 
 ## How it is made
 
-- [The window](src/workbench) is written in Rust. It draws everything but web pages with GPUI, and it owns the open files, Git, tasks and terminals. Tree-sitter colors the text of some languages, and TextMate grammars that of the others.
-- [Extensions](host/README.md) run in a Node.js process. The window answers what they ask for.
+- [The window](src/workbench) is written in Rust. It draws everything but web pages with GPUI. Web pages use the browser of the system: WebView2 on Windows and WKWebView on macOS. The window also owns the open files, Git, tasks and terminals. Tree-sitter colors the text of some languages, and TextMate grammars that of the others.
+- [Extensions](host/README.md) run in a Node.js process, in the extension host of Code - OSS 1.150.0. The window answers what they ask for.
 - [Menus of extensions](src/workbench/menus.rs) use the rules of VS Code for when an entry is there.
 - [Pages of extensions](src/webview/panel.rs) have only the permissions and folders that the extension asks for. Each page has a temporary browser profile of its own.
 
 ## Build from source
 
-You need Rust through rustup, and Node.js 24 or later with npm. The project uses Rust 1.100.0. The first build of the host loads the sources of VS Code with curl and tar, and checks them.
+You need Rust through rustup, and Node.js 24 or later with npm. The project uses Rust 1.100.0. Get the sources with `git clone https://github.com/CGQAQ/vscode-gpui`. The first build of the host loads those of VS Code with curl and tar, and checks them.
 
 - **Windows** also needs the MSVC toolchain for Rust, Visual Studio C++ Build Tools, the Windows SDK and the Microsoft Edge WebView2 Runtime.
 - **macOS** also needs Xcode with the Metal toolchain.
+- **Linux** also needs a C compiler, `pkg-config`, and the development packages of fontconfig, FreeType, xcb, xkbcommon and Wayland. On Debian and Ubuntu these are `build-essential`, `pkg-config`, `libfontconfig-dev`, `libfreetype-dev`, `libxcb1-dev`, `libxkbcommon-x11-dev` and `libwayland-dev`. The list comes from the libraries that the app uses. Please [tell us](CONTRIBUTING.md#report-a-problem) if something is missing.
 
 ```sh
 # Only the editor
@@ -323,6 +323,17 @@ npm ci --prefix host
 npm run build --prefix host
 cargo run --locked -- . src/main.rs --extension examples/workbench-extension
 ```
+
+### Try the example extension
+
+The last line above starts the app with an [example extension](examples/workbench-extension). Choose **Trust Workspace** if you trust this folder. The extension starts after that.
+
+1. Select a word, open the Command Palette with Ctrl+Shift+P (⇧⌘P on macOS) and run **GPUI: Uppercase Selection**.
+2. Press Ctrl+Alt+I (⌥⌘I) in a saved file for the Document Inspector. Select other text and click **Refresh** in it.
+3. Run **Show Open Documents** for a view with a tree. Right-click its rows for more commands.
+4. Open a saved `.txt` file and type `TO`. Suggestions offer `TODO: `. **Format Document** removes spaces at the ends of lines.
+
+There are more [examples](examples): a [debugger](examples/counter-debug), [custom editors](examples/custom-editors), a [color theme](examples/paper-theme), [snippets](examples/javascript-snippets), [tasks](examples/tasks-extension), [notebooks](examples/notebook-extension), [language models](examples/language-models) and a [worker for the web](examples/browser-worker).
 
 ### Package the app
 
@@ -340,59 +351,22 @@ The workflow **Release** in the **Actions** tab of the repository builds `main` 
 
 The [changelog](CHANGELOG.md) has an entry for each release. `node scripts/version.mjs --check` checks that all files name the same version, and `node scripts/version.mjs 0.x.0` changes it.
 
-## Verification
+<a id="verification"></a>
+<a id="run-desktop-checks"></a>
 
-```sh
-cargo test --locked
-cargo clippy --locked --all-targets --features smoke -- -D warnings
-npm test --prefix host
-npm run test:upstream --prefix host
-npm run test:protocol --prefix host
-node --test scripts/*.test.mjs
-```
+## Contribute
 
-`test:upstream` loads samples from Microsoft with known checksums and runs them. `test:protocol` compares what the host answers with the [coverage report](host/protocol/coverage.md). Two more need a network or a desktop:
+[The guide for contributors](CONTRIBUTING.md) says how to report a problem, what belongs into this project, and how to run the [tests](CONTRIBUTING.md#checks) and the [desktop checks](CONTRIBUTING.md#run-desktop-checks), which use the app in its real window. The [roadmap](ROADMAP.md) has the next steps. Reports from macOS and Linux help the most.
 
-```sh
-# Search and packages of Open VSX, in a temporary profile
-cargo test --locked live_open_vsx -- --ignored --nocapture
+## License
 
-# A web page in a window of its own
-cargo run --locked --example webview_smoke
-```
+Code GPUI is open source under the [BSD 3-Clause License](LICENSE).
 
-### Run desktop checks
+It contains and uses the work of others, under licenses of their own:
 
-These checks use the app in its real window, with the mouse and the keyboard. Each one has a temporary profile. Build the host first, and keep the window visible.
+- **VS Code (Code - OSS)** by Microsoft, under the [MIT License](host/CODE-OSS-LICENSE.txt). The extension host is built from its sources. Some functions, tests, texts, sounds and lists of settings in this repository come from it, too.
+- **[Codicons](https://github.com/microsoft/vscode-codicons)** by Microsoft, the icons in the window. They are unmodified, from `@vscode/codicons@0.0.46-24`, under [CC BY 4.0](assets/codicons/LICENSE).
+- **[GPUI](https://www.gpui.rs)**, which draws the window, under the Apache License 2.0.
+- **Libraries** for Rust and Node.js. The lock files name all of them. Each package of the app has their licenses, and **Help: View License** shows them.
 
-```sh
-cargo build --locked --features smoke
-node scripts/desktop-checks.mjs --list
-node scripts/desktop-checks.mjs --jobs 6 --report target/desktop.json
-```
-
-| Option | What it does |
-| --- | --- |
-| `--list` | Only prints the checks |
-| `--area editor,git` | Runs only these areas |
-| `--probe MOVE_VIEWS,DETACH` | Runs only these checks |
-| `--jobs 6` | Runs six at a time. One that fails runs again by itself, and the report counts it under `repeated` |
-| `--report FILE` | Writes the results into a new file. `complete` is only true if every check passed and none was left out |
-| `--verbose` | Shows the log of the app |
-| `--binary FILE` | Checks another build with the feature `smoke` |
-
-A check has three minutes. **WORKBENCH** goes through the whole window and takes the longest. Two checks with Bash need Unix. The [checklist](ROADMAP.md#native-workbench-checklist) in the roadmap says what the checks don't cover.
-
-A single check also runs without the script, for example in PowerShell:
-
-```powershell
-$env:CODE_GPUI_SPLIT_PROBE = '1'
-cargo run --locked --features smoke -- --smoke-test
-Remove-Item Env:CODE_GPUI_SPLIT_PROBE
-```
-
-Without such a variable, `--smoke-test` runs **WORKBENCH** and writes pictures into `target/smoke`. `CODE_GPUI_DATA_DIR` names a folder for its data. `CODE_GPUI_LIVE_REGISTRY=1` adds a search on Open VSX. `CODE_GPUI_CLAUDE_VSIX` with the path of a Claude Code package checks that its page starts. If `ANTHROPIC_BASE_URL` names a server on `127.0.0.1` that stands in for Claude, the check also sends two messages and stops the second answer. `CODE_GPUI_CLAUDE_FOLDER` names the folder that it opens. The package can run its own program, so use one that you trust.
-
-## Licenses
-
-The icons are unmodified [Microsoft Codicons](https://github.com/microsoft/vscode-codicons) from `@vscode/codicons@0.0.46-24` under [CC BY 4.0](assets/codicons/LICENSE). See also the [Code - OSS notice](host/CODE-OSS-LICENSE.txt). This is an independent project.
+This is an independent project. It is not made or supported by Microsoft. Visual Studio Code and VS Code are names of Microsoft.

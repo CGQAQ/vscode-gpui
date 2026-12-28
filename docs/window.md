@@ -483,7 +483,7 @@ The Help menu and the Command Palette lead to these pages:
 | **Help: Keyboard Shortcuts Reference** (⌘K ⌘R on macOS, Ctrl+K Ctrl+R on Windows) | The list of all default shortcuts, in an editor. While you type in a file, these keys revert the selected lines instead |
 | **Help: Video Tutorials**, **Help: Tips and Tricks** | The pages of VS Code, in the browser. Not everything in them works here |
 | **Help: Search Feature Requests** | What others wish for Code GPUI, in the browser |
-| **Help: View License** | The licenses of what is inside the app, in an editor |
+| **Help: View License** | The [license of Code GPUI](../LICENSE) and those of everything inside the app, in an editor |
 
 ## Edges of letters
 

@@ -5,6 +5,13 @@ const metadata = JSON.parse(readFileSync(0, 'utf8'));
 const output = process.argv[2];
 const root = metadata.packages.find(pkg => pkg.id === metadata.resolve.root);
 const notices = [
+  `Code GPUI ${root.version}`,
+  '',
+  readFileSync(join(import.meta.dirname, '../LICENSE'), 'utf8').trim(),
+  '',
+  '',
+  'What others have made',
+  '',
   'Code GPUI includes Code - OSS from Microsoft. See CODE-OSS-LICENSE.txt.',
   'The Node.js runtime and its bundled libraries are covered in Node-LICENSE.txt.',
   'Microsoft Codicons (https://github.com/microsoft/vscode-codicons) are embedded unmodified.',
@@ -15,11 +22,14 @@ const notices = [
   'vscode-json-languageservice, vscode-markdown-languageservice, markdown-it,',
   'picomatch, vscode-uri and vscode-languageserver-textdocument (MIT).',
   'Their npm packages include license texts.',
+  'jschardet (LGPL 2.1 or later) is unmodified, in a folder of its own that you can replace:',
+  'Resources/host/node_modules/jschardet. Its source is on https://github.com/aadsm/jschardet.',
   'The CSS and HTML formatters include js-beautify (MIT). See the CSS formatter source',
   'and vscode-html-languageservice/thirdpartynotices.txt for the license.',
   '@vscode/l10n 0.0.18, Copyright (c) Microsoft Corporation. MIT license text in CODE-OSS-LICENSE.txt.',
   '',
-  'Rust dependencies for this platform, including build tools',
+  'Rust dependencies for this platform, including build tools. All are unmodified, and their',
+  'sources are on https://crates.io.',
 ];
 const texts = new Map();
 for (const pkg of metadata.packages) {

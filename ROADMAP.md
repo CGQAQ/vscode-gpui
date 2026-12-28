@@ -1,6 +1,6 @@
 # Code GPUI roadmap
 
-**Current release** [0.818.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.819.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 This page says [what works and what is missing](#what-works-today), and [what nobody has seen working yet](#behavior-still-to-verify).
 
@@ -50,7 +50,7 @@ Known means that the app has the command, or reads the setting. It can still beh
 
 What comes first is at the top.
 
-1. **macOS and Linux** — Everything since 0.337.0 was written and tried on Windows. Use the app on both systems and repeat the desktop checks. Linux then needs a package.
+1. **macOS and Linux** — Everything since 0.337.0 was written and tested on Windows. Use the app on both systems and repeat the desktop checks. Linux then needs a package.
 2. **Installers** — Try the disk image on a Mac and the setup program on a Windows computer that never had the app. Update both once.
 3. **A real other computer** — [Everything there](docs/remote.md#what-works) has only been tried with a server on the same computer. Connect over SSH with a published extension, to a server on Linux and on a slow line.
 4. **A published Vim extension** — Edit with one from the gallery. Only a small test extension has [read typed keys](docs/line-commands.md#extensions-that-read-what-you-type) so far.
@@ -58,6 +58,7 @@ What comes first is at the top.
 
 ## Recent milestones
 
+- [x] **0.819** · Open source, under the [BSD 3-Clause License](LICENSE), with [a guide for contributors](CONTRIBUTING.md).
 - [x] **0.818** · New extensions [start at once](docs/install-extensions.md#when-extensions-restart), while the others keep running.
 - [x] **0.817** · Edit [what an extension proposes](docs/comparisons.md#edit-both-sides), such as a change by Claude Code, before you accept it.
 - [x] **0.816** · **Restart** of a paused page in the [JavaScript debugger](docs/debugging-pages.md) always stops in the new page.
@@ -106,7 +107,7 @@ What comes first is at the top.
 - [x] **0.773** · A window for another computer can show [several of its folders](docs/remote.md#several-folders), with their own settings, tasks and repositories, and keep the list in a workspace file.
 - [x] **0.772** · [Files copied in Explorer](docs/copying.md#paste-files-into-a-text) paste into texts, cells and other windows.
 - [x] **0.771** · [Startup tasks, default tasks](docs/remote.md#tasks) and recommended extensions work for folders on another computer.
-- [x] **0.770** · Files on another computer can be [dragged into editors](README.md#drop-files-into-an-editor), texts and views.
+- [x] **0.770** · Files on another computer can be [dragged into editors](docs/copying.md#drop-files-into-a-text), texts and views.
 - [x] **0.769** · Extensions on another computer draw the [outputs of notebooks](docs/notebooks.md#extension-renderers).
 - [x] **0.768** · [Notebooks can be compared](docs/notebooks.md#compare-notebooks) with their saved file and with copied text.
 - [x] **0.767** · Open [notebooks](docs/notebooks.md#unsaved-changes) follow their files when another program writes them.
@@ -685,7 +686,7 @@ The [desktop checks](scripts/desktop-probes.mjs) in ten areas. **185/185 passed 
 | [Extensions and webviews](src/webview.rs) | 46/46 | 128/128 | Workers made of modules, and workers that load other files. | Use two profiles. Interrupt an update. Type in a page of an extension, also with an input method, and restart. |
 | [Launch and recovery](src/main.rs) | 9/9 | 12/12 | A power cut while files are written. | Change files in other programs while the app is closed. Look at your unsaved text and the [local history](docs/local-history.md) after the start. |
 
-Run the [desktop checks](README.md#run-desktop-checks) to repeat them.
+Run the [desktop checks](CONTRIBUTING.md#run-desktop-checks) to repeat them.
 
 ### Windows verification
 
@@ -710,7 +711,7 @@ The last complete run on each system:
 - Of VS Code's own API tests, 296 pass and 6 fail. Of the tests of its built-in extensions, 946 pass and 25 fail. The [lists of the failing ones](scripts/api-tests) give a reason for each.
 - 3,081 Rust tests passed, and Clippy passed with warnings denied. Four tests that use the live registry or the Recycle Bin were not repeated.
 - The host passed 2,296 of 2,299 tests with no failures. Of the three that were skipped, two need Unix and one needs the right to make symbolic links.
-- The app and its tests also compile for macOS and Linux. That was checked on Windows, and nothing of it ran on the two other systems.
+- The app and its tests also compile for macOS and Linux. That was checked on Windows. The tests did not run on the two other systems.
 
 **0.337.0 on macOS arm64**
 
@@ -732,4 +733,4 @@ The original baseline of the protocol still counts four calls of these parts as 
 - `node scripts/version.mjs` updates the link to the release.
 - `npm run record:protocol --prefix host` counts the calls and writes the summary of the tests, once all tests have passed. `npm run test:protocol --prefix host` only checks the files.
 - `npm run parity --prefix host` updates the table of commands and settings and the list of missing names.
-- The numbers of the desktop checks come from one [complete run](README.md#run-desktop-checks). A part of a run can't replace them.
+- The numbers of the desktop checks come from one [complete run](CONTRIBUTING.md#run-desktop-checks). A part of a run can't replace them.

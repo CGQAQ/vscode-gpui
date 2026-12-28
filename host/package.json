@@ -1,7 +1,8 @@
 {
   "name": "gpui-extension-host",
-  "version": "0.818.0",
+  "version": "0.819.0",
   "private": true,
+  "license": "BSD-3-Clause",
   "type": "module",
   "engines": { "node": ">=24" },
   "scripts": {

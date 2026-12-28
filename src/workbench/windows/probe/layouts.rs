@@ -287,7 +287,7 @@ fn pages(cx: &mut AsyncApp, item: &Item) {
     command(cx, item, help::LICENSE);
     draw(cx, item, "help-license");
     item.1.read_with(cx, |app, _| {
-        assert!(app.active_path().unwrap().ends_with("CODE-OSS-LICENSE.txt"));
+        assert!(app.active_path().unwrap().ends_with("LICENSE"));
         assert!(app.active_readonly().is_some());
     });
 }

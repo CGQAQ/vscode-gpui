@@ -1,5 +1,15 @@
 # Milestones
 
+## 0.819.0
+
+Code GPUI is open source, under the [BSD 3-Clause License](LICENSE).
+
+- The code of VS Code and the other parts that this project uses keep [their own licenses](README.md#license).
+- **Help: View License** starts with the license of the app. Installers bring it along with all others.
+- The [README](README.md) says at its top what the app is, and lists the installer for each system.
+- [A guide for contributors](CONTRIBUTING.md) says how to report a problem, what belongs into the project, and how to run its checks.
+- The pictures in the guide show the app as it looks now.
+
 ## 0.818.0
 
 A new extension [starts at once](docs/install-extensions.md#when-extensions-restart), and the others keep running. Until now, each installation restarted all extensions and closed their pages and terminals.

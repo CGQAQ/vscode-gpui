@@ -34,6 +34,7 @@ export const iconFiles = ['theme-seti/package.json', 'theme-seti/icons/vs-seti-i
   'theme-defaults/package.json', 'theme-modern-icons/package.json'].map(file => 'dist/icons/' + file);
 
 export const licenses = {
+  'LICENSE': 'LICENSE.txt',
   'host/CODE-OSS-LICENSE.txt': 'CODE-OSS-LICENSE.txt',
   'host/dist/Code-OSS-ThirdPartyNotices.txt': 'Code-OSS-ThirdPartyNotices.txt',
   'assets/codicons/LICENSE': 'Codicons-LICENSE.txt',
