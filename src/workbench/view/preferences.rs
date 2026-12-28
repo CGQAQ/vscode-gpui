@@ -1240,6 +1240,13 @@ const SETTINGS: &[Setting] = &[
     },
     #[cfg(target_os = "macos")]
     Setting {
+        key: "window.nativeTabs",
+        title: "Window · Native Tabs",
+        help: "Let windows be tabs of one window, with the title bar of macOS. This counts from the next start.",
+        values: &["false", "true"],
+    },
+    #[cfg(target_os = "macos")]
+    Setting {
         key: "window.nativeFullScreen",
         title: "Window · Native Full Screen",
         help: "Give a window in full screen a space of its own. Turn this off to fill the screen in the space where the window is.",

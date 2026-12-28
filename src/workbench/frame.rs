@@ -8,6 +8,7 @@ pub(super) mod mark;
 pub(super) mod on_top;
 mod scale;
 pub(super) mod screen;
+pub(super) mod tabs;
 pub(super) mod title;
 pub(super) mod title_path;
 pub(super) use title::fill;
@@ -117,9 +118,10 @@ pub(super) struct Frame {
     pub(super) layout: bool,
     pub(super) visibility: bar::Visibility,
     pub(super) controls: bar::Controls,
-    /// Whether the system draws a title bar, and whether the settings want it.
+    /// Whether the system draws a title bar, and whether the settings want it
+    /// and windows as tabs.
     pub(super) native: bool,
-    wanted: Option<bool>,
+    wanted: Option<(bool, bool)>,
     /// Whether the app draws the menus of a right click.
     pub(super) menus: bool,
     /// The height of the drawn title bar.
@@ -207,6 +209,7 @@ pub(super) fn handles(id: &str) -> bool {
         id,
         ABOUT | FULL_SCREEN | MENU_BAR | ZOOM_IN | ZOOM_OUT | ZOOM_RESET
     ) || on_top::handles(id)
+        || tabs::handles(id)
         || bar::handles(id)
 }
 
@@ -231,6 +234,7 @@ impl Workbench {
                     });
                 })
             }
+            id if tabs::handles(id) => tabs::command(id, w, self.disable_extensions, cx),
             id if bar::handles(id) => self.bar_command(id, w, cx),
             _ => self.change_zoom(id, cx),
         };

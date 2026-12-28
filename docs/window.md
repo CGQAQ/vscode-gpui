@@ -119,6 +119,20 @@ On both, [links](extensions.md#links-to-files) that start with `code-gpui:` open
 
 **The icon of the app** has more with a right click: **New Window** and up to seven folders and workspaces of the recent list. On Windows this is the Jump List in the taskbar and in the Start menu, for the installed app. If you remove a folder there, it also leaves **Open Recent…**. On macOS it is the menu of the icon in the Dock.
 
+## Windows as tabs
+
+On macOS, the windows can be tabs of one window. Set `window.nativeTabs` to `true`, quit Code GPUI and start it again. All windows then have the title bar of macOS, which shows the tabs.
+
+| Command | What it does |
+| --- | --- |
+| **New Window Tab** | Open an empty window as a tab. **New Tab** in the **Window** menu and the **+** beside the tabs do the same |
+| **Show Next Window Tab**, **Show Previous Window Tab** | Go through the tabs |
+| **Move Window Tab to New Window** | Make a tab a window of its own. You can also drag the tab out |
+| **Merge All Windows** | Make tabs of all windows |
+| **Toggle Window Tabs Bar** | Show the bar with one tab too, or hide it again |
+
+Under **System Settings > Desktop & Dock**, **Prefer tabs when opening documents** decides if each new window becomes a tab: always, never, or in full screen.
+
 ## Keep a window on top
 
 On Windows and macOS, **View: Toggle Window Always on Top** keeps a window above those of other apps. A pin in the title bar shows that this is on. Click it to turn it off. On macOS, **Always on Top** in the **Window** menu does the same. The window is on top again at the next start, but new windows are not.
@@ -572,4 +586,4 @@ Turn off `workbench.navigationControl.enabled` or `workbench.layoutControl.enabl
 - Native menus on Windows and Linux together with the title bar of the app.
 - One list of windows for several running copies.
 - Windows that stay on top on Linux.
-- Windows in one macOS window as tabs.
+- Windows as tabs after a restart. Each one opens by itself, unless macOS makes a tab of every new window.

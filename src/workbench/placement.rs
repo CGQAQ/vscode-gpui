@@ -216,6 +216,7 @@ impl Placement {
             focus: self.focused,
             icon: super::frame::mark::window(),
             app_id: Some(super::frame::mark::ID.into()),
+            tabbing_identifier: super::frame::tabs::group(cx),
             ..Default::default()
         }
     }

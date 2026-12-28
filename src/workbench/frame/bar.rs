@@ -40,7 +40,7 @@ pub(in crate::workbench) fn lights(zoom: f32) -> gpui::Point<gpui::Pixels> {
 static NATIVE: OnceLock<bool> = OnceLock::new();
 
 pub(in crate::workbench) fn native(cx: &App) -> bool {
-    *NATIVE.get_or_init(|| windows::preferences(cx)[STYLE] == "native")
+    *NATIVE.get_or_init(|| tabs::on(cx) || windows::preferences(cx)[STYLE] == "native")
 }
 
 /// What a new window asks of the system.
@@ -48,7 +48,8 @@ pub(in crate::workbench) fn titlebar(cx: &App) -> gpui::TitlebarOptions {
     gpui::TitlebarOptions {
         title: Some(APP.into()),
         appears_transparent: !native(cx),
-        traffic_light_position: Some(gpui::point(gpui::px(14.), gpui::px(11.))),
+        // The system knows where they go in its own bar.
+        traffic_light_position: (!native(cx)).then(|| gpui::point(gpui::px(14.), gpui::px(11.))),
     }
 }
 
@@ -255,17 +256,23 @@ impl Workbench {
         shown
     }
 
-    /// The title bar of the system comes and goes with a new start alone.
+    /// The title bar of the system comes and goes with a new start alone, and
+    /// so do windows as tabs.
     pub(in crate::workbench) fn tell_title_style(&mut self, cx: &mut Context<Self>) {
         const LATER: &str = "Quit Code GPUI and start it again to change the title bar.";
-        let wanted = self.settings.user[STYLE] == "native";
+        const TABS: &str = "Quit Code GPUI and start it again to change the tabs of windows.";
+        let as_tabs = cfg!(target_os = "macos") && self.settings.user[tabs::SETTING] == true;
+        let wanted = (as_tabs || self.settings.user[STYLE] == "native", as_tabs);
         let before = self.frame.wanted.replace(wanted);
         if before.is_none_or(|before| before == wanted) {
             return;
         }
-        match wanted == self.frame.native {
-            true => self.retract(LATER),
-            false => self.message("info", LATER, cx),
+        self.retract(LATER);
+        self.retract(TABS);
+        if as_tabs != tabs::on(cx) {
+            self.message("info", TABS, cx);
+        } else if wanted.0 != self.frame.native {
+            self.message("info", LATER, cx);
         }
     }
 

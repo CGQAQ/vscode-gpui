@@ -502,7 +502,7 @@ export async function setup(workspace, roots, report, mode) {
     'doubleClickIconToClose': false, 'border': 'default',
     'titleBarStyle': 'custom', 'menuStyle': mac ? 'native' : 'inherit', 'dialogStyle': 'native',
     ...!mac && { 'controlsStyle': 'native' },
-    ...(mac ? { 'nativeFullScreen': true, 'clickThroughInactive': true } : {}),
+    ...(mac ? { 'nativeTabs': false, 'nativeFullScreen': true, 'clickThroughInactive': true } : {}),
   };
   for (const [key, value] of Object.entries(frame)) defaults['window.' + key] = value;
   const themes = {

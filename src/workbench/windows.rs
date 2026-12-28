@@ -226,7 +226,7 @@ pub(crate) fn start(
         recent::Quiet::expect(&launch.project, cx);
     }
     for (launch, ask, placement) in restored {
-        show(launch, ask, placement, None, None, cx);
+        show(launch, ask, placement, None, None, None, cx);
     }
     if asked {
         open(launch, ask, None, startup, cx);
@@ -244,7 +244,30 @@ pub(crate) fn open(
     let settings = preferences(cx);
     crate::unc::configure(&settings);
     let placement = placement(&settings, cx);
-    show(launch, ask, placement, reply, startup, cx);
+    show(launch, ask, placement, reply, startup, None, cx);
+}
+
+/// Opens an empty window as a tab of another one.
+pub(super) fn open_tab(front: AnyWindowHandle, disable_extensions: bool, cx: &mut App) {
+    let open = (cx.try_global::<Windows>()).map_or(&[][..], |windows| &windows.open);
+    let open = open.iter().find(|open| open.handle == front);
+    // A tab is where the others are, also in full screen.
+    let place = open.and_then(|open| open.saved.placement.clone());
+    let place = place.map(|place| {
+        let mut place = place.with_mode(Mode::Windowed);
+        place.on_top = false;
+        place
+    });
+    let launch = Launch::empty(disable_extensions);
+    show(
+        launch,
+        Default::default(),
+        place,
+        None,
+        None,
+        Some(front),
+        cx,
+    );
 }
 
 /// The other windows, for what all windows of a profile share.
@@ -337,14 +360,22 @@ fn show(
     placement: Option<Placement>,
     reply: Option<Reply>,
     startup: Option<std::fs::File>,
+    tab_of: Option<AnyWindowHandle>,
     cx: &mut App,
 ) {
     let on_top = placement.as_ref().is_some_and(|place| place.on_top);
+    // The other tabs would leave full screen with this one.
+    let joins = tab_of.is_none() && !is_first(cx) && frame::tabs::always(cx);
+    let placement = placement.map(|place| match place.mode {
+        Mode::FullScreen if joins => place.with_mode(Mode::Windowed),
+        _ => place,
+    });
     let base = match placement {
         Some(place) => place.options(None, cx),
         None => WindowOptions {
             focus: true,
             window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, usual(), cx))),
+            tabbing_identifier: frame::tabs::group(cx),
             ..Default::default()
         },
     };
@@ -397,6 +428,9 @@ fn show(
         if recorded {
             register(&view, w, cx);
         }
+        if let Some(front) = tab_of {
+            frame::tabs::join(front, w, cx);
+        }
         if on_top {
             let view = view.downgrade();
             frame::on_top::set(true, w, cx, move |w, cx| {
@@ -409,6 +443,10 @@ fn show(
         view
     })
     .detach_and_log_err(cx);
+}
+
+fn is_first(cx: &App) -> bool {
+    (cx.try_global::<Windows>()).is_none_or(|windows| windows.open.is_empty())
 }
 
 fn register(view: &Entity<Workbench>, w: &mut Window, cx: &mut App) {

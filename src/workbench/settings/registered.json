@@ -977,6 +977,7 @@
 "window.menuBarVisibility": {"scope":"application","default":"classic","without":["mac"]},
 "window.menuStyle": {"scope":"application","default":"inherit","mac":{"default":"native"}},
 "window.nativeFullScreen": {"scope":"application","default":true,"without":["windows","linux"]},
+"window.nativeTabs": {"scope":"application","default":false,"without":["windows","linux"]},
 "window.newWindowDimensions": {"scope":"application","default":"default"},
 "window.openFilesInNewWindow": {"scope":"application","default":"off"},
 "window.openFoldersInNewWindow": {"scope":"application","default":"default"},

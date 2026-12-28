@@ -1,6 +1,6 @@
 # Code GPUI roadmap
 
-**Current release** [0.830.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.831.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 This page says [what works and what is missing](#what-works-today), and [what nobody has seen working yet](#behavior-still-to-verify).
 
@@ -40,8 +40,8 @@ The calls above are for extensions. A [second list](host/protocol/parity.md) com
 <!-- parity:start -->
 | Code OSS 1.150.0 | Known by name | Missing |
 | --- | ---: | ---: |
-| Commands | 1941/1950 (99.5%) | 9 |
-| Settings | 1040/1066 (97.6%) | 26 |
+| Commands | 1947/1950 (99.8%) | 3 |
+| Settings | 1041/1066 (97.7%) | 25 |
 <!-- parity:end -->
 
 Known means that the app has the command, or reads the setting. It can still behave differently. The guides in [docs](docs) say where. The list has a reason for most of the names that are missing.
@@ -58,6 +58,7 @@ What comes first is at the top.
 
 ## Recent milestones
 
+- [x] **0.831** · On macOS, windows can be [tabs of one window](docs/window.md#windows-as-tabs).
 - [x] **0.830** · On macOS and Linux, you can [zoom the whole window](docs/window.md#zoom-the-window), as on Windows.
 - [x] **0.829** · On macOS, you can [keep a window on top](docs/window.md#keep-a-window-on-top) of those of other apps.
 - [x] **0.828** · On macOS, [HTML files open in browser tabs](docs/browser.md#files), and pages have [developer tools](docs/browser.md#developer-tools).

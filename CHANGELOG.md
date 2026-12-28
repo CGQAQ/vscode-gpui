@@ -1,5 +1,15 @@
 # Milestones
 
+## 0.831.0
+
+On macOS, windows can be [tabs of one window](docs/window.md#windows-as-tabs).
+
+- Set `window.nativeTabs` to `true` and start Code GPUI again. The windows then have the title bar of macOS with its tabs.
+- **New Window Tab** opens an empty window beside this one. There are commands to go through the tabs, to make a window of a tab, and to merge all windows.
+- The settings of macOS decide if every new window becomes a tab.
+
+We could not try this on a Mac yet. Only its types were checked.
+
 ## 0.830.0
 
 On macOS and Linux, you can [zoom the whole window](docs/window.md#zoom-the-window), as on Windows.

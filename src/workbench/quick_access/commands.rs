@@ -230,6 +230,7 @@ impl Workbench {
                 && !(id == editor_types::AS_TEXT && self.compares_editors()))
             || matches!(id, auxiliary::COMPACT_ON | auxiliary::COMPACT_OFF)
             || frame::on_top::hidden(id)
+            || frame::tabs::hidden(id)
             || self.hides_bar_command(id)
             || tree_find::handles(id)
             || finder::is_local(id)

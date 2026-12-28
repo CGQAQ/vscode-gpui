@@ -93,7 +93,6 @@ export const reasons = [
   ['The text editor always joins cursors that meet.', 'editor.multiCursorMergeOverlapping'],
   ['It needs the console of Windows Terminal, which the app does not bring. It uses the one of Windows.', 'terminal.integrated.windowsReparentConsoleWindow'],
   ['A new file without a name has no other editor here, so the list would only have the language, which the line already offers.', 'workbench.editor.experimental.emptyEditorHintActions workbench.editor.experimental.emptyEditorHintOpenInMarkdownEditor'],
-  ['The app draws the title bar of its windows itself, and the library below it then hides the tabs of macOS.', 'window.nativeTabs workbench.action.mergeAllWindowTabs workbench.action.moveWindowTabToNewWindow workbench.action.newWindowTab workbench.action.showNextWindowTab workbench.action.showPreviousWindowTab workbench.action.toggleWindowTabsBar'],
   ['The text editor always leaves the same small space after the longest line.', 'editor.scrollBeyondLastColumn'],
   ['The window draws all its text in one way, which the system chooses.', 'terminal.integrated.fontRendering'],
   ['How wide a character of a terminal is comes from the tables of the library that reads its output.', 'terminal.integrated.unicodeVersion'],

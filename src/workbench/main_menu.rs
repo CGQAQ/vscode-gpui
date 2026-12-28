@@ -1,7 +1,10 @@
 //! The application menus, as `menus/table.txt` has them. macOS draws them
 //! itself. Other systems get the menu bar in `view/menu_bar.rs`.
 use super::*;
-use frame::on_top::{self, TOGGLE};
+use frame::{
+    on_top::{self, TOGGLE},
+    tabs,
+};
 use gpui::{App, Menu, MenuItem};
 use menus::items::{Facts, Items, PROFILE, Row};
 
@@ -96,16 +99,23 @@ pub(super) fn menus(mac: bool, facts: &Facts) -> Vec<Menu> {
     }
     for (title, name) in BAR {
         if mac && title == "Help" {
-            // The system adds the windows, if the menu has this name.
-            menus.push(Menu::new(locale::menu("Window")).items([
+            // The system adds the windows, if the menu has this name, and most
+            // commands for tabs.
+            let mut items = vec![
                 MenuItem::action(say("Minimize"), Minimize),
                 MenuItem::action(say("Zoom"), Zoom),
                 item("Always on Top", TOGGLE).checked(facts.on.contains(&TOGGLE)),
                 line(),
                 item("Switch Window…", windows::SWITCH),
+            ];
+            if !tabs::hidden(tabs::NEW) {
+                items.push(item("New Tab", tabs::NEW));
+            }
+            items.extend([
                 line(),
                 MenuItem::action(say("Bring All to Front"), BringAllToFront),
-            ]));
+            ]);
+            menus.push(Menu::new(locale::menu("Window")).items(items));
         }
         menus.push(Menu::new(locale::menu(title)).items(rows(name, facts)));
     }

@@ -6936,6 +6936,12 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ),
     (frame::on_top::ON, "View: Turn On Always on Top", ""),
     (frame::on_top::OFF, "View: Turn Off Always on Top", ""),
+    (frame::tabs::NEW, "New Window Tab", ""),
+    (frame::tabs::PREVIOUS, "Show Previous Window Tab", ""),
+    (frame::tabs::NEXT, "Show Next Window Tab", ""),
+    (frame::tabs::MOVE, "Move Window Tab to New Window", ""),
+    (frame::tabs::MERGE, "Merge All Windows", ""),
+    (frame::tabs::BAR, "Toggle Window Tabs Bar", ""),
     (frame::ABOUT, "Help: About", ""),
     (help::GUIDE, "Help: Documentation", ""),
     (
