@@ -59,9 +59,9 @@
     <key>CFBundleInfoDictionaryVersion</key>
     <string>6.0</string>
     <key>CFBundleShortVersionString</key>
-    <string>0.825.0</string>
+    <string>0.826.0</string>
     <key>CFBundleVersion</key>
-    <string>0.825.0</string>
+    <string>0.826.0</string>
     <key>NSHighResolutionCapable</key>
     <true/>
     <key>NSAppTransportSecurity</key>
@@ -75,8 +75,10 @@
     <string>Copyright (c) 2026, CGQAQ. BSD 3-Clause License</string>
     <key>NSAppleEventsUsageDescription</key>
     <string>A program in Code GPUI wants to control another application.</string>
+    <key>NSCameraUsageDescription</key>
+    <string>A web page in a browser tab can use your camera after you allow it for its site.</string>
     <key>NSMicrophoneUsageDescription</key>
-    <string>A speech extension may use your microphone for dictation or keyword recognition when you start a listening session.</string>
+    <string>A speech extension may use your microphone for dictation or keyword recognition when you start a listening session. A web page in a browser tab can use it after you allow it for its site.</string>
     <key>NSPrincipalClass</key>
     <string>NSApplication</string>
     <key>LSApplicationCategoryType</key>

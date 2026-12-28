@@ -1,5 +1,18 @@
 # Milestones
 
+## 0.826.0
+
+On macOS, pages in [browser tabs](docs/browser.md) can do what they already can on Windows.
+
+- A page can [save files](docs/browser.md#downloads), and links to files that a browser can't show do so too. Code GPUI asks first, and then you choose the place.
+- A page can ask for your [camera and microphone](docs/browser.md#permissions). **Browser: Site Permissions** shows and changes your answers.
+- A page can show messages and ask for a text. They say which site they are from.
+- Sites that ask for a [name and a password](docs/browser.md#messages-and-sign-ins) before they show anything get a dialog.
+- **Cmd+click** or the middle button of the mouse opens a link behind the page.
+- A page that closes itself closes its tab.
+
+We could not try this on a Mac yet. Only its types were checked. The names of saved files have tests on Windows.
+
 ## 0.825.0
 
 On macOS, browser tabs [say why a page can't be loaded](docs/browser.md#pages-that-dont-load), as on Windows. Until now, the tab stayed as it was.

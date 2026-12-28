@@ -26,6 +26,13 @@ impl Right {
         Self::Notifications,
     ];
 
+    /// What the pages of this system can ask for.
+    pub fn offered() -> impl Iterator<Item = Self> {
+        let devices = [Self::Camera, Self::Microphone];
+        let all = Self::ALL.into_iter();
+        all.filter(move |right| cfg!(windows) || devices.contains(right))
+    }
+
     /// Sites have it as long as nobody takes it away.
     pub fn is_free(self) -> bool {
         self == Self::Sensors

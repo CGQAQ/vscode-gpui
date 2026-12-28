@@ -11,9 +11,14 @@ mod certificates;
 #[cfg(windows)]
 #[path = "edge.rs"]
 mod edge;
+#[cfg(any(test, target_os = "macos"))]
+#[path = "places.rs"]
+mod places;
 #[cfg(target_os = "macos")]
 #[path = "webkit.rs"]
 mod webkit;
+#[cfg(target_os = "macos")]
+pub(super) use webkit::asks;
 
 pub fn browser_url(input: &str) -> Result<String> {
     if input == "about:blank" {
@@ -482,14 +487,9 @@ mod native {
             #[cfg(target_os = "macos")]
             let builder = {
                 ensure!(files.is_none(), "Files in browser tabs require Windows");
-                WebViewBuilder::new()
-                    .with_webview_configuration(storage.store.configuration()?)
-                    // Questions about downloads need Windows.
-                    .with_download_started_handler(|_, _| false)
+                WebViewBuilder::new().with_webview_configuration(storage.store.configuration()?)
             };
             let title = reporter.clone();
-            #[cfg(target_os = "macos")]
-            let open = reporter.clone();
             let own = files.clone();
             let view = Rc::new(
                 builder
@@ -499,13 +499,8 @@ mod native {
                     .with_background_color((31, 31, 31, 255))
                     .with_back_forward_navigation_gestures(true)
                     .with_navigation_handler(move |url| stays(own.as_ref(), &url))
-                    .with_new_window_req_handler(move |_url, _| {
+                    .with_new_window_req_handler(|_, _| {
                         // A window of its own would be outside of the editor.
-                        #[cfg(target_os = "macos")]
-                        open.ask(Ask::Open {
-                            url: _url,
-                            behind: false,
-                        });
                         NewWindowResponse::Deny
                     })
                     .with_document_title_changed_handler(move |text| {

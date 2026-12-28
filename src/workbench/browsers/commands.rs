@@ -87,7 +87,7 @@ pub(in crate::workbench) fn handles(id: &str) -> bool {
 pub(super) fn offers(id: &str) -> bool {
     let windows = matches!(
         id,
-        TOOLS | RIGHTS | DEVICE | MOBILE | PRESET | USER_AGENT | DEVICE_RESET | OPEN_FILE | FOLLOW
+        TOOLS | DEVICE | MOBILE | PRESET | USER_AGENT | DEVICE_RESET | OPEN_FILE | FOLLOW
     ) || devices::handles(id);
     HERE && (cfg!(windows) || !windows)
 }

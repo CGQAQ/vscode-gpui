@@ -1,22 +1,26 @@
 //! How the loads of a browser tab go: where a page may lead, what went wrong,
 //! and certificates that are not valid. Wry tells none of this on macOS.
-use super::super::{Files, Phase, Trust, certificates, now, stays};
-use super::*;
-use crate::webview::{Certificate, Failure, Reporter};
+use super::{
+    super::{Files, Phase, Trust, certificates, now, stays},
+    downloads,
+    panels::{Panels, Place, Reply, keys},
+    sign_in, *,
+};
+use crate::webview::{Ask, Certificate, Failure, Reporter};
 use block2::DynBlock;
 use objc2::{
     ClassType, DefinedClass, MainThreadOnly, define_class, msg_send,
     runtime::{AnyObject, NSObject, NSObjectProtocol, ProtocolObject},
 };
 use objc2_foundation::{
-    NSDictionary, NSError, NSKeyValueChangeKey, NSKeyValueObservingOptions, NSNumber,
-    NSObjectNSKeyValueObserverRegistration, NSURLAuthenticationChallenge,
-    NSURLAuthenticationMethodServerTrust, NSURLCredential, NSURLSessionAuthChallengeDisposition,
-    NSUnderlyingErrorKey,
+    NSDictionary, NSError, NSHTTPURLResponse, NSKeyValueChangeKey, NSKeyValueObservingOptions,
+    NSNumber, NSObjectNSKeyValueObserverRegistration, NSURLAuthenticationChallenge,
+    NSURLAuthenticationMethodServerTrust, NSURLCredential, NSURLResponse,
+    NSURLSessionAuthChallengeDisposition, NSUnderlyingErrorKey,
 };
 use objc2_security::{SecCertificate, SecTrust};
 use objc2_web_kit::{
-    WKNavigation, WKNavigationAction, WKNavigationActionPolicy, WKNavigationDelegate,
+    WKDownload, WKNavigation, WKNavigationAction, WKNavigationActionPolicy, WKNavigationDelegate,
     WKNavigationResponse, WKNavigationResponsePolicy, WKWebView,
 };
 use std::{
@@ -37,6 +41,7 @@ struct State {
     files: Option<Files>,
     trust: Rc<Trust>,
     reporter: Reporter,
+    panels: Retained<Panels>,
     /// The one of Wry. It runs the scripts that came before the first page.
     before: Option<Retained<ProtocolObject<dyn WKNavigationDelegate>>>,
     /// The load that counts. Others were given up for it.
@@ -56,6 +61,24 @@ pub fn address(view: &WKWebView) -> Option<String> {
     // SAFETY: This is the UI thread.
     let url = unsafe { view.URL() }?.absoluteString()?;
     Some(url.to_string()).filter(|url| !url.is_empty())
+}
+
+/// Where a click leads.
+pub fn link(action: &WKNavigationAction) -> Option<String> {
+    // SAFETY: This is the UI thread.
+    let url = unsafe { action.request() }.URL()?.absoluteString()?;
+    Some(url.to_string())
+}
+
+/// Whether a site wants a page or a picture to be saved instead of shown.
+fn is_attached(response: &NSURLResponse) -> bool {
+    let name = NSString::from_str("Content-Disposition");
+    let web = response.downcast_ref::<NSHTTPURLResponse>();
+    let kind = web.and_then(|web| web.valueForHTTPHeaderField(&name));
+    kind.is_some_and(|kind| {
+        let kind = kind.to_string().trim_start().to_ascii_lowercase();
+        kind.starts_with("attachment")
+    })
 }
 
 /// What the system calls the reason, if a connection could not be made.
@@ -129,10 +152,7 @@ define_class!(
             action: &WKNavigationAction,
             answer: &DynBlock<dyn Fn(WKNavigationActionPolicy)>,
         ) {
-            answer.call((match self.may_lead(action) {
-                true => WKNavigationActionPolicy::Allow,
-                false => WKNavigationActionPolicy::Cancel,
-            },));
+            answer.call((self.policy(action),));
         }
 
         #[unsafe(method(webView:decidePolicyForNavigationResponse:decisionHandler:))]
@@ -143,16 +163,28 @@ define_class!(
             answer: &DynBlock<dyn Fn(WKNavigationResponsePolicy)>,
         ) {
             // SAFETY: This is the UI thread.
-            answer.call((match unsafe { response.canShowMIMEType() } {
+            let shows = unsafe { response.canShowMIMEType() && !is_attached(&response.response()) };
+            answer.call((match shows {
                 true => WKNavigationResponsePolicy::Allow,
-                false => WKNavigationResponsePolicy::Cancel,
+                false => WKNavigationResponsePolicy::Download,
             },));
+        }
+
+        #[unsafe(method(webView:navigationAction:didBecomeDownload:))]
+        fn saves_link(&self, _: &WKWebView, _: &WKNavigationAction, download: &WKDownload) {
+            downloads::save(download, &self.ivars().reporter);
+        }
+
+        #[unsafe(method(webView:navigationResponse:didBecomeDownload:))]
+        fn saves_page(&self, _: &WKWebView, _: &WKNavigationResponse, download: &WKDownload) {
+            downloads::save(download, &self.ivars().reporter);
         }
 
         #[unsafe(method(webView:didStartProvisionalNavigation:))]
         fn starts(&self, view: &WKWebView, load: Option<&WKNavigation>) {
             self.ivars().current.set(place(load));
             self.ivars().seen.borrow_mut().clear();
+            self.ivars().panels.listen();
             self.loads(view);
         }
 
@@ -206,19 +238,30 @@ define_class!(
         #[unsafe(method(webView:didReceiveAuthenticationChallenge:completionHandler:))]
         fn is_asked(
             &self,
-            _: &WKWebView,
+            view: &WKWebView,
             challenge: &NSURLAuthenticationChallenge,
             answer: &DynBlock<dyn Fn(NSURLSessionAuthChallengeDisposition, *mut NSURLCredential)>,
         ) {
-            match self.exception(challenge) {
-                Some(credential) => answer.call((
-                    NSURLSessionAuthChallengeDisposition::UseCredential,
-                    Retained::as_ptr(&credential).cast_mut(),
-                )),
-                None => answer.call((
-                    NSURLSessionAuthChallengeDisposition::PerformDefaultHandling,
-                    ptr::null_mut(),
-                )),
+            let answer = answer.copy();
+            let answer = Reply::new(move |credential: Option<Retained<NSURLCredential>>| {
+                match credential {
+                    Some(credential) => answer.call((
+                        NSURLSessionAuthChallengeDisposition::UseCredential,
+                        Retained::as_ptr(&credential).cast_mut(),
+                    )),
+                    None => answer.call((
+                        NSURLSessionAuthChallengeDisposition::PerformDefaultHandling,
+                        ptr::null_mut(),
+                    )),
+                }
+            });
+            // A picture of another site gets no name and no password.
+            let space = challenge.protectionSpace();
+            let own = host(&self.ivars().url.borrow());
+            let own = own.is_some_and(|own| own.trim_matches(['[', ']']) == space.host().to_string());
+            match sign_in::is_wanted(challenge) && (own || space.isProxy()) {
+                true => sign_in::ask(view, challenge, answer),
+                false => answer.give(self.exception(challenge)),
             }
         }
     }
@@ -235,22 +278,26 @@ impl Watcher {
         self.tell(Phase::Loading(url));
     }
 
-    /// Whether a page may lead there. Its frames can show whatever they want,
-    /// and a new window asks for itself.
-    fn may_lead(&self, action: &WKNavigationAction) -> bool {
+    /// Where a page may lead. Its frames can show whatever they want, and a new
+    /// window asks for itself.
+    fn policy(&self, action: &WKNavigationAction) -> WKNavigationActionPolicy {
         // SAFETY: This is the UI thread.
-        unsafe {
-            if action.shouldPerformDownload() {
-                return false;
-            }
-            if !action
-                .targetFrame()
-                .is_some_and(|frame| frame.isMainFrame())
-            {
-                return true;
-            }
-            let url = action.request().URL().and_then(|url| url.absoluteString());
-            url.is_some_and(|url| stays(self.ivars().files.as_ref(), &url.to_string()))
+        let (saves, frame) = unsafe { (action.shouldPerformDownload(), action.targetFrame()) };
+        let url = link(action);
+        if saves {
+            return WKNavigationActionPolicy::Download;
+        }
+        if let (Some(place), Some(url)) = (keys(action), &url) {
+            let behind = place == Place::Behind;
+            let url = url.clone();
+            self.ivars().reporter.ask(Ask::Open { url, behind });
+            return WKNavigationActionPolicy::Cancel;
+        }
+        // SAFETY: This is the UI thread.
+        let main = frame.is_some_and(|frame| unsafe { frame.isMainFrame() });
+        match !main || url.is_some_and(|url| stays(self.ivars().files.as_ref(), &url)) {
+            true => WKNavigationActionPolicy::Allow,
+            false => WKNavigationActionPolicy::Cancel,
         }
     }
 
@@ -347,6 +394,7 @@ impl Loads {
         trust: Rc<Trust>,
         reporter: &Reporter,
     ) -> Result<Self> {
+        let panels = Panels::attach(&view, reporter)?;
         let main = MainThreadMarker::new().context("Expected the UI thread")?;
         // SAFETY: This is the UI thread. WebKit does not keep the delegate, and
         // `Drop` ends the watch before it goes away.
@@ -355,6 +403,7 @@ impl Loads {
                 files,
                 trust,
                 reporter: reporter.clone(),
+                panels,
                 before: view.navigationDelegate(),
                 current: Cell::new(ptr::null()),
                 url: RefCell::default(),

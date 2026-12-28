@@ -33,7 +33,7 @@ While a page loads, the reload button stops it. A click on that button with Alt 
 
 ## Tabs
 
-A link that wants a new window gets a tab next to its page. On Windows, Ctrl+click a link to open it behind the page. A page can open tabs only when you click.
+A link that wants a new window gets a tab next to its page. Ctrl+click a link (Cmd+click on macOS) to open it behind the page. A page can open tabs only when you click.
 
 On Windows, right-click a page for its menu: open or copy links and pictures, and cut, copy and paste in fields. On macOS WebKit shows a menu of its own. Right-click a browser tab to duplicate it or to close all browser tabs of the group.
 
@@ -91,17 +91,23 @@ On macOS 13 the data only lasts until you quit Code GPUI, as WebKit can't keep i
 
 ## Permissions
 
-This works on Windows only. On macOS a page never gets your camera or microphone.
-
 A page has to ask before it uses your location, camera, microphone or clipboard, or shows notifications. **Allow** and **Block** count for the whole site from then on. **Cancel** says no until you load the page again.
 
 **Browser: Site Permissions** lists what the site of the page may do. Use the buttons of a row to allow or block something, or to go back to the question. Then choose **Save Changes** or press Enter.
 
 Pages can't use devices such as USB, serial ports or Bluetooth.
 
+On macOS a page can ask for the camera and the microphone only, and gets nothing else of this list. The first time, macOS asks too whether Code GPUI may use them.
+
+## Messages and sign-ins
+
+A page can show a message or ask for something. The page waits until you answer. On macOS its second message offers to show no more of them, until another page comes.
+
+If a site asks for a name and a password, a dialog opens. It says so if others in the network could read the password. Code GPUI doesn't keep either.
+
 ## Downloads
 
-When a page wants to save a file, Code GPUI asks you first, with the name, size and site. Then you choose the place. A message tells you when the file is there. This works on Windows only.
+When a page wants to save a file, Code GPUI asks you first, with the name, size and site. Then you choose the place. A message tells you when the file is there. On macOS a file that is not complete has a name that ends in `.part`.
 
 ## History and favorites
 
@@ -131,4 +137,4 @@ If the certificate of a site is not valid, the page stays closed. The tab shows 
 
 ## What a page can't do
 
-A page has no access to the editor, to extensions or to files. It can't open windows without a click, and it can't save files without a question. On macOS it can't save files at all. The [guide to pages in tabs](built-in-extensions.md#pages-in-a-tab) shows how to choose what opens an address.
+A page has no access to the editor, to extensions or to files. It can't open windows without a click, and it can't save files without a question. The [guide to pages in tabs](built-in-extensions.md#pages-in-a-tab) shows how to choose what opens an address.

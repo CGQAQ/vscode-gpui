@@ -7,9 +7,20 @@ use objc2_foundation::{NSBundle, NSDate, NSProcessInfo, NSString, NSUUID, ns_str
 use objc2_web_kit::{WKWebViewConfiguration, WKWebsiteDataStore};
 use std::cell::OnceCell;
 
+#[path = "webkit/downloads.rs"]
+mod downloads;
 #[path = "webkit/loads.rs"]
 mod loads;
+#[path = "webkit/panels.rs"]
+mod panels;
+#[path = "webkit/sign_in.rs"]
+mod sign_in;
 pub(super) use loads::{Loads, address};
+
+/// Whether this answers for a browser tab.
+pub fn asks(delegate: &objc2::runtime::AnyObject) -> bool {
+    delegate.downcast_ref::<panels::Panels>().is_some()
+}
 
 /// Where sites store data. All tabs with the same storage share it.
 #[derive(Default)]

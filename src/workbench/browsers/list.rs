@@ -195,7 +195,7 @@ impl Workbench {
     }
 
     fn right_rows(&self, site: &Site) -> Vec<Row> {
-        let rows = Right::ALL.into_iter().map(|right| {
+        let rows = Right::offered().map(|right| {
             let store = &self.browsers.store;
             let stored = store.right(&site.shared.key, &site.origin, right);
             let decision = site.changes.get(&right).copied().unwrap_or(stored);

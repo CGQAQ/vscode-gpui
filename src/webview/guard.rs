@@ -34,7 +34,13 @@ pub fn guard(view: &WKWebView) -> Result<()> {
         preferences.setJavaScriptCanOpenWindowsAutomatically(false);
         view.UIDelegate()
     };
-    keep_devices((*delegate.context("The page has no delegate")?).as_ref())
+    let delegate = delegate.context("The page has no delegate")?;
+    let delegate: &AnyObject = (*delegate).as_ref();
+    // Browser tabs ask the user, and their class answers for no other page.
+    match super::browser::asks(delegate) {
+        true => Ok(()),
+        false => keep_devices(delegate),
+    }
 }
 
 /// Answer in place of wry, in every page of the app from now on.
