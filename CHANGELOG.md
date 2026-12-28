@@ -1,5 +1,16 @@
 # Milestones
 
+## 0.810.0
+
+Code GPUI [signs in to a proxy](docs/network.md#sign-in-to-a-proxy) once, for extensions, for the search on Open VSX and for new versions of the app. Until now only extensions could sign in, and the question came again for each connection.
+
+- Windows and macOS can remember the password for the next start.
+- On Windows, your account can answer without a password. This was only for some requests of extensions on macOS before.
+- It works for proxies of the system and for all proxies that start with `http`. Extensions that run in a process of their own can sign in as well.
+- Extensions on another computer have a question of their own. They never get a password that you typed for this computer.
+
+The checks sign in to a proxy on the same computer with a password, and on Windows also with the account. Nobody has tried the proxy of a company, or an account on macOS or Linux yet.
+
 ## 0.809.0
 
 Code GPUI uses the [proxy of your system](docs/network.md#use-a-proxy), as VS Code does. Until now you had to write it into the settings or into an environment variable.

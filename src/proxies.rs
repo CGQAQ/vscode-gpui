@@ -1,14 +1,18 @@
 //! The proxy that a connection to the internet goes through. The user can
 //! name one in the settings or in the environment. Otherwise it is the one
 //! that the system knows, as in a browser.
+pub mod account;
+pub mod sign_in;
+mod tunnel;
 #[cfg(windows)]
 mod windows;
 #[cfg(any(test, not(windows)))]
 mod words;
 
 use serde_json::Value;
+use sign_in::Wanted;
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     net::IpAddr,
     sync::{
         Arc, Mutex, OnceLock,
@@ -17,6 +21,7 @@ use std::{
     },
     time::{Duration, Instant},
 };
+pub use tunnel::client;
 use ureq::{
     Body, Error, Proxy,
     http::Response,
@@ -338,14 +343,26 @@ pub struct Choice {
     without: Vec<String>,
     /// Whether the certificates of the system count.
     certificates: bool,
+    /// What every proxy gets to hear.
+    authorization: String,
+    /// These may know the account of the user.
+    accounts: HashSet<String>,
+    /// The name of the proxy in the directory of a company.
+    principal: String,
 }
 
 impl Choice {
     pub fn new(user: &Value) -> Self {
         let without = user["http.noProxy"].as_array();
         let without = without.into_iter().flatten().filter_map(Value::as_str);
+        let text = |key: &str| user[key].as_str().unwrap_or_default().trim().to_owned();
+        let accounts = user["http.proxyKerberosAllowedProxies"].as_array();
+        let accounts = accounts.into_iter().flatten().filter_map(Value::as_str);
         Self {
-            proxy: user["http.proxy"].as_str().unwrap_or_default().into(),
+            authorization: text("http.proxyAuthorization"),
+            accounts: accounts.map(str::to_ascii_lowercase).collect(),
+            principal: text("http.proxyKerberosServicePrincipal"),
+            proxy: text("http.proxy"),
             without: without.map(str::to_ascii_lowercase).collect(),
             certificates: user["http.systemCertificates"] != false,
         }
@@ -369,7 +386,7 @@ impl Choice {
         if without.iter().any(|rule| is_left_out(rule.trim(), url)) {
             return vec![None];
         }
-        let named = Some(self.proxy.trim().to_owned()).filter(|proxy| !proxy.is_empty());
+        let named = Some(self.proxy.clone()).filter(|proxy| !proxy.is_empty());
         let named = named
             .or_else(|| env("https_proxy"))
             .or_else(|| env("http_proxy"))
@@ -460,7 +477,8 @@ fn certificates() -> RootCerts {
 }
 
 /// Send a request on the ways that the user or the system has for its address.
-/// `ask` sends it once, with a proxy and the certificates to trust.
+/// `ask` sends it once, with a proxy and the certificates to trust. If a proxy
+/// wants a sign-in, this waits for the user.
 pub fn send(
     url: &Url,
     choice: &Choice,
@@ -471,7 +489,7 @@ pub fn send(
     let trusting = |certificates| TlsConfig::builder().root_certs(certificates).build();
     let mut ways = choice.ways(url, variable);
     let last = ways.pop().flatten();
-    let mut once = |way: Option<Proxy>| {
+    let mut try_once = |way: Option<Proxy>| {
         if choice.certificates && NEEDED.load(Ordering::Relaxed) {
             return ask(way, trusting(certificates()));
         }
@@ -482,6 +500,16 @@ pub fn send(
         let answer = ask(way, trusting(certificates()));
         NEEDED.fetch_or(answer.is_ok(), Ordering::Relaxed);
         answer
+    };
+    let mut once = |way: Option<Proxy>| loop {
+        let answer = try_once(way.clone());
+        let wanted = match &answer {
+            Err(Error::Other(error)) => error.downcast_ref::<Wanted>(),
+            _ => None,
+        };
+        if !wanted.is_some_and(sign_in::ask) {
+            return answer;
+        }
     };
     for way in ways {
         let answer = once(way);

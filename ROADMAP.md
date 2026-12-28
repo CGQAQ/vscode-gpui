@@ -1,6 +1,6 @@
 # Code GPUI roadmap
 
-**Current release** [0.809.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.810.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 This page says [what works and what is missing](#what-works-today), and [what nobody has seen working yet](#behavior-still-to-verify).
 
@@ -58,6 +58,7 @@ What comes first is at the top.
 
 ## Recent milestones
 
+- [x] **0.810** · [Sign in to a proxy](docs/network.md#sign-in-to-a-proxy) once, with a password or your account, for extensions, Open VSX and new versions.
 - [x] **0.809** · [The proxy of the system](docs/network.md#use-a-proxy), also with a script, for extensions, Open VSX and new versions.
 - [x] **0.808** · [Drag files](docs/explorer.md#copy-move-and-drop) and [text](docs/selecting.md#move-and-copy-text) to other programs, and text from there into an editor.
 - [x] **0.807** · [Suggested changes in other files](docs/suggestions.md#accept-changes-elsewhere), which **Tab** opens.
@@ -654,7 +655,7 @@ The tests pass for all of this, or there is no test. No person has seen it work.
 - [ ] **Installers** — The setup program and the disk image on a computer that never had the app, and an update from one version to the next. The recent folders in the menu of the app's icon also need an installed app.
 - [ ] **Keyboards** — Input methods for Chinese, Japanese and Korean on Windows. Shortcuts of Shift and a symbol on layouts other than US, on macOS and Linux.
 - [ ] **Screen readers** — The names and announcements are there, but no real screen reader has read them.
-- [ ] **Servers** — Fetch and push over SSH and HTTPS, signing in to an MCP server or a company account, the [proxy of the system](docs/network.md#use-a-proxy) on macOS and Linux, and a [Kerberos proxy](docs/network.md#kerberos-on-macos). The tests use folders and servers on the same computer.
+- [ ] **Servers** — Fetch and push over SSH and HTTPS, signing in to an MCP server or a company account, the [proxy of the system](docs/network.md#use-a-proxy) on macOS and Linux, and a [proxy of a company](docs/network.md#your-account) that wants to know your account. The tests use folders and servers on the same computer.
 - [ ] **Sound** — Dictation and reading aloud with a real microphone and speaker.
 - [ ] **Large extensions** — Claude Code starts up to the page where you sign in. What comes after that is open. So are [workers](host/README.md#workers-in-pages) made of modules in pages of extensions.
 - [ ] **Other computers** — In the tests, a server on the same computer stands for [another one](docs/remote.md). A server on Linux, a slow network, and a published extension that connects are open. So are the `code` command and Git with a released server, and published extensions that [provide a folder](docs/virtual-folders.md).

@@ -1,14 +1,11 @@
 import { Transform } from 'node:stream';
-import { withoutProxyAuthorization } from '../proxy-auth.mjs';
 import { canChallenge } from './device.mjs';
 export { discoverDevice, deviceGrant, enterpriseProviderId, enterpriseFlow } from './device.mjs';
 
 const cap = 4 * 1024 * 1024;
 
-// Inspection has its own consent and cancellation lifetime. A nested
-// CONNECT challenge must not start a separate credential prompt.
 export function fetchMcp(id, url, init) {
-  return withoutProxyAuthorization(() => fetch(url, init))
+  return fetch(url, init)
     .then(response => checkedResponse(response, id, url, init));
 }
 

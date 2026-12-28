@@ -424,6 +424,13 @@ fn register(view: &Entity<Workbench>, w: &mut Window, cx: &mut App) {
     save_soon(cx);
 }
 
+/// Workflows make their window themselves. This one can get questions.
+#[cfg(feature = "smoke")]
+pub(super) fn enter(view: &Entity<Workbench>, w: &mut Window, cx: &mut App) {
+    cx.default_global::<Windows>();
+    register(view, w, cx);
+}
+
 /// The profile of the window that was used last.
 pub(super) fn last_profile(cx: &App) -> Option<profiles::Held> {
     let last = cx.try_global::<Windows>()?.open.last()?;

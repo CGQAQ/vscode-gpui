@@ -7,14 +7,14 @@ use std::sync::{Arc, atomic::AtomicBool};
 
 /// Why a command ends early.
 #[derive(Debug)]
-pub(super) enum Stop {
+pub(in crate::workbench) enum Stop {
     /// Somebody chose Cancel, or there is nothing to do.
     Quiet,
     Say(&'static str, String),
     Failed(Failure),
 }
 
-pub(super) type Step<T = ()> = std::result::Result<T, Stop>;
+pub(in crate::workbench) type Step<T = ()> = std::result::Result<T, Stop>;
 
 impl Stop {
     pub fn info<T>(text: impl Into<String>) -> Step<T> {
@@ -26,7 +26,7 @@ impl Stop {
     }
 }
 
-pub(super) struct Flow {
+pub(in crate::workbench) struct Flow {
     app: WeakEntity<Workbench>,
     cx: AsyncWindowContext,
     pub root: PathBuf,

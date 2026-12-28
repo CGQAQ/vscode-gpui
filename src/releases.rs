@@ -73,15 +73,15 @@ impl Source {
     }
 
     fn get(&self, url: &Url) -> Result<Response<Body>, Problem> {
-        let agent: ureq::Agent = ureq::Agent::config_builder()
+        let agent = ureq::Agent::config_builder()
             .user_agent(concat!("Code-GPUI/", env!("CARGO_PKG_VERSION")))
             .https_only(!self.local)
             .http_status_as_error(false)
             .max_redirects(0)
             .timeout_connect(Some(Duration::from_secs(10)))
             .timeout_per_read(Some(Duration::from_secs(30)))
-            .build()
-            .into();
+            .build();
+        let agent = proxies::client(agent);
         let mut url = url.clone();
         for _ in 0..=4 {
             if !self.allows(&url) {

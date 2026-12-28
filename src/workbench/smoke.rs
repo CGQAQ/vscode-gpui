@@ -1383,6 +1383,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = system_proxy_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_PROXY_AUTH_PROBE").is_some() {
+        let launch = proxy_auth_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_SITES_PROBE").is_some() {
         let launch = sites_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -2281,18 +2285,6 @@ pub(crate) fn run(cx: &mut App) {
             .extensions
             .push(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/scm-fixture"));
     }
-    if std::env::var_os("CODE_GPUI_PROXY_AUTH_PROBE").is_some() {
-        let state = root.with_file_name("proxy-smoke-state");
-        fs::create_dir_all(&state).unwrap();
-        fs::write(
-            state.join("settings.json"),
-            r#"{"http.proxy":"https://relay.invalid:8443","http.systemCertificates":false}"#,
-        )
-        .unwrap();
-        launch.extensions =
-            vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/proxy-auth-fixture")];
-        modal::install(cx);
-    }
     if std::env::var_os("CODE_GPUI_MANAGED_PROBE").is_some() {
         launch.extensions =
             vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/managed-fixture")];
@@ -2683,6 +2675,8 @@ mod brackets_probe;
 mod breakpoints_probe;
 #[path = "smoke/color_samples.rs"]
 mod color_samples;
+#[path = "smoke/proxy_auth.rs"]
+mod proxy_auth_probe;
 #[path = "smoke/system_proxy.rs"]
 mod system_proxy_probe;
 // It looks into its pages as only WebView2 can.
@@ -3856,6 +3850,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_SYSTEM_PROXY_PROBE").is_some() {
         system_proxy_probe::exercise(&view, cx, draw).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_PROXY_AUTH_PROBE").is_some() {
+        proxy_auth_probe::exercise(handle, &view, cx, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_ACCOUNTS_PROBE").is_some() {
@@ -8429,43 +8427,6 @@ async fn exercise(
         wait_for!(|a: &Workbench, _: &App| a.gutters.idle());
         println!(
             "Verified native change markers, overview ruler, keyboard navigation and settings."
-        );
-        return;
-    }
-    if std::env::var_os("CODE_GPUI_PROXY_AUTH_PROBE").is_some() {
-        wait_for!(|app: &Workbench, _: &App| app.is_loaded("local.proxy-auth"));
-        view.read_with(cx, |app, _| {
-            app.send(json!({"type":"command","id":"test.proxyAuth","args":["native"]}))
-        });
-        for (field, keys) in [
-            ("username", &["s", "a", "m", "p", "l", "e"][..]),
-            ("password", &["e", "x", "a", "m", "p", "l", "e"][..]),
-        ] {
-            wait_for!(
-                |app: &Workbench, cx: &App| app.query.read(cx).presentation().is_masked()
-                    && matches!(&app.picker,Some(Picker::Extension{title:Some(title),items:None,..}) if title.contains(field))
-            );
-            for &key_name in keys {
-                key(cx, key_name);
-            }
-            view.read_with(cx, |app, cx| {
-                let query = app.query.read(cx);
-                assert!(!query.is_copyable());
-                assert_eq!(query.value().len(), keys.len());
-            });
-            key(cx, "enter");
-        }
-        wait_for!(|app: &Workbench, _: &App| app.progress.is_empty()
-            && app
-                .output
-                .iter()
-                .any(|line| line.contains("one approved proxy retry")));
-        view.read_with(cx, |app, cx| {
-            let query = app.query.read(cx);
-            assert!(query.value().is_empty() && !query.presentation().is_masked());
-        });
-        println!(
-            "Verified one-time proxy approval, masked input and cleanup with an offline CONNECT transport."
         );
         return;
     }

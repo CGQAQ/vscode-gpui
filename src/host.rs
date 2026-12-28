@@ -2738,13 +2738,21 @@ pub enum Event {
     },
     FileDialog(FileDialog),
     ModalMessage(ModalMessage),
-    ProxyNegotiate {
+    /// A proxy wants a name and a password from an extension.
+    ProxySignIn {
         request_id: u64,
-        proxy: String,
-        target: String,
+        #[serde(flatten)]
+        place: crate::proxies::sign_in::Place,
+        /// How many passwords it has refused.
+        tries: u64,
     },
-    CancelProxyNegotiate {
+    /// A proxy wants to know the account of the user.
+    ProxyAccount {
         request_id: u64,
+        #[serde(flatten)]
+        place: crate::proxies::sign_in::Place,
+        /// Whether it also takes a name and a password.
+        password: bool,
     },
     /// The proxy that the system has for an address.
     SystemProxy {
@@ -3658,28 +3666,7 @@ impl Host {
             .is_some_and(|arg| arg == "--smoke-test")
         {
             command.env("CODE_GPUI_NO_INTERNET", "1");
-            if env::var_os("CODE_GPUI_PROXY_AUTH_PROBE").is_some() {
-                // Load a fail-closed transport before the Node proxy patches.
-                let mock = Path::new(env!("CARGO_MANIFEST_DIR"))
-                    .join("host/test/proxy-auth-fixture/transport.mjs");
-                let url = url::Url::from_file_path(mock).expect("absolute smoke transport path");
-                command.arg("--import").arg(url.as_str());
-                command.env(
-                    "CODE_GPUI_DATA_DIR",
-                    root.with_file_name("proxy-smoke-state"),
-                );
-                for key in [
-                    "HTTP_PROXY",
-                    "HTTPS_PROXY",
-                    "NO_PROXY",
-                    "http_proxy",
-                    "https_proxy",
-                    "no_proxy",
-                    "NODE_TLS_REJECT_UNAUTHORIZED",
-                ] {
-                    command.env_remove(key);
-                }
-            } else if env::var_os("CODE_GPUI_ENTERPRISE_AUTH_PROBE").is_some() {
+            if env::var_os("CODE_GPUI_ENTERPRISE_AUTH_PROBE").is_some() {
                 command.env(
                     "CODE_GPUI_DATA_DIR",
                     root.with_file_name("enterprise-smoke-state"),

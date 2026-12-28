@@ -58,24 +58,35 @@ A script only learns the place, such as `https://open-vsx.org`, and its answer c
 
 ## Sign in to a proxy
 
-Some proxies ask for a name and a password. A question then shows the proxy and the place that the extension wants to reach. Choose **Enter Credentials** only if you know both and trust the extensions of this window. Type them and choose **Send Once**. They are not kept, so the next connection can ask again.
+Some proxies want to know who you are. A question then names the proxy. Your answer is for extensions, for the search on Open VSX and for new versions of the app, so the question comes only once.
 
-This works with an `https` proxy, and with an `http` proxy on this computer. An `http` proxy gets the password without encryption.
+| Choose | What happens |
+| --- | --- |
+| **Use My Account** | Your system proves who you are, without your password. The setting `http.proxyKerberosAllowedProxies` remembers that you agreed |
+| **Sign In and Remember…** | You type a name and a password. Windows or macOS keeps them encrypted |
+| **Sign In…** | The same until you quit Code GPUI |
+| **Cancel** | The request fails. Others don't ask again for a minute |
 
-## Kerberos on macOS
+You only see what the proxy takes. If it doesn't accept a password, the question comes again. A password for a proxy that starts with `http` goes there without encryption.
 
-On macOS, extensions can go through an `https` proxy with your system account. Write the proxy into **User Settings (JSON)** twice, with the same text:
+These settings can answer before anybody asks. They only count in your own settings.
 
-```json
-{
-  "http.proxy": "https://proxy.example.org:8443",
-  "http.proxyKerberosAllowedProxies": ["https://proxy.example.org:8443"]
-}
-```
+| Setting | What it does |
+| --- | --- |
+| `http.proxy` | The address can have a name and a password: `http://name:password@proxy.example.org:8080`. Everybody who can read your settings can read them too |
+| `http.proxyAuthorization` | The whole value of the header `Proxy-Authorization` |
+| `http.proxyKerberosAllowedProxies` | Proxies that may learn your account, such as `["http://proxy.example.org:8080"]`, with the port |
+| `http.proxyKerberosServicePrincipal` | The name of the proxy in the directory of your company. Without it this is `HTTP/` and the host of the proxy |
 
-Use the whole name in small letters, with the port and without a slash at the end. A question shows the proxy and the place. **Use Once** tells the proxy who you are, for this connection only.
+### Your account
 
-It works for GET and HEAD requests with the global `fetch` of Node.js, without redirects. The proxy needs a certificate that everybody trusts, and must be done after one exchange. NTLM doesn't work. A proxy in this list can't also ask for a password. Nobody has tried this with a real account yet.
+On Windows this is Negotiate, which is Kerberos or NTLM. Extensions can only use Kerberos, as in VS Code. On macOS and Linux it is Kerberos for both, and on Linux it needs the library `libgssapi_krb5.so.2`.
+
+The checks sign in to a proxy on the same computer with a password, and on Windows also with the account. Nobody has tried the proxy of a company, or an account on macOS or Linux yet.
+
+### Extensions on another computer
+
+If a folder is on [another computer](remote.md), its extensions have a question of their own, which names that computer. They never get a password that you typed for this one, and they can't use your account here.
 
 ## Check a connection of an extension
 

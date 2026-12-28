@@ -1,4 +1,5 @@
 use super::*;
+use crate::proxies::sign_in;
 use host::Event;
 
 impl Workbench {
@@ -452,8 +453,6 @@ impl Workbench {
         self.variables.disconnect();
         self.outline.disconnect();
         self.crumbs.disconnect();
-        #[cfg(target_os = "macos")]
-        self.proxy_tunnel.take();
         self.host = None;
         self.end_searches();
         self.accounts.now = Default::default();
@@ -815,14 +814,18 @@ impl Workbench {
             } => self.clipboard_request(request_id, &operation, text, window, cx),
             Event::FileDialog(dialog) => self.file_dialog(dialog, window, cx),
             Event::ModalMessage(message) => self.modal_message(message, window, cx),
-            Event::ProxyNegotiate { request_id, proxy, target } => {
-                #[cfg(target_os = "macos")]
-                self.negotiate_proxy(request_id, proxy, target, window, cx);
-                #[cfg(not(target_os = "macos"))]
-                {
-                    let _ = (proxy, target);
-                    self.reply(request_id, false, Value::Null);
-                }
+            Event::ProxySignIn { request_id, place, tries } => {
+                self.answer_proxy(request_id, cx, move |_| {
+                    let found = sign_in::for_extension(place, tries);
+                    found.map_or(Value::Null, |found| {
+                        json!({"username": found.user, "password": found.password})
+                    })
+                });
+            }
+            Event::ProxyAccount { request_id, place, password } => {
+                self.answer_proxy(request_id, cx, move |choice| {
+                    json!(sign_in::ticket(place, password, choice))
+                });
             }
             Event::SystemProxy { request_id, url } => {
                 let find = cx.background_executor().spawn(async move {
@@ -834,14 +837,6 @@ impl Workbench {
                     let _ = app.update(cx, |app, _| app.reply(request_id, true, found));
                 })
                 .detach();
-            }
-            Event::CancelProxyNegotiate { request_id } => {
-                #[cfg(target_os = "macos")]
-                if self.proxy_tunnel.as_ref().is_some_and(|p| p.id == request_id) {
-                    self.proxy_tunnel.take();
-                }
-                #[cfg(not(target_os = "macos"))]
-                let _ = request_id;
             }
             Event::WorkspaceFolders(edit) => self.edit_folders(edit, window, cx),
             Event::Power(request) => {

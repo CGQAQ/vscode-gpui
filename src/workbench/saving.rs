@@ -267,8 +267,6 @@ impl Workbench {
         self.sync_debug_markers(cx);
         self.sync_diagnostics(cx);
         self.guides_check_settings(cx);
-        #[cfg(target_os = "macos")]
-        self.recheck_proxy_authorization();
         let hidden = self.settings.update_excludes(&mut self.workspace);
         if self.settings.update_tree(&mut self.workspace) || hidden {
             self.workspace.refresh();

@@ -228,24 +228,17 @@ await build({
         const electronFetch = "configProvider.getConfiguration('http').get<boolean>('electronFetch', useElectronFetchDefault)";
         const auth = 'lookupProxyAuthorization: createProxyAuthorizationLookup({';
         const next = 'getProxyURL: () => getExtHostConfigValue';
-        const patch = 'const patchedFetch = createPatchedFetch();';
-        const fetch = 'const response = await patchedFetch(input, init);';
-        const https = 'createHttpPatch(params, https, resolveProxy)';
-        if (![start, auth, next, patch, fetch, https].every(key => source.split(key).length === 2) ||
+        if (![start, auth, next].every(key => source.split(key).length === 2) ||
             source.indexOf(auth) >= source.indexOf(next) || source.split(electronFetch).length !== 3) {
           throw new Error('Review Code - OSS network adapter');
         }
-        // Never enter the Node Kerberos path or reuse the agent's global
-        // Basic credential cache. Require a live request and one real 407.
+        // The window knows the account of the user, without a module for Node.
         const adapter = JSON.stringify(resolve('src/proxy-auth.mjs'));
         // A synced setting cannot enable Electron's transport in Node.
         return { loader: 'ts', contents: "import { NullLogService } from 'vs/platform/log/common/log.js';\n" +
-          'import { oneShotProxy, scopedFetch, scopedHttps, bindProxyDispatch } from ' + adapter + ';\n' +
+          'import { lookupForEachProxy } from ' + adapter + ';\n' +
           source.replace(source.slice(source.indexOf(auth), source.indexOf(next)),
-            'lookupProxyAuthorization: oneShotProxy(createProxyAuthorizationLookup, extHostWorkspace, extHostLogService),\n')
-            .replace(patch, 'const patchedFetch = createPatchedFetch({ interceptors: [bindProxyDispatch] });')
-            .replace(fetch, "const response = await scopedFetch(patchedFetch, urlString, input, init, getRequestProperty('signal'), originalFetch);")
-            .replace(https, 'scopedHttps(' + https + ')')
+            'lookupProxyAuthorization: lookupForEachProxy(createProxyAuthorizationLookup, extHostWorkspace, extHostLogService),\n')
             .replace(start, 'extHostLogService = new NullLogService();\n' + start).replaceAll(electronFetch, 'false') };
       });
       // WorkspaceFolder objects are shared with optimistic edits. On denial

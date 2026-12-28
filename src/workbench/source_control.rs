@@ -13,7 +13,7 @@ pub(super) mod elsewhere;
 pub(super) mod files;
 pub(super) mod finding;
 mod finding_settings;
-mod flow;
+pub(super) mod flow;
 mod folders;
 mod git_settings;
 pub(super) mod graph;

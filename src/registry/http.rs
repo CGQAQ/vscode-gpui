@@ -25,13 +25,12 @@ fn allowed(url: &Url) -> bool {
 }
 
 fn new_client() -> ureq::Agent {
-    ureq::Agent::config_builder()
+    let config = ureq::Agent::config_builder()
         .user_agent(concat!("Code-GPUI/", env!("CARGO_PKG_VERSION")))
         .https_only(true)
         .http_status_as_error(false)
-        .max_redirects(0)
-        .build()
-        .into()
+        .max_redirects(0);
+    proxies::client(config.build())
 }
 
 /// How long a request may take: for a connection, for each part of the

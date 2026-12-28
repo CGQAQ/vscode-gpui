@@ -116,8 +116,6 @@ mod more_editors;
 mod multi_cursor;
 mod native_commands;
 mod navigation;
-#[cfg(target_os = "macos")]
-mod negotiate;
 mod new_file;
 mod new_path;
 mod new_tab;
@@ -143,6 +141,7 @@ pub(crate) mod ports;
 mod problems;
 pub(crate) mod profiles;
 mod projects;
+pub(crate) mod proxy_sign_in;
 mod quick_access;
 pub mod quick_diff;
 mod quick_input;
@@ -7365,8 +7364,6 @@ pub struct Workbench {
     language: language::Language,
     extension_paste: paste::ExtensionPaste,
     host: Option<Host>,
-    #[cfg(target_os = "macos")]
-    proxy_tunnel: Option<negotiate::Pending>,
     host_task: Option<Task<()>>,
     extension_paths: Vec<PathBuf>,
     installed: Vec<PathBuf>,
@@ -7693,8 +7690,6 @@ impl Workbench {
             language: Default::default(),
             extension_paste: Default::default(),
             host: None,
-            #[cfg(target_os = "macos")]
-            proxy_tunnel: None,
             host_task: None,
             extension_paths: launch.extensions,
             installed: vec![],

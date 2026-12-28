@@ -75,7 +75,7 @@ import { createMetered } from './metered.mjs';
 import { createWorkspaceIdentity } from './workspace-identity.mjs';
 import { workspaceTrust } from './workspace-trust.mjs';
 import { workspaceNetwork } from './network.mjs';
-import { createProxyAuth } from './proxy-auth.mjs';
+import { withSignIns } from './proxy-auth.mjs';
 import { createEditorCommands, editorCommands, editorTarget } from './editor-commands.mjs';
 import { createTyping } from './typing.mjs';
 import { nativeCommands } from './native-commands.mjs';
@@ -167,9 +167,6 @@ process.on('unhandledRejection', error => { if (!isCancellationError(error)) log
 let sequence = 0;
 let disconnected = false;
 const requests = new Map();
-function cancelProxy(requestId) {
-  if (!disconnected) send({ type: 'cancelProxyNegotiate', requestId });
-}
 function request(message, token) {
   if (disconnected || token?.isCancellationRequested) return Promise.resolve({ ok: false });
   const requestId = ++sequence;
@@ -180,12 +177,11 @@ function request(message, token) {
       cancellation?.dispose();
       resolve(reply ?? { ok: false });
     };
-    const interactive = ['message', 'saveAsRequest', 'refactorPreview', 'notebookEdits', 'customBackup', 'missingCustomBackup', 'pick', 'codeActionList', 'consent', 'secret', 'taskConfirm', 'debugTerminalReview', 'openExternal', 'extensionUri', 'clipboard', 'fileDialog', 'modalMessage', 'closeTabs', 'workspaceFolders', 'proxyNegotiate', 'git', 'extensionRequest', 'portInput'];
+    const interactive = ['message', 'saveAsRequest', 'refactorPreview', 'notebookEdits', 'customBackup', 'missingCustomBackup', 'pick', 'codeActionList', 'consent', 'secret', 'taskConfirm', 'debugTerminalReview', 'openExternal', 'extensionUri', 'clipboard', 'fileDialog', 'modalMessage', 'closeTabs', 'workspaceFolders', 'proxySignIn', 'proxyAccount', 'git', 'extensionRequest', 'portInput'];
     const browserPrompt = message.type === 'browserTab' && ['open', 'attach'].includes(message.op);
     const timer = interactive.includes(message.type) || browserPrompt ? undefined : setTimeout(finish, 30000);
     const cancellation = token?.onCancellationRequested(() => {
       if (message.type === 'pick') send({ type: 'dismissPick', requestId });
-      if (message.type === 'proxyNegotiate') cancelProxy(requestId);
       if (message.type === 'portInput') send({ type: 'dismissPortInput', requestId });
       if (message.type === 'debugTerminalReview') send({ type: 'closeDebugTerminal', reviewId: requestId });
       if (message.type === 'taskConfirm') send({ type: 'task', event: { op: 'dismissReview', id: requestId } });
@@ -924,9 +920,6 @@ const network = workspaceNetwork(configuration, async url => {
   const { ok, value } = await request({ type: 'systemProxy', url });
   return ok && typeof value === 'string' ? value : 'DIRECT';
 });
-const proxyAuth = createProxyAuth({
-  configuration, network, ui, request, cancelProxy, trusted: () => trust.current(),
-});
 const downloads = createDownloads({ ui, trusted: uri => trust.service.$isResourceTrusted(uri) });
 const watchers = createWatchers({ folders: init.workspace.folders, ext, log, virtual: docs.virtual, quiet: docs.quiet, configuration });
 const folderChanges = createWorkspaceFolders({
@@ -940,7 +933,6 @@ const folderChanges = createWorkspaceFolders({
     semantic.cancel();
     speech.cancel();
     mcp.cancel();
-    proxyAuth.revoke();
     debug.cancelReviews();
     tasks.workspaceChanged();
     terminals.refreshEnvironment();
@@ -1006,15 +998,15 @@ const services = {
     $fireCommandActivationEvent: id => activate('onCommand:' + id),
     $executeCommand: (id, args) => execute(id, args?.value ?? args),
   },
-  MainThreadWorkspace: {
+  MainThreadWorkspace: withSignIns({
     ...search.methods,
     ...folderChanges.service,
     ...encodings.service,
     ...saves,
     ...trust.service,
     ...identity.service,
-    ...network, ...proxyAuth.service,
-  },
+    ...network,
+  }, request, mode.remote),
   MainThreadExtensionService: runtime.service,
   MainThreadConsole: { $logExtensionHostMessage: event => { log(event.arguments); } },
   MainThreadErrors: { $onUnexpectedError: runtime.unexpected },
@@ -1068,7 +1060,6 @@ await tabs.initialize();
 settings.start(ext.ExtHostConfiguration, () => {
   watchers.rebind();
   associate(configuration, languages);
-  proxyAuth.revoke();
   dataChannels.refresh();
   notebooks.settingsChanged();
   tunnels.settingsChanged();
@@ -1212,8 +1203,7 @@ const events = {
     if (browserNetwork.cancelProgress(event.id) || managed.cancelProgress(event.id)) return;
     if (semantic.cancelProgress(event.id) || embeddings.cancelProgress(event.id)) return;
     if (speech.cancelProgress(event.id) || related.cancelProgress(event.id)) return;
-    if (mcp.cancelProgress(event.id) || proxyAuth.cancelProgress(event.id)) return;
-    if (tasks.cancelProgress(event.id) || docs.cancelProgress(event.id)) return;
+    if (mcp.cancelProgress(event.id) || tasks.cancelProgress(event.id) || docs.cancelProgress(event.id)) return;
     if (!downloads.cancel(event.id) && !profiles.cancelProgress(event.id)) return ui.events.cancelProgress(event);
   },
   async tabs(event) {
@@ -1441,7 +1431,6 @@ power.shutdown();
 semantic.cancel();
 speech.cancel();
 mcp.shutdown();
-proxyAuth.revoke();
 watchers.shutdown();
 settings.stop();
 custom.shutdown();

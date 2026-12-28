@@ -262,7 +262,7 @@ Besides the settings on your own computer, you can have some on each other compu
 - Settings about the programs and files of a computer, such as `git.path` or the path of a compiler, only count from here. The tab **User** leaves them out in such a window.
 - Settings that belong to the whole app, such as `update.mode`, are only on the tab **User**.
 - If a command of the app changes a setting that has a value here, it changes that value.
-- `http.proxy` and the settings beside it can be in both files. If the other computer has another way to the internet, write its proxy into its own file, together with `"http.useLocalProxyConfiguration": false`. Extensions over there then use that one.
+- `http.proxy` and the settings beside it can be in both files. If the other computer has another way to the internet, write its proxy into its own file, together with `"http.useLocalProxyConfiguration": false`. Extensions over there then use that one. If it wants a [sign-in](network.md#extensions-on-another-computer), a question says for which computer.
 
 They count as soon as the window is connected. Until then you see your own settings.
 

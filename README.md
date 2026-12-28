@@ -222,7 +222,7 @@ Some extensions offer something to the window or to others: [accounts](docs/acco
 <a id="review-proxy-sign-in"></a>
 <a id="use-a-kerberos-proxy-on-macos"></a>
 
-[Ports and proxies](docs/network.md) explains how to forward a port of this computer and how extensions use a proxy.
+[Ports and proxies](docs/network.md) explains how to forward a port of this computer and how Code GPUI uses a proxy.
 
 <a id="webview-workers"></a>
 <a id="inline-extension-webviews"></a>

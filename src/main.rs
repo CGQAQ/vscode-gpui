@@ -274,6 +274,7 @@ fn main() -> Result<()> {
                 }
             })
             .detach();
+            workbench::proxy_sign_in::watch(cx);
             #[cfg(feature = "smoke")]
             if smoke {
                 if let Some(reply) = reply {
