@@ -129,6 +129,7 @@ pub(super) struct Browser {
     /// The settings and fonts that the page knows.
     look: Value,
     /// The editor that shows it.
+    #[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
     view: String,
     _receive: Task<()>,
     _focus: Subscription,

@@ -516,7 +516,15 @@ On Windows and Linux, `workbench.fontAliasing` decides how the edges of letters 
 
 Set `workbench.reduceMotion` to `on` to turn off smooth scrolling and the gliding cursor, even if other settings turn them on. Pages of extensions hear about it too, so that they can use fewer animations.
 
-With `auto`, the default, your system decides. On macOS and Linux that is only so for the pages. Set it to `off` to always see animations.
+With `auto`, the default, your system decides. These settings count:
+
+| System | Setting |
+| --- | --- |
+| Windows | **Accessibility** › **Visual effects** › **Animation effects** |
+| macOS | **Accessibility** › **Display** or **Motion** › **Reduce motion** |
+| Linux | The one of GNOME or KDE for animations, if the desktop tells it to apps |
+
+Set `workbench.reduceMotion` to `off` to always see animations.
 
 ## Zoom the window
 

@@ -1,6 +1,6 @@
 [package]
 name = "code-gpui"
-version = "0.843.0"
+version = "0.844.0"
 edition = "2024"
 license = "BSD-3-Clause"
 repository = "https://github.com/CGQAQ/vscode-gpui"
@@ -15,7 +15,7 @@ moxcms = "0.8"
 async-channel = "2"
 encoding_rs = "0.8"
 futures-channel = "0.3"
-futures-util = { version = "0.3", optional = true, default-features = false, features = ["std"] }
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
 gpui = { package = "gpui-pre", version = "=0.3.16" }
 gpui-kit = { version = "0.13.0", features = ["tree-sitter-rust", "tree-sitter-typescript", "tree-sitter-tsx", "tree-sitter-javascript", "tree-sitter-python", "tree-sitter-html", "tree-sitter-css", "tree-sitter-toml", "tree-sitter-markdown", "tree-sitter-bash", "tree-sitter-c", "tree-sitter-cpp", "tree-sitter-go", "tree-sitter-yaml"] }
 html5ever = "0.27"
@@ -67,7 +67,7 @@ block2 = "0.6"
 gpui_apple = { package = "gpui-pre-apple", version = "=0.3.16" }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-ashpd = { version = "0.13", default-features = false, features = ["async-io", "file_chooser", "raw_handle", "wayland"] }
+ashpd = { version = "0.13", default-features = false, features = ["async-io", "file_chooser", "raw_handle", "settings", "wayland"] }
 
 [target.'cfg(any(target_os = "macos", windows))'.dependencies]
 wry = { version = "0.55", default-features = false, features = ["protocol"] }
@@ -122,4 +122,4 @@ gpui-windows = { package = "windows", version = "0.62", optional = true }
 debug = 0
 
 [features]
-smoke = ["gpui-kit/test-support", "dep:futures-util", "dep:gpui-windows"]
+smoke = ["gpui-kit/test-support", "dep:gpui-windows"]

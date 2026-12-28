@@ -1,5 +1,14 @@
 # Milestones
 
+## 0.844.0
+
+Less motion and more contrast, as your system wants it.
+
+- **Reduce motion** of macOS now also stops the [animations of the window](docs/window.md#reduce-motion), not only those of web pages. On Linux the switch for animations of the desktop does the same.
+- If you change this setting while Code GPUI runs, it counts as soon as you come back to the window. On Windows it took a restart.
+- On Linux, Code GPUI takes a [high contrast theme](docs/themes.md) if the desktop asks for more contrast.
+- We could not try this on a Mac or on Linux yet.
+
 ## 0.843.0
 
 Proxy scripts on macOS and Linux.

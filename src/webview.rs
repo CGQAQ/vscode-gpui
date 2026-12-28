@@ -55,6 +55,7 @@ pub struct Access {
 
 /// What a page of the app itself gets. It never has the internet.
 #[derive(Clone, Default)]
+#[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
 pub struct Offline {
     pub scripts: bool,
     pub roots: Vec<PathBuf>,

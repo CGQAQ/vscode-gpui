@@ -43,7 +43,7 @@ Your system can decide instead. The button beside the search field of the list o
 | `workbench.preferredHighContrastColorTheme` | `Default High Contrast` | The theme for a dark system with high contrast |
 | `workbench.preferredHighContrastLightColorTheme` | `Default High Contrast Light` | The theme for a light system with high contrast |
 
-While the system decides, the list of themes changes the setting for the mode of now, and the command to toggle only offers to open the setting. In **Settings**, click **Edit** beside one of the four themes to choose it from the list. High contrast is known on Windows and macOS. On Linux, choose a high contrast theme yourself.
+While the system decides, the list of themes changes the setting for the mode of now, and the command to toggle only offers to open the setting. In **Settings**, click **Edit** beside one of the four themes to choose it from the list. On Linux, high contrast is known if the desktop tells it to apps, as GNOME does. Otherwise choose a high contrast theme yourself.
 
 ## High contrast
 

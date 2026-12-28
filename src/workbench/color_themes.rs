@@ -201,7 +201,43 @@ fn contrast() -> Option<Option<bool>> {
 
 #[cfg(not(any(windows, target_os = "macos", test, feature = "smoke")))]
 fn contrast() -> Option<Option<bool>> {
-    None
+    desktop::has_contrast().then_some(None)
+}
+
+/// What the desktops of Linux say about contrast. The answer comes a moment
+/// after the window.
+#[cfg(not(any(windows, target_os = "macos", test, feature = "smoke")))]
+mod desktop {
+    use super::*;
+    use ashpd::desktop::settings::{Contrast, Settings};
+    use futures_util::StreamExt as _;
+    use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+
+    static CONTRAST: AtomicBool = AtomicBool::new(false);
+
+    pub fn has_contrast() -> bool {
+        CONTRAST.load(Relaxed)
+    }
+
+    /// Hear it now, and when somebody changes it.
+    pub fn follow(w: &mut Window, cx: &mut Context<Workbench>) {
+        cx.spawn_in(w, async move |this, cx| {
+            let settings = Settings::new().await.ok()?;
+            let changes = settings.receive_contrast_changed().await.ok()?;
+            let mut changes = std::pin::pin!(changes);
+            let mut contrast = Some(settings.contrast().await.ok()?);
+            while let Some(now) = contrast {
+                CONTRAST.store(now == Contrast::High, Relaxed);
+                let tell = |app: &mut Workbench, w: &mut Window, cx: &mut Context<Workbench>| {
+                    app.system_changed(System::read(w), cx);
+                };
+                this.update_here(cx, tell).ok()?;
+                contrast = changes.next().await;
+            }
+            Some(())
+        })
+        .detach();
+    }
 }
 
 #[derive(Default)]
@@ -241,9 +277,12 @@ impl Workbench {
         cx.observe_window_activation(w, |app, w, cx| {
             if w.is_window_active() {
                 app.system_changed(System::read(w), cx);
+                app.look_at_motion(cx);
             }
         })
         .detach();
+        #[cfg(not(any(windows, target_os = "macos", test, feature = "smoke")))]
+        desktop::follow(w, cx);
     }
 
     pub(super) fn system_changed(&mut self, system: System, cx: &mut Context<Self>) {

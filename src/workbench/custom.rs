@@ -230,6 +230,11 @@ impl Workbench {
         }
     }
 
+    // Linux has no pages, so nobody gets to the end of this there.
+    #[cfg_attr(
+        not(any(target_os = "macos", windows)),
+        allow(unreachable_code, unused_mut, unused_variables)
+    )]
     pub(super) fn attach_custom(
         &mut self,
         pane: WebPane,

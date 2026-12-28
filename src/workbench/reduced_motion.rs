@@ -1,39 +1,41 @@
-//! Fewer animations, if the user or the system asks for it.
+//! Fewer animations, if the user or the system asks for it. The library for
+//! the controls knows how to ask each system.
 use super::*;
 use gpui::App;
+use gpui_kit::base::{ReduceMotionPreference, set_reduce_motion_preference};
 
 const SETTING: &str = "workbench.reduceMotion";
-
-#[cfg(all(windows, not(any(test, feature = "smoke"))))]
-fn system() -> bool {
-    use ::windows::{Win32::UI::WindowsAndMessaging as ui, core::BOOL};
-    let mut animates = BOOL(1);
-    let place = Some((&raw mut animates).cast());
-    let asked = unsafe {
-        ui::SystemParametersInfoW(ui::SPI_GETCLIENTAREAANIMATION, 0, place, Default::default())
-    };
-    asked.is_ok() && !animates.as_bool()
-}
-
 /// Checks must not depend on the settings of the computer.
-#[cfg(not(all(windows, not(any(test, feature = "smoke")))))]
-fn system() -> bool {
-    false
-}
+const SYSTEM: ReduceMotionPreference = match cfg!(any(test, feature = "smoke")) {
+    true => ReduceMotionPreference::Allow,
+    false => ReduceMotionPreference::System,
+};
 
-fn reduces(setting: Option<&str>, system: impl Fn() -> bool) -> bool {
+fn preference(setting: Option<&str>) -> ReduceMotionPreference {
     match setting {
-        Some("on") => true,
-        Some("off") => false,
-        _ => system(),
+        Some("on") => ReduceMotionPreference::Reduce,
+        Some("off") => ReduceMotionPreference::Allow,
+        _ => SYSTEM,
     }
 }
 
 impl Workbench {
     pub(super) fn refresh_motion(&self, cx: &mut App) {
         let setting = self.settings.get(SETTING, "");
-        cx.set_reduce_motion(reduces(setting.as_str(), system));
+        let pages = cx.try_global::<crate::webview::WebTheme>();
+        // Some desktops say nothing. Then the setting of before would stay.
+        if pages.is_some_and(|page| page.0["motion"] == "on") && setting != "on" {
+            set_reduce_motion_preference(ReduceMotionPreference::Allow, cx);
+        }
+        self.look_at_motion(cx);
         theme::set_page_option("motion", setting.clone(), cx);
+    }
+
+    /// Windows and macOS don't tell when it changes, but then another window
+    /// was in front.
+    pub(super) fn look_at_motion(&self, cx: &mut App) {
+        let setting = self.settings.get(SETTING, "");
+        set_reduce_motion_preference(preference(setting.as_str()), cx);
     }
 }
 
@@ -43,16 +45,13 @@ mod tests {
 
     #[test]
     fn the_system_decides_unless_the_user_does() {
-        for (setting, results) in [
-            (Some("on"), [true, true]),
-            (Some("off"), [false, false]),
-            (Some("auto"), [false, true]),
-            (None, [false, true]),
+        for (setting, wanted) in [
+            (Some("on"), ReduceMotionPreference::Reduce),
+            (Some("off"), ReduceMotionPreference::Allow),
+            (Some("auto"), SYSTEM),
+            (None, SYSTEM),
         ] {
-            assert_eq!(
-                [false, true].map(|system| reduces(setting, || system)),
-                results
-            );
+            assert_eq!(preference(setting), wanted);
         }
     }
 }
