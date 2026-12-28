@@ -151,6 +151,8 @@ On Windows and macOS, **View: Toggle Window Always on Top** keeps a window above
 
 The side buttons of the mouse and the arrows in the title bar do the same. Going back to a file you closed opens it again.
 
+On a Mac you can swipe over the trackpad with three fingers. In the settings of macOS, **Swipe between pages** must be set to two or three fingers. If you set `workbench.editor.swipeToNavigate` to `true`, a swipe goes to the editor that you used before or after this one instead.
+
 A move of ten lines or more counts as a new place, and so does a jump such as **Go to Definition**. Code GPUI remembers 50 places per window until you close it.
 
 More commands work on part of the list. **Go Back in Edit Locations** visits only places where you typed. **Go Back in Navigation Locations** visits only places you jumped to. **Go Previous** switches between the last two places.
@@ -159,6 +161,7 @@ More commands work on part of the list. **Go Back in Edit Locations** visits onl
 | --- | --- |
 | `workbench.editor.navigationScope` | Keep one list for the window (`default`), for each group (`editorGroup`) or for each editor (`editor`). |
 | `workbench.editor.mouseBackForwardToNavigate` | Set to `false` to free the side buttons of the mouse. |
+| `workbench.editor.swipeToNavigate` | On macOS, a swipe with three fingers changes the editor. |
 
 ## Use the menu bar
 

@@ -314,10 +314,27 @@ impl Workbench {
         false
     }
 
-    pub(super) fn navigate_by_mouse(&mut self, id: &str, w: &mut Window, cx: &mut Context<Self>) {
-        let key = "workbench.editor.mouseBackForwardToNavigate";
-        if self.settings.get(key, "") != false {
-            self.navigate(id, w, cx);
+    /// Follows a side button of the mouse, or a swipe with three fingers.
+    pub(super) fn navigate_by_mouse(
+        &mut self,
+        back: bool,
+        swiped: bool,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let on = |name: &str, usual| {
+            let value = self.settings.get(&format!("workbench.editor.{name}"), "");
+            value.as_bool().unwrap_or(usual)
+        };
+        if swiped && on("swipeToNavigate", false) {
+            let id = if back {
+                editor_walk::OLDER
+            } else {
+                editor_walk::NEWER
+            };
+            self.walk_editors(id, &Value::Null, w, cx);
+        } else if on("mouseBackForwardToNavigate", true) {
+            self.navigate(if back { "back" } else { "forward" }, w, cx);
         }
     }
 

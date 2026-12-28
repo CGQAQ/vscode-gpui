@@ -1233,6 +1233,12 @@ const SETTINGS: &[Setting] = &[
         values: &["true", "false"],
     },
     Setting {
+        key: "workbench.editor.swipeToNavigate",
+        title: "Workbench · Swipe To Navigate",
+        help: "On macOS, go to the editor before with a swipe to the left and back with one to the right, with three fingers. Otherwise a swipe goes back and forward between places, like the side buttons of a mouse. In the settings of the trackpad, pages must change with a swipe of two or three fingers.",
+        values: &["false", "true"],
+    },
+    Setting {
         key: "window.restoreWindows",
         title: "Window · Restore Windows",
         help: "Open these windows again at the next start: all of them, only those with a folder, only the last one, or none. Preserve does so even when the start names a file or folder. User settings only.",

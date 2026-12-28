@@ -152,6 +152,22 @@ pub(super) async fn run(
     button(cx, gpui::NavigationDirection::Forward);
     draw(cx, "places-mouse-off");
     at!("a70");
+    // A swipe over the trackpad of a Mac is such a button, or changes the editor.
+    let swipe = |cx: &mut AsyncApp, back| {
+        view.downgrade()
+            .update_in(cx, |app, w, cx| app.navigate_by_mouse(back, true, w, cx))
+            .unwrap();
+        draw(cx, "");
+    };
+    swipe(cx, false);
+    at!("a70");
+    view.update(cx, |app, _| {
+        app.settings.user["workbench.editor.swipeToNavigate"] = json!(true)
+    });
+    swipe(cx, true);
+    at!("b1");
+    swipe(cx, false);
+    at!("a70");
 
     // Going somewhere new forgets the places ahead.
     open(cx, "c");

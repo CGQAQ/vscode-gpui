@@ -416,6 +416,7 @@ export async function setup(workspace, roots, report, mode) {
     'showTabs': 'multiple', 'editorActionsLocation': 'default', 'tabSizing': 'fit', 'tabSizingFixedMinWidth': 50,
     'tabSizingFixedMaxWidth': 160, 'pinnedTabSizing': 'normal', 'pinnedTabsOnSeparateRow': false,
     'preventPinnedEditorClose': 'keyboardAndMouse', 'wrapTabs': false, 'newTabButton': false, 'scrollToSwitchTabs': false,
+    ...process.platform === 'darwin' && { 'swipeToNavigate': false },
     'highlightModifiedTabs': false, 'labelFormat': 'default', 'untitled.labelFormat': 'content',
     'customLabels.enabled': true, 'showIcons': true, 'showTabIndex': false, 'tabActionLocation': 'right',
     'tabActionCloseVisibility': true, 'tabActionUnpinVisibility': true,

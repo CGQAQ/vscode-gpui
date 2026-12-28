@@ -1057,6 +1057,7 @@
 "workbench.editor.splitInGroupLayout": {"scope":"window","default":"horizontal"},
 "workbench.editor.splitOnDragAndDrop": {"scope":"window","default":true},
 "workbench.editor.splitSizing": {"scope":"window","default":"auto"},
+"workbench.editor.swipeToNavigate": {"scope":"window","default":false,"without":["windows","linux"]},
 "workbench.editor.tabActionCloseVisibility": {"scope":"window","default":true},
 "workbench.editor.tabActionLocation": {"scope":"window","default":"right"},
 "workbench.editor.tabActionReserveSpace": {"scope":"window","default":true},

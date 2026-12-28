@@ -2772,11 +2772,11 @@ impl Workbench {
             }))
             .on_mouse_down(
                 MouseButton::Navigate(NavigationDirection::Back),
-                cx.listener(|app, _, w, cx| app.navigate_by_mouse("back", w, cx)),
+                cx.listener(|app, _, w, cx| app.navigate_by_mouse(true, frame::swiped(), w, cx)),
             )
             .on_mouse_down(
                 MouseButton::Navigate(NavigationDirection::Forward),
-                cx.listener(|app, _, w, cx| app.navigate_by_mouse("forward", w, cx)),
+                cx.listener(|app, _, w, cx| app.navigate_by_mouse(false, frame::swiped(), w, cx)),
             )
             .capture_action(
                 cx.listener(|app, _: &gpui_kit::component::input::Undo, window, cx| {

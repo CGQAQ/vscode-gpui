@@ -1,6 +1,6 @@
 # Code GPUI roadmap
 
-**Current release** [0.834.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.835.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 This page says [what works and what is missing](#what-works-today), and [what nobody has seen working yet](#behavior-still-to-verify).
 
@@ -41,7 +41,7 @@ The calls above are for extensions. A [second list](host/protocol/parity.md) com
 | Code OSS 1.150.0 | Known by name | Missing |
 | --- | ---: | ---: |
 | Commands | 1947/1950 (99.8%) | 3 |
-| Settings | 1042/1066 (97.7%) | 24 |
+| Settings | 1043/1066 (97.8%) | 23 |
 <!-- parity:end -->
 
 Known means that the app has the command, or reads the setting. It can still behave differently. The guides in [docs](docs) say where. The list has a reason for most of the names that are missing.
@@ -58,6 +58,7 @@ What comes first is at the top.
 
 ## Recent milestones
 
+- [x] **0.835** · On a Mac, a swipe with three fingers can [go to the editor you used before](docs/window.md#go-back-to-where-you-were).
 - [x] **0.834** · Editors can have [more or less space between their letters](docs/fonts.md#put-space-between-letters).
 - [x] **0.833** · On macOS, extensions can measure the elements of a page in a [browser tab](docs/browser.md).
 - [x] **0.832** · On macOS, [Find in a browser tab](docs/browser.md#find-in-a-page) shows how many matches there are.

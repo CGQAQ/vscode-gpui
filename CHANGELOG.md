@@ -1,5 +1,14 @@
 # Milestones
 
+## 0.835.0
+
+On a Mac, a swipe with three fingers can [go to the editor you used before](docs/window.md#go-back-to-where-you-were).
+
+- Set `workbench.editor.swipeToNavigate` to `true`. A swipe to the left goes to the editor before, and one to the right to the next one.
+- Without the setting, a swipe goes back and forward between places, as until now.
+
+We could not try this on a Mac yet. Only its types were checked.
+
 ## 0.834.0
 
 Editors can have [more or less space between their letters](docs/fonts.md#put-space-between-letters).

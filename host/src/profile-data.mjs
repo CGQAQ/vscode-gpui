@@ -59,7 +59,7 @@ const toggles = new Set([
   'workbench.editor.closeOnFileDelete', 'workbench.editor.pinnedTabsOnSeparateRow', 'workbench.editor.wrapTabs',
   'workbench.editor.newTabButton',
   'workbench.experimental.modernUI', 'workbench.experimental.modernUIUppercaseViewHeaders',
-  'workbench.editor.scrollToSwitchTabs', 'workbench.editor.highlightModifiedTabs',
+  'workbench.editor.scrollToSwitchTabs', 'workbench.editor.swipeToNavigate', 'workbench.editor.highlightModifiedTabs',
   'workbench.editor.customLabels.enabled', 'workbench.editor.showIcons', 'workbench.editor.showTabIndex',
   'workbench.editor.tabActionCloseVisibility', 'workbench.editor.tabActionUnpinVisibility',
   'workbench.editor.splitOnDragAndDrop', 'workbench.editor.limit.enabled', 'workbench.editor.limit.excludeDirty',

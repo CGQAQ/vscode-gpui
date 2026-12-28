@@ -27,6 +27,15 @@ pub(crate) const ZOOM_OUT: &str = "workbench.action.zoomOut";
 pub(super) const ZOOM_RESET: &str = "workbench.action.zoomReset";
 
 const ZOOM: &str = "window.zoomLevel";
+
+/// Whether a press of a side button of the mouse was a swipe over a trackpad.
+pub(super) fn swiped() -> bool {
+    #[cfg(target_os = "macos")]
+    return cocoa::is_swipe();
+    #[cfg(not(target_os = "macos"))]
+    return false;
+}
+
 const LEVELS: std::ops::RangeInclusive<f64> = -8.0..=8.0;
 
 /// How much larger a level draws everything.
