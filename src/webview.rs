@@ -141,7 +141,7 @@ mod panel;
 #[path = "webview/pdf.rs"]
 #[allow(dead_code)] // The standalone example does not look for text.
 mod pdf;
-#[cfg(windows)]
+#[cfg(any(target_os = "macos", windows))]
 #[path = "webview/ports.rs"]
 mod ports;
 #[cfg(windows)]

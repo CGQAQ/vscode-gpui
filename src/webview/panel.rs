@@ -83,6 +83,8 @@ pub struct Panel {
     browser: Rc<WebView>,
     #[cfg(windows)]
     _profile: async_channel::Sender<()>,
+    #[cfg(not(windows))]
+    _ways: Vec<Rc<ports::ways::Way>>,
     page: Rc<RefCell<Page>>,
     scripts: bool,
     finder: find::Finder,
@@ -528,9 +530,8 @@ impl Panel {
         }
         #[cfg(windows)]
         ports::attach(&browser, ports)?;
-        // WebKit has no way to send requests to another port.
         #[cfg(not(windows))]
-        let _ = ports;
+        let ways = ports::ways::open(&ports);
         weak_browser.set(Rc::downgrade(&browser)).unwrap();
         let native = Child::new(&browser, window, cx)?;
         // Update already open pages without navigation, including their JS
@@ -556,6 +557,8 @@ impl Panel {
             native,
             #[cfg(windows)]
             _profile: profile,
+            #[cfg(not(windows))]
+            _ways: ways,
             browser,
             page,
             scripts: enable_scripts,

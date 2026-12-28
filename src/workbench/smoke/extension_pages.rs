@@ -60,13 +60,10 @@ pub(super) async fn exercise(
             "secret missing",
             "style rgb(1, 128, 64)"
         );
-        // WebKit can't send requests to another port.
-        if cfg!(windows) {
-            tells!(
-                "served /there?from=localhost",
-                "served /there?from=127.0.0.1"
-            );
-        }
+        tells!(
+            "served /there?from=localhost",
+            "served /there?from=127.0.0.1"
+        );
     }
     wait_until!(view, cx, |app: &Workbench, _: &App| {
         let Some(Tab::Web(pane)) = app.tabs.get(app.active) else {

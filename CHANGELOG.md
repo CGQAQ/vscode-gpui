@@ -1,5 +1,13 @@
 # Milestones
 
+## 0.840.0
+
+On macOS, pages of extensions reach the servers of their extensions by the port that they know.
+
+- Some extensions run a small server on a free port and give their page a fixed one, with `portMapping`. Such pages stayed empty on macOS, or showed that there is no connection.
+- While such a page is open, the app listens on that port for programs of this computer only, and passes everything on to the server.
+- We could not try this on a Mac yet. The part that passes the data on was tested on Windows.
+
 ## 0.839.0
 
 On macOS, text can be dragged between editors and other programs.

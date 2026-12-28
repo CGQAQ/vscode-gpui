@@ -1203,7 +1203,6 @@ export function selection(platform, areas = [], ids = []) {
           else row.limitation = 'Files and tabs that leave the window are checked only on Windows.';
         }
         if (id === 'BROWSER') row.limitation = 'Changes and sizes of elements are checked only on Windows.';
-        if (id === 'EXTENSION_PAGES') row.limitation = 'Pages get another port of this computer only on Windows.';
         if (id === 'MARKDOWN_PREVIEW' || id === 'PDF') row.limitation = 'Clicks and keys in the page are checked only on Windows.';
         if (platform === 'linux' && pages.has(id)) row.skip = 'This workflow opens a page, and Linux has no view for it.';
       }
