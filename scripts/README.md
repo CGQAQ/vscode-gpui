@@ -233,4 +233,4 @@ This type-checks the app, then the tests and the desktop workflows. With `--clip
 
 Nothing gets linked, so you need no compiler, no SDK and no libraries of that system. `scripts/stand-in.rs` takes the place of the C compiler and of `pkg-config`. It makes empty files. The results are only good for this check, and Cargo keeps them in the folder of the target, apart from your own builds. If you build for that system on this computer in another way, run `cargo clean --target` with its name first.
 
-The script can't tell whether the app links, starts or behaves well there. Tests have to run on the system itself.
+The script can't tell whether the app links, starts or behaves well there. Tests have to run on the system itself, for example [on a computer of GitHub](../CONTRIBUTING.md#run-desktop-checks).

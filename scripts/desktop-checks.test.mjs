@@ -151,6 +151,23 @@ test('each child receives only its requested probe in a fresh disposable profile
   assert.equal(dirs.size, 2);
 });
 
+test('pictures of a workflow stay if somebody wants them', async () => {
+  const kept = mkdtempSync(join(tmpdir(), 'gpui-pictures-'));
+  try {
+    const draw = 'fs.mkdirSync("target/smoke",{recursive:true});fs.writeFileSync("target/smoke/a.png","picture");process.exit(1)';
+    const pictures = join(kept, 'WORKBENCH');
+    await isolated(process.execPath, ['-e', draw], { timeoutMs: 10000, pictures });
+    assert.equal(readFileSync(join(pictures, 'a.png'), 'utf8'), 'picture');
+    // One that draws nothing is fine, too.
+    const none = join(kept, 'SHELL');
+    assert.equal((await isolated(process.execPath, ['-e', ''], { timeoutMs: 10000, pictures: none })).code, 0);
+    assert.ok(!existsSync(none));
+  } finally {
+    rmSync(kept, { recursive: true });
+  }
+  assert.equal(parse(['--pictures', 'here']).pictures, resolve('here'));
+});
+
 test('timeouts terminate a stuck child and remove its working directory', async () => {
   const result = await isolated(process.execPath, ['-e', 'console.log(process.cwd());setInterval(()=>{},1000)'],
     { timeoutMs: 1500 });

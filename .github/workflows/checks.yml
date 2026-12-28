@@ -1,0 +1,66 @@
+name: Checks
+
+# Started by hand: Actions, Checks, Run workflow. It tries a branch on a system
+# that you may not have, and publishes nothing. The pictures of the desktop
+# checks and their report are in the file at the end of the run.
+on:
+  workflow_dispatch:
+    inputs:
+      system:
+        description: The system
+        type: choice
+        options: [macos-15, windows-2025]
+        default: macos-15
+      desktop:
+        description: Desktop checks, such as WORKBENCH,FILE_DIALOGS. Leave it empty for none
+        type: string
+        default: WORKBENCH
+      tests:
+        description: Run the tests of the app and of the extension host, too
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  checks:
+    name: ${{ inputs.system }}
+    runs-on: ${{ inputs.system }}
+    timeout-minutes: 240
+    env:
+      # As in the release.
+      MACOSX_DEPLOYMENT_TARGET: '13.5'
+    steps:
+      # The sources have LF line ends on every system.
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: rustup toolchain install
+      - run: npm ci --prefix host
+      - run: npm run build --prefix host
+      - run: cargo build --locked --features smoke
+      - name: Desktop checks
+        if: inputs.desktop
+        shell: bash
+        env:
+          CHECKS: ${{ inputs.desktop }}
+        run: node scripts/desktop-checks.mjs --probe "$CHECKS" --pictures pictures --report desktop.json --verbose
+      - name: Tests of the app
+        if: inputs.tests && !cancelled()
+        run: cargo test --locked --features smoke
+      - name: Tests of the extension host
+        if: inputs.tests && !cancelled()
+        run: npm test --prefix host
+      - uses: actions/upload-artifact@v7
+        if: inputs.desktop && !cancelled()
+        with:
+          name: desktop
+          path: |
+            pictures
+            desktop.json

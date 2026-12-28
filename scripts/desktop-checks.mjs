@@ -3,7 +3,7 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { machine, release, tmpdir } from 'node:os';
 import { basename, delimiter, dirname, join, resolve } from 'node:path';
 import { probes, selection } from './desktop-probes.mjs';
@@ -14,13 +14,14 @@ const root = resolve(import.meta.dirname, '..');
 const windows = process.platform === 'win32';
 const usage = [
   'node scripts/desktop-checks.mjs [--binary FILE] [--area LIST | --probe LIST]',
-  '    [--jobs 1] [--timeout-ms 320000] [--report NEW.json] [--reader] [--verbose] [--list]',
+  '    [--jobs 1] [--timeout-ms 320000] [--report NEW.json] [--pictures FOLDER] [--reader] [--verbose] [--list]',
   'Build with cargo build --features smoke and build host/dist first.',
   'Use --binary to select a smoke build, including a staged bin/code-gpui.exe.',
   'Areas: ' + [...new Set(probes.map(p => p.area))].join(', '),
   'Use --list for a headless plan with all probe IDs. It never runs or credits a desktop check.',
   'Select comma-separated areas or exact IDs, for example --area git,editor or --probe GIT_MERGE.',
   '--jobs runs several workflows at a time, up to 16. One that fails then runs again by itself.',
+  '--pictures keeps what each workflow has drawn, in a folder with its ID.',
   '--reader reads the window as a screen reader does, and stops where a button has no name.',
   'JSON goes to stdout. Progress goes to stderr. --verbose also writes native output to stderr.',
 ].join('\n');
@@ -40,6 +41,7 @@ export function parse(argv) {
     switch (flag) {
       case '--binary': result.binary = resolve(arg); break;
       case '--report': result.report = resolve(arg); break;
+      case '--pictures': result.pictures = resolve(arg); break;
       case '--area': result.areas.push(...arg.split(',')); break;
       case '--probe': result.ids.push(...arg.split(',')); break;
       case '--timeout-ms':
@@ -130,7 +132,7 @@ function terminate(child) {
   child.kill('SIGKILL');
 }
 
-export async function isolated(binary, args, { timeoutMs, signal, verbose, flag, vars, reader }) {
+export async function isolated(binary, args, { timeoutMs, signal, verbose, flag, vars, reader, pictures }) {
   // One workflow runs in a folder with a letter that is not ASCII, as VS Code tests it.
   const name = flag === 'CODE_GPUI_SCENARIOS_PROBE' ? 'gpui-ø-' : 'gpui-';
   const dir = await mkdtemp(join(await realpath(tmpdir()), name));
@@ -176,6 +178,8 @@ export async function isolated(binary, args, { timeoutMs, signal, verbose, flag,
     });
   } finally {
     await beside?.stop();
+    // Also those of a workflow that failed. Not every one draws something.
+    if (pictures) await cp(join(dir, 'target', 'smoke'), pictures, { recursive: true }).catch(() => {});
     await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 }
@@ -302,7 +306,10 @@ async function run(options, signal) {
       await execute(checks, async row => {
         signal.throwIfAborted();
         console.error('Checking ' + row.id);
-        return isolated(binary, ['--smoke-test'], { ...config, flag: row.flag, reader: options.reader });
+        return isolated(binary, ['--smoke-test'], {
+          ...config, flag: row.flag, reader: options.reader,
+          pictures: options.pictures && join(options.pictures, row.id),
+        });
       }, (row, result) => {
         if (options.verbose && !alone) process.stderr.write(result.stdout + result.stderr);
         console.error(row.id + ' ' + row.status + (row.error ? ' (' + row.error + ')' : ''));

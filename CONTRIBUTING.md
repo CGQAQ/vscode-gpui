@@ -67,10 +67,13 @@ node scripts/desktop-checks.mjs --jobs 6 --report target/desktop.json
 | `--probe MOVE_VIEWS,DETACH` | Runs only these checks |
 | `--jobs 6` | Runs six at a time. One that fails runs again by itself, and the report counts it under `repeated` |
 | `--report FILE` | Writes the results into a new file. `complete` is only true if every check passed and none was left out |
+| `--pictures FOLDER` | Keeps the pictures of the window that the checks make |
 | `--verbose` | Shows the log of the app |
 | `--binary FILE` | Checks another build with the feature `smoke` |
 
 A check has three minutes. **WORKBENCH** goes through the whole window and takes the longest. Two checks with Bash need Unix. The [checklist](ROADMAP.md#native-workbench-checklist) in the roadmap says what the checks don't cover.
+
+You have no Mac, or no Windows? In your fork on GitHub, open **Actions**, choose **Checks** and then **Run workflow**. This runs the tests and the checks that you name on a computer of GitHub. At the end of the run is a file with the pictures. It publishes nothing.
 
 A single check also runs without the script, for example in PowerShell:
 
