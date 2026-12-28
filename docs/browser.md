@@ -87,7 +87,7 @@ The setting is for new tabs. A tab that opens from a page shares the data of thi
 
 The history, permissions and accepted certificates belong to the data too. **Clear Storage** in the menu at the end of the bar removes all of it. The palette has a command for each place.
 
-On macOS each tab has data of its own and loses it when it closes, whatever the setting says.
+On macOS 13 the data only lasts until you quit Code GPUI, as WebKit can't keep it apart from that of other pages there.
 
 ## Permissions
 

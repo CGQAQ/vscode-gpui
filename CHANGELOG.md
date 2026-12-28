@@ -1,5 +1,17 @@
 # Milestones
 
+## 0.824.0
+
+On macOS, [browser tabs keep what sites store](docs/browser.md#cookies-and-other-data), such as cookies. You stay signed in after a restart. Until now, each tab forgot everything when it closed.
+
+- `workbench.browser.dataStorage` now works as on Windows: one place for all folders, one for each folder, or none.
+- Tabs with the same place share their data, also a tab that opens from a page.
+- **Clear Storage** removes the data, whether a tab is open or not.
+- Sites see the version of Safari in the name of the browser. Some turn away a browser that doesn't say it.
+- This needs macOS 14. On macOS 13 the data lasts until you quit the app.
+
+We could not try this on a Mac yet. Only its types were checked.
+
 ## 0.823.0
 
 On macOS and Linux, [dialogs for files](docs/opening.md#where-dialogs-start) know more about what you look for.

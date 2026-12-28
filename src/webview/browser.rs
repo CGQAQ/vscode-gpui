@@ -8,6 +8,9 @@ use url::Url;
 #[cfg(windows)]
 #[path = "edge.rs"]
 mod edge;
+#[cfg(target_os = "macos")]
+#[path = "webkit.rs"]
+mod webkit;
 
 pub fn browser_url(input: &str) -> Result<String> {
     if input == "about:blank" {
@@ -129,6 +132,20 @@ pub struct Storage {
     /// The folder of private pages goes away with the last of them.
     #[cfg(windows)]
     open: Option<async_channel::Sender<()>>,
+    #[cfg(target_os = "macos")]
+    store: std::rc::Rc<webkit::Store>,
+}
+
+/// WebKit names a place for data by a number. A folder always has the same.
+#[cfg(any(test, target_os = "macos"))]
+fn number(folder: &Path) -> [u8; 16] {
+    use sha2::{Digest, Sha256};
+    let digest = Sha256::digest(folder.as_os_str().as_encoded_bytes());
+    let mut number: [u8; 16] = std::array::from_fn(|at| digest[at]);
+    // Version 8 of these numbers is for those that programs make up.
+    number[6] = number[6] & 0x0f | 0x80;
+    number[8] = number[8] & 0x3f | 0x80;
+    number
 }
 
 impl Storage {
@@ -139,7 +156,13 @@ impl Storage {
             let open = Some(open);
             Ok(Self { folder, open })
         }
-        #[cfg(not(windows))]
+        #[cfg(target_os = "macos")]
+        {
+            let _ = cx;
+            let store = Default::default();
+            Ok(Self { store })
+        }
+        #[cfg(not(any(target_os = "macos", windows)))]
         {
             let _ = cx;
             Ok(Self {})
@@ -150,7 +173,11 @@ impl Storage {
     pub fn folder(folder: PathBuf) -> Self {
         #[cfg(windows)]
         return Self { folder, open: None };
-        #[cfg(not(windows))]
+        #[cfg(target_os = "macos")]
+        return Self {
+            store: std::rc::Rc::new(webkit::Store::numbered(number(&folder))),
+        };
+        #[cfg(not(any(target_os = "macos", windows)))]
         {
             let _ = folder;
             Self {}
@@ -376,7 +403,7 @@ mod native {
         objc2::{MainThreadMarker, runtime::AnyObject},
         objc2_foundation::{NSError, NSString, ns_string},
         objc2_web_kit::WKContentWorld,
-        wry::WebViewExtMacOS,
+        wry::{WebViewBuilderExtMacos, WebViewExtMacOS},
     };
     #[cfg(windows)]
     use {
@@ -399,7 +426,9 @@ mod native {
         /// What the page was told, with the zoom of the window.
         #[cfg(windows)]
         screen: std::cell::RefCell<Option<(super::Screen, f64)>>,
-        _storage: Storage,
+        /// What private tabs store goes away with the last of them.
+        #[cfg_attr(windows, allow(dead_code))]
+        storage: Storage,
     }
 
     #[cfg(windows)]
@@ -437,9 +466,8 @@ mod native {
             let builder = {
                 ensure!(files.is_none(), "Files in browser tabs require Windows");
                 let _ = trust;
-                // Stores are named on macOS 14 and later only.
                 WebViewBuilder::new()
-                    .with_incognito(true)
+                    .with_webview_configuration(storage.store.configuration()?)
                     // Questions about downloads need Windows.
                     .with_download_started_handler(|_, _| false)
             };
@@ -507,7 +535,7 @@ mod native {
                 usual: Default::default(),
                 #[cfg(windows)]
                 screen: Default::default(),
-                _storage: storage.clone(),
+                storage: storage.clone(),
             };
             browser.set_agent(start.agent.as_deref());
             // The first page takes the place of the blank one that is there.
@@ -700,8 +728,8 @@ mod native {
             }
             #[cfg(target_os = "macos")]
             {
-                let done = self.view.clear_all_browsing_data();
-                Box::pin(async move { Ok(done?) })
+                let cleared = self.storage.store.clear();
+                Box::pin(async move { cleared?.await })
             }
         }
         /// The same without any page. This needs a window, but shows nothing.
@@ -722,8 +750,8 @@ mod native {
             }
             #[cfg(target_os = "macos")]
             {
-                let _ = (storage, window);
-                Ok(Box::pin(async { Ok(()) }))
+                let _ = window;
+                storage.store.clear()
             }
         }
         /// Allow or block something for a site, or leave it to the next question.
@@ -1029,6 +1057,14 @@ mod tests {
             browser_url("https://EXAMPLE.ORG/a b").unwrap(),
             "https://example.org/a%20b"
         );
+    }
+
+    #[test]
+    fn a_folder_always_has_the_same_number() {
+        let one = number(Path::new("/data/browser/global"));
+        assert_eq!(one, number(Path::new("/data/browser/global")));
+        assert_ne!(one, number(Path::new("/data/browser/workspace-a")));
+        assert_eq!((one[6] >> 4, one[8] >> 6), (8, 2));
     }
 
     #[test]

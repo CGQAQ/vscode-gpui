@@ -1,6 +1,6 @@
 [package]
 name = "code-gpui"
-version = "0.823.0"
+version = "0.824.0"
 edition = "2024"
 license = "BSD-3-Clause"
 repository = "https://github.com/CGQAQ/vscode-gpui"
@@ -54,9 +54,9 @@ ureq = { version = "3.6", default-features = false, features = ["rustls", "socks
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6.5"
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSApplication", "NSButton", "NSControl", "NSOpenPanel", "NSPanel", "NSPopUpButton", "NSResponder", "NSSavePanel", "NSTextField", "NSView", "NSWindow", "block2", "objc2-uniform-type-identifiers"] }
-objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSArray", "NSFileManager", "NSGeometry", "NSURL", "NSString", "NSError", "NSNotification", "NSProcessInfo", "NSValue"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSArray", "NSBundle", "NSDate", "NSFileManager", "NSGeometry", "NSURL", "NSString", "NSError", "NSNotification", "NSProcessInfo", "NSSet", "NSUUID", "NSValue"] }
 objc2-uniform-type-identifiers = { version = "0.3.2", default-features = false, features = ["std", "UTType"] }
-objc2-web-kit = { version = "0.3.2", default-features = false, features = ["std", "block2", "WKContentWorld", "WKFrameInfo", "WKPreferences", "WKSecurityOrigin", "WKUIDelegate", "WKWebView", "WKWebViewConfiguration"] }
+objc2-web-kit = { version = "0.3.2", default-features = false, features = ["std", "block2", "WKContentWorld", "WKFrameInfo", "WKPreferences", "WKSecurityOrigin", "WKUIDelegate", "WKWebView", "WKWebViewConfiguration", "WKWebsiteDataStore"] }
 block2 = "0.6"
 gpui_apple = { package = "gpui-pre-apple", version = "=0.3.16" }
 
