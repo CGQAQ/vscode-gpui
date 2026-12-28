@@ -2,6 +2,8 @@
 
 PNG, JPEG, GIF, BMP, ICO, WebP, AVIF and SVG files open as images. GIF, PNG and WebP animations play. The kind of an image is known by its contents, so a wrong ending does no harm.
 
+Photos and screenshots often have a color profile, because cameras and screens can show different colors. Code GPUI uses it, so the image looks as it was meant. On a Mac, all images are fitted to the colors of the main screen.
+
 An image is shown whole at first, and never larger than its own size. Squares show where it is transparent. Code GPUI reads the file again when another program changes it. If the file is gone, the last image stays.
 
 ## Zoom
@@ -97,7 +99,8 @@ An image is not shown when its file is larger than 256 MB, when a side is longer
 ## Differences from VS Code
 
 - AVIF images need macOS 13, or Windows with the AV1 Video Extension from the Microsoft Store. Animated ones show their first frame.
-- Color profiles in images are ignored.
+- On a Mac with several screens, colors are only exact on the main one.
+- The color profile of an AVIF image is ignored on Windows, and so are the color settings that a PNG file can have instead of a profile.
 - A version from Git or from an extension can have 64 MB at most in a comparison.
 - **Open in Images Preview** opens a tab, not a window above the editor. It leaves AVIF images out. The arrows beside a video always show.
 - The mouse pointer does not change to a magnifying glass.

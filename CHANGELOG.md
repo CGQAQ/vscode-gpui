@@ -1,5 +1,13 @@
 # Milestones
 
+## 0.838.0
+
+Images show their true colors.
+
+- Photos and screenshots often have a color profile. Until now it was ignored, so their colors looked too pale, most of all in screenshots from a Mac and in photos from an iPhone.
+- On a Mac, images are fitted to the colors of the main screen. We could not try this on a Mac yet. Only its types were checked.
+- This is also true for animations, SVG files, comparisons of images, the images of a folder, and images in notebooks.
+
 ## 0.837.0
 
 Extensions find files and text in your folder about three times as fast.

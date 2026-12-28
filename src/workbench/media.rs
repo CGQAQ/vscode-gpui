@@ -11,6 +11,7 @@ use zoom::{Scale, View};
 pub(super) mod browse;
 pub(super) mod carousel;
 mod codecs;
+pub(super) mod colors;
 pub(super) mod compare;
 pub(super) mod decode;
 pub(super) mod pair;

@@ -1,7 +1,7 @@
 //! Decode notebook output off the UI thread. The host retains complete
 //! serializer data. A failed preview only falls back to its own text item.
 use super::*;
-use crate::host::notebook::Preview;
+use crate::{host::notebook::Preview, workbench::media::colors::Colors};
 use base64::prelude::*;
 use gpui::{FontWeight, HighlightStyle, RenderImage, ScrollHandle, px};
 use image::{ImageDecoder, ImageFormat, ImageReader};
@@ -122,9 +122,11 @@ fn decode(data: Vec<u8>, format: ImageFormat, budget: &Budget) -> Option<Raster>
         .ok()?;
     let charge = Charge(budget.clone(), pixels);
     let orientation = decoder.orientation().ok()?;
+    let colors = Colors::of(decoder.icc_profile().ok().flatten());
     let mut image = image::DynamicImage::from_decoder(decoder).ok()?;
     image.apply_orientation(orientation);
     let mut bgra = image.into_rgba8();
+    colors.show(&mut bgra);
     let (width, height) = bgra.dimensions();
     for pixel in bgra.as_chunks_mut::<4>().0 {
         pixel.swap(0, 2);

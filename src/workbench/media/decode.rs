@@ -1,6 +1,7 @@
 //! Read picture files. A file can come from anywhere, so its size, its
 //! dimensions and what a drawing refers to are checked first. Drawings are
 //! never run as pages: scripts do nothing, and nothing outside is loaded.
+use super::colors::{self, Colors};
 use image::{
     AnimationDecoder, DynamicImage, ImageDecoder, ImageFormat, ImageReader, RgbaImage,
     codecs::{gif::GifDecoder, png::PngDecoder, webp::WebPDecoder},
@@ -79,6 +80,8 @@ pub type Loaded<T> = Result<T, Trouble>;
 pub struct Levels {
     pub opaque: bool,
     pub maps: Vec<RgbaImage>,
+    /// What the numbers mean. Without one, they are sRGB.
+    profile: Option<Arc<[u8]>>,
 }
 
 impl Levels {
@@ -90,7 +93,19 @@ impl Levels {
         {
             maps.push(halve(last, opaque));
         }
-        Self { opaque, maps }
+        Self {
+            opaque,
+            maps,
+            profile: None,
+        }
+    }
+
+    fn shown(mut image: RgbaImage, colors: &Colors) -> Self {
+        colors.show(&mut image);
+        Self {
+            profile: colors.profile(),
+            ..Self::new(image)
+        }
     }
 }
 
@@ -158,7 +173,7 @@ impl Drawing {
         let scale = tiny_skia::Transform::from_scale(times, times);
         resvg::render(&self.tree, scale, &mut map.as_mut());
         let image = RgbaImage::from_raw(w, h, map.take_demultiplied()).ok_or(Trouble::Broken)?;
-        Ok(Levels::new(image))
+        Ok(Levels::shown(image, &Colors::of(None)))
     }
 }
 
@@ -203,7 +218,7 @@ impl Picture {
                 size: image.dimensions(),
                 grows: false,
                 format: Some(format),
-                content: Content::Pixels(Arc::new(Levels::new(image))),
+                content: Content::Pixels(Arc::new(Levels::shown(image, &Colors::of(None)))),
                 bytes,
             });
         }
@@ -216,11 +231,12 @@ impl Picture {
         check(size)?;
         let mut decoder = reader().into_decoder().map_err(|_| Trouble::Broken)?;
         let orientation = decoder.orientation().map_err(|_| Trouble::Broken)?;
+        let colors = Colors::of(decoder.icc_profile().ok().flatten());
         let mut image = DynamicImage::from_decoder(decoder).map_err(|_| Trouble::Broken)?;
         image.apply_orientation(orientation);
         let image = image.into_rgba8();
         let size = image.dimensions();
-        let levels = Arc::new(Levels::new(image));
+        let levels = Arc::new(Levels::shown(image, &colors));
         let moves = u64::from(size.0) * u64::from(size.1) <= MAX_FRAME && moves(&bytes, format);
         Ok(Self {
             size,
@@ -327,9 +343,7 @@ impl Picture {
             (_, Some(levels)) => levels,
             (Content::Pixels(levels) | Content::Moving(levels), None) => levels,
         };
-        let mut png = Cursor::new(vec![]);
-        (levels.maps[0].write_to(&mut png, ImageFormat::Png)).map_err(|_| Trouble::Broken)?;
-        Ok(png.into_inner())
+        colors::png(&levels.maps[0], levels.profile.as_deref()).map_err(|_| Trouble::Broken)
     }
 }
 
@@ -471,6 +485,7 @@ fn play_once(
     send: &async_channel::Sender<Frame>,
 ) -> Option<(LoopCount, usize)> {
     let data = Cursor::new(bytes);
+    let mut profile = None;
     let (again, frames) = match format {
         ImageFormat::Gif => {
             let mut gif = GifDecoder::new(data).ok()?;
@@ -478,21 +493,25 @@ fn play_once(
             (gif_rounds(bytes, gif.loop_count()), gif.into_frames())
         }
         ImageFormat::Png => {
-            let png = PngDecoder::with_limits(data, limits()).ok()?.apng().ok()?;
+            let mut png = PngDecoder::with_limits(data, limits()).ok()?;
+            profile = png.icc_profile().ok().flatten();
+            let png = png.apng().ok()?;
             (png.loop_count(), png.into_frames())
         }
         ImageFormat::WebP => {
-            let webp = WebPDecoder::new(data).ok()?;
+            let mut webp = WebPDecoder::new(data).ok()?;
+            profile = webp.icc_profile().ok().flatten();
             (webp.loop_count(), webp.into_frames())
         }
         _ => return None,
     };
+    let colors = Colors::of(profile);
     let mut count = 0;
     for frame in frames {
         // A damaged file stops at its last good frame.
         let frame = frame.ok()?;
         let pause = pause(frame.delay().into());
-        let levels = Levels::new(frame.into_buffer());
+        let levels = Levels::shown(frame.into_buffer(), &colors);
         send.send_blocking((Arc::new(levels), pause)).ok()?;
         count += 1;
     }
@@ -632,6 +651,29 @@ mod tests {
             Picture::read("a.svg", b"<svg".to_vec()).err(),
             Some(Trouble::Broken)
         );
+    }
+
+    #[test]
+    fn files_with_a_color_profile_show_their_true_colors() {
+        use image::{ExtendedColorType, ImageEncoder, codecs::jpeg::JpegEncoder};
+        let profile = moxcms::ColorProfile::new_display_p3().encode().unwrap();
+        // The purest red of sRGB, in the numbers of a screen with more colors.
+        let image = RgbaImage::from_pixel(16, 16, Rgba([234, 51, 35, 255]));
+        let png = colors::png(&image, Some(&profile)).unwrap();
+        let mut jpeg = vec![];
+        let mut encoder = JpegEncoder::new_with_quality(&mut jpeg, 100);
+        encoder.set_icc_profile(profile).unwrap();
+        let rgb = DynamicImage::ImageRgba8(image.clone()).into_rgb8();
+        (encoder.write_image(&rgb, 16, 16, ExtendedColorType::Rgb8)).unwrap();
+        for file in [png, jpeg] {
+            let picture = Picture::read("a", file.clone()).unwrap();
+            let [r, g, b, a] = pixels(&picture).maps[0].get_pixel(8, 8).0;
+            assert!(r > 248 && g < 16 && b < 16 && a == 255, "{r} {g} {b} {a}");
+            let copy = Picture::read("a", picture.png(None).unwrap()).unwrap();
+            assert_eq!(pixels(&copy).maps[0], pixels(&picture).maps[0]);
+        }
+        let plain = Picture::read("a", colors::png(&image, None).unwrap()).unwrap();
+        assert_eq!(pixels(&plain).maps[0], image);
     }
 
     #[test]

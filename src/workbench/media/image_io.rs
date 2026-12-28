@@ -66,6 +66,36 @@ impl Drop for Owned {
     }
 }
 
+/// The color profile of the main screen. Windows show their numbers on it as
+/// they are.
+#[cfg(any(test, not(feature = "smoke")))]
+pub fn screen() -> Loaded<Vec<u8>> {
+    #[link(name = "CoreFoundation", kind = "framework")]
+    unsafe extern "C" {
+        fn CFDataGetLength(data: Object) -> isize;
+        fn CFDataGetBytePtr(data: Object) -> *const u8;
+    }
+    #[link(name = "CoreGraphics", kind = "framework")]
+    unsafe extern "C" {
+        fn CGMainDisplayID() -> u32;
+        fn CGDisplayCopyColorSpace(screen: u32) -> Object;
+        fn CGColorSpaceCopyICCData(colors: Object) -> Object;
+    }
+    // SAFETY: Both objects belong to us and are only used if they are there.
+    // The bytes are copied while the second one is alive.
+    unsafe {
+        let colors = Owned::new(CGDisplayCopyColorSpace(CGMainDisplayID()))?;
+        let data = Owned::new(CGColorSpaceCopyICCData(colors.0))?;
+        let (bytes, length) = (CFDataGetBytePtr(data.0), CFDataGetLength(data.0));
+        match usize::try_from(length) {
+            Ok(length) if length > 0 && !bytes.is_null() => {
+                Ok(std::slice::from_raw_parts(bytes, length).to_vec())
+            }
+            _ => Err(Trouble::Broken),
+        }
+    }
+}
+
 pub fn decode(bytes: &[u8]) -> Loaded<RgbaImage> {
     let nothing = std::ptr::null();
     // SAFETY: The system copies the bytes. Each object lives longer than what
@@ -118,6 +148,14 @@ fn lighten(pixel: &mut [u8]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_profile_of_the_screen_can_be_read() {
+        // A computer without a screen has none.
+        if let Ok(profile) = screen() {
+            assert!(moxcms::ColorProfile::new_from_slice(&profile).is_ok());
+        }
+    }
 
     #[test]
     fn avif_pictures_keep_their_colors_and_transparency() {
