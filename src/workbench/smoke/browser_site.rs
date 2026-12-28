@@ -160,7 +160,16 @@ pub(super) async fn exercise(
     press(cx, "cmd-=");
     assert_eq!(zoom(cx), "110%");
     draw(cx, "browser-zoom");
-    let larger = measure(cx).await / usual;
+    // The page hears of its new size a moment later.
+    let mut larger = 1.;
+    for _ in 0..100 {
+        larger = measure(cx).await / usual;
+        if larger != 1. {
+            break;
+        }
+        let pause = Duration::from_millis(20);
+        cx.background_executor().timer(pause).await;
+    }
     assert!((larger - 1.1).abs() < 0.02, "{larger}");
     press(cx, "cmd--");
     press(cx, "cmd--");

@@ -282,7 +282,7 @@ test('DOM requests become typed queries for the approved site', async t => {
   assert.deepEqual((await local('DOM.getAttributes', { nodeId: 1 })).error, stale);
   assert.deepEqual((await local('DOM.disable')).error, { code: -32000, message: "DOM agent hasn't been enabled" });
   const root = { nodeId: 1, nodeName: '#document' };
-  const document = { op: 'document', depth: 2, whitespace: false, session: 1 };
+  const document = { op: 'document', depth: 2, whitespace: false, session: 1, turn: 1 };
   assert.deepEqual((await query('DOM.getDocument', undefined, document, { value: { token: 'one', root } })).result, { root });
   const node = { document: 'one', node: 4 };
   const child = { nodeId: 5, parentId: 4 };
@@ -316,10 +316,10 @@ test('DOM requests become typed queries for the approved site', async t => {
   }
   assert.match((await query('DOM.getOuterHTML', { nodeId: 4 }, { ...node, op: 'html' }, undefined, false)).error.message, /could not/);
   assert.deepEqual((await local('DOM.enable', { includeWhitespace: 'all' })).result, {});
-  await query('DOM.getDocument', { depth: -1 }, { op: 'document', depth: -1, whitespace: true, session: 1 }, { value: { token: 'two', root } });
+  await query('DOM.getDocument', { depth: -1 }, { op: 'document', depth: -1, whitespace: true, session: 1, turn: 2 }, { value: { token: 'two', root } });
   await query('DOM.getAttributes', { nodeId: 4 }, { ...node, document: 'two', op: 'attributes' }, { value: [] });
   assert.deepEqual((await local('DOM.disable')).result, {});
-  assert.deepEqual((await action('inspect')).query, { op: 'unwatch', document: 'two', session: 1 });
+  assert.deepEqual((await action('inspect')).query, { op: 'unwatch', document: 'two', session: 1, turn: 2 });
   assert.deepEqual((await local('DOM.getOuterHTML', { nodeId: 4 })).error, stale);
   await stop();
 });
@@ -329,16 +329,18 @@ test('a session hears of changes until it stops or the document goes', async t =
   sync([first], first.id);
   await attach(0, first.id);
   const session = await attach(0, first.id);
+  let turn = 0;
   const start = async token => {
+    turn++;
     call('send', session, { id: 1, method: 'DOM.getDocument' });
     const request = await action('inspect');
-    assert.deepEqual(request.query, { op: 'document', depth: 2, whitespace: false, session: 2 });
+    assert.deepEqual(request.query, { op: 'document', depth: 2, whitespace: false, session: 2, turn });
     h.result(request, { value: { token, root: { nodeId: 1 } } });
     assert.deepEqual((await h.message()).reply.result, { root: { nodeId: 1 } });
   };
   const changes = async document => {
     const request = await action('inspect');
-    assert.deepEqual(request.query, { op: 'changes', document, session: 2 });
+    assert.deepEqual(request.query, { op: 'changes', document, session: 2, turn });
     return request;
   };
   const events = async () => (await run('snapshot')).events.map(event => event[2]);
@@ -354,14 +356,19 @@ test('a session hears of changes until it stops or the document goes', async t =
   const second = await changes('two');
   h.result(waiting, { value: [event] });
   assert.deepEqual(await events(), []);
+  // The same document again: the number tells the page whose changes it notes.
+  await start('two');
+  const third = await changes('two');
+  h.result(second, { error: 'stale' });
+  assert.deepEqual(await events(), []);
   // Too many changes: the client has to look at all of the page again.
-  h.result(second, { error: 'large' });
+  h.result(third, { error: 'large' });
   assert.deepEqual(await events(), [{ method: 'DOM.documentUpdated', params: {} }]);
   assert.match((await send(session, 'DOM.getAttributes', { nodeId: 1 })).error.message, /requested first/);
   await start('three');
   waiting = await changes('three');
   assert.deepEqual((await send(session, 'DOM.disable')).result, {});
-  assert.deepEqual((await action('inspect')).query, { op: 'unwatch', document: 'three', session: 2 });
+  assert.deepEqual((await action('inspect')).query, { op: 'unwatch', document: 'three', session: 2, turn });
   h.result(waiting, { value: [event] });
   assert.deepEqual(await events(), []);
   await stop();

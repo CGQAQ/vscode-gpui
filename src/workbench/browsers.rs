@@ -67,6 +67,9 @@ pub(super) struct State {
     asked: Vec<String>,
     #[cfg(feature = "smoke")]
     answer: usize,
+    /// How often extensions looked into pages.
+    #[cfg(feature = "smoke")]
+    pub looks: std::cell::Cell<usize>,
 }
 
 pub(super) struct Page {
@@ -942,6 +945,8 @@ impl Workbench {
         query: &DomQuery,
         cx: &mut Context<Self>,
     ) {
+        #[cfg(feature = "smoke")]
+        self.browsers.looks.update(|looks| looks + 1);
         let reply = self
             .browser_page(id)
             .filter(|page| page.approved.contains(origin))

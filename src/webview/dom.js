@@ -61,8 +61,8 @@
     elements = new Set();
     texts = new Set();
 
-    constructor(whitespace) {
-      this.whitespace = whitespace;
+    constructor({ whitespace, turn }) {
+      Object.assign(this, { whitespace, turn });
       this.observer = new MutationObserver(records => this.note(records));
       this.observer.observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
     }
@@ -102,6 +102,8 @@
 
     /** The events for everything that changed since the last time. */
     take() {
+      // The limits are for one answer, and this script gives many.
+      nodes = size = 0;
       const events = [], moved = [];
       const add = (method, params) => events.push({ method: 'DOM.' + method, params });
       const { parents, elements, texts } = this;
@@ -157,10 +159,10 @@
     }
 
     /** Ends with the next change or after a while. Tells whether nobody else waits since then. */
-    wait() {
+    wait(patience) {
       this.ready?.(false);
       return new Promise(resolve => {
-        const end = setTimeout(() => this.ready?.(), request.patience);
+        const end = setTimeout(() => this.ready?.(), patience);
         this.ready = (last = true) => {
           clearTimeout(end);
           clearTimeout(this.timer);
@@ -182,6 +184,12 @@
     state.watches.delete(session);
   }
   const watch = () => state.watches.get(request.session);
+  // A session that asked for the document again has a new watch. A request
+  // that was still on its way must not take the changes noted there.
+  const followed = () => {
+    const one = watch();
+    return one?.turn === request.turn ? one : undefined;
+  };
 
   function* children(node) {
     const whitespace = request.whitespace ?? watch()?.whitespace;
@@ -246,11 +254,11 @@
     if (location.origin !== request.origin) refuse('origin');
     if (request.op === 'document') {
       unwatch(request.session);
-      if (request.session) state.watches.set(request.session, new Watch(request.whitespace));
+      if (request.session) state.watches.set(request.session, new Watch(request));
       return { token: state.token, root: describe(document, levels()) };
     }
     if (request.document !== state.token) refuse('stale');
-    if (request.op === 'unwatch') return unwatch(request.session);
+    if (request.op === 'unwatch') return followed() && unwatch(request.session);
     const node = find(request.node);
     switch (request.op) {
       case 'describe': return describe(node, levels());
@@ -293,9 +301,9 @@
   if (request.op !== 'changes') return answer(run);
   const changes = () => {
     if (location.origin !== request.origin) refuse('origin');
-    if (request.document !== state.token || !watch()) refuse('stale');
+    if (request.document !== state.token || !followed()) refuse('stale');
     try {
-      return watch().take();
+      return followed().take();
     } catch (error) {
       // Someone who can't follow has to look at all of it again.
       unwatch(request.session);
@@ -303,6 +311,6 @@
     }
   };
   // Without patience, whoever asks waits instead.
-  const waits = request.patience && request.document === state.token && watch();
-  return waits ? watch().wait().then(last => answer(last ? changes : () => [])) : answer(changes);
+  const waits = request.patience && request.document === state.token && followed();
+  return waits ? waits.wait(request.patience).then(last => answer(last ? changes : () => [])) : answer(changes);
 })

@@ -226,7 +226,7 @@ export function createBrowserTabs({ ext, request }) {
         }
         // A navigation cancels the approval, so this is the address the user saw.
         sessions.set(sessionId, {
-          tab, number: ++attached, origin: new URL(tab.dto.url).origin, pageEvents: false,
+          tab, number: ++attached, turns: 0, origin: new URL(tab.dto.url).origin, pageEvents: false,
           dom: { events: false, whitespace: false }, source: new CancellationTokenSource(),
         });
       },

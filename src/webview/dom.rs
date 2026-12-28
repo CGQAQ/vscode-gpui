@@ -18,10 +18,12 @@ pub const PATIENCE: std::time::Duration = match cfg!(windows) {
 #[serde(tag = "op", rename_all = "camelCase")]
 pub enum DomQuery {
     /// A `session` that is not zero can ask for changes of what it was told.
+    /// Its `turn` tells this request from its earlier ones.
     Document {
         depth: i32,
         whitespace: bool,
         session: u32,
+        turn: u32,
     },
     Describe {
         document: String,
@@ -56,10 +58,12 @@ pub enum DomQuery {
     Changes {
         document: String,
         session: u32,
+        turn: u32,
     },
     Unwatch {
         document: String,
         session: u32,
+        turn: u32,
     },
     /// The boxes of a node, or only the areas of its content.
     Measure {
@@ -147,6 +151,7 @@ mod tests {
         let query = DomQuery::Changes {
             document: "a".into(),
             session: 1,
+            turn: 1,
         };
         let script = query.script("null").unwrap();
         let patience = if cfg!(windows) { 20_000 } else { 0 };
@@ -154,6 +159,7 @@ mod tests {
         let query = DomQuery::Unwatch {
             document: "a".into(),
             session: 1,
+            turn: 1,
         };
         assert!(!query.script("null").unwrap().contains(r#""patience""#));
     }

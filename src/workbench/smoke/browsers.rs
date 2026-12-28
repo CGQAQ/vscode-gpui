@@ -214,6 +214,21 @@ async fn follow(view: &Entity<Workbench>, cx: &mut AsyncApp) {
     let message = removed["reply"]["error"]["message"].as_str().unwrap();
     assert!(message.contains("Could not find node"), "{removed}");
 
+    // Someone who asks for the document again hears of what comes next, too.
+    for turn in 0..10 {
+        cdp(view, cx, 1, "DOM.getDocument", json!({"depth":-1})).await;
+        in_page(view, cx, &format!("top1.title = '{turn}'")).await;
+        let heard = changes(view, cx, 1).await;
+        assert_eq!(heard[0]["params"]["value"], turn.to_string());
+    }
+    // The page waits for the next change, so nobody has to ask again and again.
+    let looks = |cx: &AsyncApp| view.read_with(cx, |app, _| app.browsers.looks.get());
+    let before = looks(cx);
+    let pause = Duration::from_secs(1);
+    cx.background_executor().timer(pause).await;
+    let asked = looks(cx) - before;
+    assert!(asked <= 1, "asked {asked} times");
+
     // Nothing more comes after the session stops to listen.
     cdp(view, cx, 1, "DOM.disable", json!({})).await;
     in_page(view, cx, "top1.className = 'silent'").await;

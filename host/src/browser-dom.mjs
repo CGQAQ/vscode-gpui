@@ -38,22 +38,22 @@ const ask = (session, query, request) => request({
 
 /** The page stops noting changes for this session. */
 export function forgetDom(session, request) {
-  const { document } = session.dom;
+  const { document, turn } = session.dom;
   session.dom.turn = undefined;
   // The answer to this comes after the session ends, so nobody waits for it.
   if (document) void request({
     type: 'browserTab', op: 'inspect', id: session.tab.dto.id, origin: session.origin,
-    query: { op: 'unwatch', document, session: session.number },
+    query: { op: 'unwatch', document, session: session.number, turn },
   }).catch(() => {});
 }
 
 // Sends changes as long as the session has this document. The page answers
 // when something changed, and with nothing after a while.
-async function follow(session, request, send) {
-  const { dom } = session, turn = dom.turn = {}, { document } = dom;
+async function follow(session, turn, request, send) {
+  const { dom } = session, { document } = dom;
   const goes = () => dom.turn === turn && session.dom === dom && !session.source.token.isCancellationRequested;
   while (goes()) {
-    const reply = await ask(session, { op: 'changes', document, session: session.number }, request);
+    const reply = await ask(session, { op: 'changes', document, session: session.number, turn }, request);
     if (!goes()) return;
     if (!reply.ok || !reply.value) {
       // The page is busy, or another one comes.
@@ -99,11 +99,13 @@ export async function handleDom(session, method, params, { request, failure, inv
   };
 
   if (method === 'DOM.getDocument') {
-    const { value, error } = await query({ op: 'document', depth: depth ?? 2, whitespace, session: own });
+    // The page tells the requests of one session apart by this number.
+    const turn = ++session.turns;
+    const { value, error } = await query({ op: 'document', depth: depth ?? 2, whitespace, session: own, turn });
     if (error) return unavailable(error);
     // Chromium also starts sending document updates after this request.
-    Object.assign(session.dom, { events: true, document: value.token });
-    return { result: { root: value.root }, after: send => follow(session, request, send) };
+    Object.assign(session.dom, { events: true, document: value.token, turn });
+    return { result: { root: value.root }, after: send => follow(session, turn, request, send) };
   }
 
   const either = METHODS[method].includes('backendNodeId');

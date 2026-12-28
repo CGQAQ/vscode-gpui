@@ -1,5 +1,13 @@
 # Milestones
 
+## 0.827.0
+
+Extensions that follow the elements of a page in a [browser tab](docs/browser.md) hear of every change.
+
+- An extension could miss changes if it asked for the elements of the page a second time. Changes right after that were lost now and then.
+- On Windows, the app asked such a page for changes more than a hundred times a second. Now the page answers when something changes.
+- After about 10,000 new elements in total, an extension had to read the whole page again. The limit is now for the elements that come at once.
+
 ## 0.826.0
 
 On macOS, pages in [browser tabs](docs/browser.md) can do what they already can on Windows.
