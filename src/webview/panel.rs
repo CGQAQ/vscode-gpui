@@ -738,8 +738,10 @@ impl Panel {
             }
             Ok(())
         }
-        #[cfg(not(windows))]
-        anyhow::bail!("They are only available on Windows")
+        #[cfg(target_os = "macos")]
+        return inspector::show(&wry::WebViewExtMacOS::webview(&*self.browser));
+        #[cfg(not(any(target_os = "macos", windows)))]
+        anyhow::bail!("They are only available on macOS and Windows")
     }
 
     /// Load the same page again. It keeps the state that it has saved.

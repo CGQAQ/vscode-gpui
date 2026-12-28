@@ -21,7 +21,7 @@ use objc2_foundation::{
 use objc2_security::{SecCertificate, SecTrust};
 use objc2_web_kit::{
     WKDownload, WKNavigation, WKNavigationAction, WKNavigationActionPolicy, WKNavigationDelegate,
-    WKNavigationResponse, WKNavigationResponsePolicy, WKWebView,
+    WKNavigationResponse, WKNavigationResponsePolicy, WKNavigationType, WKWebView,
 };
 use std::{
     cell::{Cell, RefCell},
@@ -44,6 +44,8 @@ struct State {
     panels: Retained<Panels>,
     /// The one of Wry. It runs the scripts that came before the first page.
     before: Option<Retained<ProtocolObject<dyn WKNavigationDelegate>>>,
+    /// Whether this page of a file already led to another one.
+    followed: Cell<bool>,
     /// The load that counts. Others were given up for it.
     current: Cell<*const WKNavigation>,
     url: RefCell<String>,
@@ -185,6 +187,7 @@ define_class!(
             self.ivars().current.set(place(load));
             self.ivars().seen.borrow_mut().clear();
             self.ivars().panels.listen();
+            self.ivars().followed.set(false);
             self.loads(view);
         }
 
@@ -295,10 +298,27 @@ impl Watcher {
         }
         // SAFETY: This is the UI thread.
         let main = frame.is_some_and(|frame| unsafe { frame.isMainFrame() });
-        match !main || url.is_some_and(|url| stays(self.ivars().files.as_ref(), &url)) {
-            true => WKNavigationActionPolicy::Allow,
-            false => WKNavigationActionPolicy::Cancel,
+        let state = self.ivars();
+        let files = state.files.as_ref();
+        let Some(url) = url else {
+            return WKNavigationActionPolicy::Cancel;
+        };
+        let may = match main {
+            true => stays(files, &url),
+            false => !url.starts_with("file:") || files.is_some_and(|files| files.allows(&url)),
+        };
+        if may {
+            return WKNavigationActionPolicy::Allow;
         }
+        // A file keeps its tab. Its scripts may open one other page, a click
+        // always does.
+        // SAFETY: This is the UI thread.
+        let clicked = unsafe { action.navigationType() } == WKNavigationType::LinkActivated;
+        let first = !state.followed.replace(true);
+        if main && files.is_some() && (first || clicked) {
+            state.reporter.ask(Ask::Follow(url));
+        }
+        WKNavigationActionPolicy::Cancel
     }
 
     /// The right to go on, for a bad certificate that the user accepted.
@@ -405,6 +425,7 @@ impl Loads {
                 reporter: reporter.clone(),
                 panels,
                 before: view.navigationDelegate(),
+                followed: Cell::new(false),
                 current: Cell::new(ptr::null()),
                 url: RefCell::default(),
                 seen: RefCell::default(),

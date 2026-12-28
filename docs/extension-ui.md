@@ -19,7 +19,7 @@ The line below a field says what to type. Errors, warnings and hints take its pl
 
 ## Choose files
 
-Extensions use the dialog of your system. On Windows, it has the title and the kinds of files that the extension asks for, and starts in the right folder. You can also use [a list in the window](opening.md#choose-files-without-the-dialog-of-the-system).
+Extensions use the dialog of your system. It has the kinds of files that the extension asks for, and starts in the right folder. You can also use [a list in the window](opening.md#choose-files-without-the-dialog-of-the-system).
 
 Files of an extension, for example on a server, are not in the dialog of the system. A list in the window shows them:
 

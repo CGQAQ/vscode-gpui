@@ -170,26 +170,25 @@ pub(super) fn tab_link(settings: &settings::Settings, url: &str) -> Option<Strin
     local_page(url).filter(|_| here && HERE)
 }
 
-/// Whether a file can have a browser tab. WebView2 lets the editor say which
-/// other files the page can use.
+/// Whether a file can have a browser tab.
 pub(super) fn opens_file(path: &Path) -> bool {
-    cfg!(windows) && is_page_file(path)
+    HERE && is_page_file(path)
 }
 
 /// Whether a setting does something on this system.
 pub(super) fn offers_setting(key: &str) -> bool {
-    let files = key == "workbench.browser.autoReloadOnFileChange";
-    !key.starts_with("workbench.browser.") || HERE && (cfg!(windows) || !files)
+    !key.starts_with("workbench.browser.") || HERE
 }
 
-/// A file that a browser can show.
+/// A file that the browser of this system can show. Only Chromium knows pages
+/// that have all their files in one.
 fn is_page_file(path: &Path) -> bool {
     let extension = path.extension().and_then(|text| text.to_str());
-    extension.is_some_and(|text| {
-        ["html", "htm", "mht", "mhtml"]
-            .iter()
-            .any(|name| name.eq_ignore_ascii_case(text))
-    })
+    let kinds: &[_] = match cfg!(target_os = "macos") {
+        true => &["html", "htm"],
+        false => &["html", "htm", "mht", "mhtml"],
+    };
+    extension.is_some_and(|text| kinds.iter().any(|name| name.eq_ignore_ascii_case(text)))
 }
 
 impl Page {
@@ -1154,8 +1153,12 @@ mod tests {
 
     #[test]
     fn some_files_are_pages() {
-        for name in ["a.html", "A.HTM", "b.mht", "b.MHTML"] {
+        for name in ["a.html", "A.HTM"] {
             assert!(is_page_file(Path::new(name)), "{name}");
+        }
+        for name in ["b.mht", "b.MHTML"] {
+            let here = !cfg!(target_os = "macos");
+            assert_eq!(is_page_file(Path::new(name)), here, "{name}");
         }
         for name in ["a.xhtml", "html", "a.html.txt", "a.svg"] {
             assert!(!is_page_file(Path::new(name)), "{name}");

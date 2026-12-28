@@ -368,6 +368,19 @@ impl Files {
         &self.url
     }
 
+    /// The folder whose files the page can use on macOS: the smallest one that
+    /// has the page. WebKit takes only one, and compares it with the address.
+    #[cfg(any(test, target_os = "macos"))]
+    fn folder(&self) -> Option<PathBuf> {
+        let path = file_path(&self.url)?;
+        let is_root = |folder: &Path| {
+            let folder = folder.canonicalize();
+            folder.is_ok_and(|folder| self.roots.contains(&folder))
+        };
+        let mut folders = path.ancestors().skip(1);
+        folders.find(|folder| is_root(folder)).map(Path::to_owned)
+    }
+
     /// Whether the page may read this file. Links count with their target.
     pub fn allows(&self, url: &str) -> bool {
         let path = file_path(url).and_then(|path| path.canonicalize().ok());
@@ -486,7 +499,6 @@ mod native {
             };
             #[cfg(target_os = "macos")]
             let builder = {
-                ensure!(files.is_none(), "Files in browser tabs require Windows");
                 WebViewBuilder::new().with_webview_configuration(storage.store.configuration()?)
             };
             let title = reporter.clone();
@@ -520,6 +532,7 @@ mod native {
             #[cfg(target_os = "macos")]
             let loads = {
                 let page = view.webview().into_super();
+                inspector::allow(&page);
                 webkit::Loads::new(page, files.clone(), trust, reporter)?
             };
             let browser = Self {
@@ -541,9 +554,18 @@ mod native {
             browser.set_agent(start.agent.as_deref());
             // The first page takes the place of the blank one that is there.
             if cfg!(target_os = "macos") || url != "about:blank" {
-                browser.view.load_url(&url)?;
+                browser.load(&url)?;
             }
             Ok(browser)
+        }
+        fn load(&self, url: &str) -> Result<()> {
+            // Without a folder, WebKit would let the page read the whole disk.
+            #[cfg(target_os = "macos")]
+            if let Some(files) = &self.files {
+                let folder = files.folder().context("The page has no folder")?;
+                return webkit::load_file(&self.view.webview(), url, &folder);
+            }
+            Ok(self.view.load_url(url)?)
         }
         /// Show the page in a window, with what is in it. It tells whether
         /// that is another one.
@@ -658,7 +680,7 @@ mod native {
                 Some(_) => anyhow::bail!("This tab belongs to a file"),
                 None => browser_url(url)?,
             };
-            Ok(self.view.load_url(&url)?)
+            self.load(&url)
         }
         /// The page as it is on the server, if `hard`.
         pub fn reload(&self, hard: bool) -> Result<()> {
@@ -813,8 +835,7 @@ mod native {
                 self.view.webview().OpenDevToolsWindow()?;
             }
             #[cfg(target_os = "macos")]
-            anyhow::bail!("The developer tools for browser tabs require Windows.");
-            #[cfg(windows)]
+            inspector::show(&self.view.webview())?;
             Ok(())
         }
         /// Certificates that were accepted are no longer.
@@ -1107,6 +1128,11 @@ mod tests {
         let up = files.url().replace("my%20page.html", "%2e%2e/outside.js");
         assert!(!files.allows(&up));
         assert!(Files::new(&page, &[]).is_err() && Files::new(&outside, &roots).is_err());
+        // WebKit gets the address of the folder as the page has it.
+        let near_page = files.folder().unwrap();
+        assert!(page.starts_with(&near_page) && near_page.canonicalize().is_ok());
+        assert!(files.roots.contains(&near_page.canonicalize().unwrap()));
+
         // Such a tab goes nowhere else, and no other tab goes to files.
         assert!(stays(Some(&files), files.url()) && !stays(None, files.url()));
         assert!(!stays(Some(&files), "http://a.test/") && stays(None, "http://a.test/"));

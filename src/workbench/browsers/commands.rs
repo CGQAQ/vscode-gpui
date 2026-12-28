@@ -85,10 +85,8 @@ pub(in crate::workbench) fn handles(id: &str) -> bool {
 
 /// Whether the pages of this system can do this. The rest needs WebView2.
 pub(super) fn offers(id: &str) -> bool {
-    let windows = matches!(
-        id,
-        TOOLS | DEVICE | MOBILE | PRESET | USER_AGENT | DEVICE_RESET | OPEN_FILE | FOLLOW
-    ) || devices::handles(id);
+    let windows =
+        matches!(id, DEVICE | MOBILE | PRESET | USER_AGENT | DEVICE_RESET) || devices::handles(id);
     HERE && (cfg!(windows) || !windows)
 }
 

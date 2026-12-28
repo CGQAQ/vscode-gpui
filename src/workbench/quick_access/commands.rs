@@ -220,7 +220,7 @@ impl Workbench {
             || id == new_file::CREATE
             || accounts::handles(id)
             || !updates::offers(id, cx)
-            || (id == sites::TOOLS && !cfg!(windows))
+            || (id == sites::TOOLS && !browsers::HERE)
             || self.window_command_hidden(id)
             || id == view::tab_strip::KEEP
             || id == developer::report::TAKE

@@ -1,5 +1,15 @@
 # Milestones
 
+## 0.828.0
+
+On macOS, [HTML files open in browser tabs](docs/browser.md#files) too, and pages have [developer tools](docs/browser.md#developer-tools).
+
+- Right-click an HTML file and choose **Open in Integrated Browser**, or click the globe above the editor. The page can use the other files of its folder in your workspace, and nothing else on your disk.
+- The page loads again when a program changes the file.
+- **F12** opens the Web Inspector in a window of its own. **Developer: Open Webview Developer Tools** does so for the pages of extensions.
+
+We could not try this on a Mac yet. Only its types were checked.
+
 ## 0.827.0
 
 Extensions that follow the elements of a page in a [browser tab](docs/browser.md) hear of every change.

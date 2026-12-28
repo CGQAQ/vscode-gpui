@@ -3,8 +3,8 @@
 use super::*;
 use block2::RcBlock;
 use objc2::{MainThreadMarker, rc::Retained};
-use objc2_foundation::{NSBundle, NSDate, NSProcessInfo, NSString, NSUUID, ns_string};
-use objc2_web_kit::{WKWebViewConfiguration, WKWebsiteDataStore};
+use objc2_foundation::{NSBundle, NSDate, NSProcessInfo, NSString, NSURL, NSUUID, ns_string};
+use objc2_web_kit::{WKWebView, WKWebViewConfiguration, WKWebsiteDataStore};
 use std::cell::OnceCell;
 
 #[path = "webkit/downloads.rs"]
@@ -16,6 +16,16 @@ mod panels;
 #[path = "webkit/sign_in.rs"]
 mod sign_in;
 pub(super) use loads::{Loads, address};
+
+/// Show a file that can use the others of a folder, and nothing else.
+pub fn load_file(view: &WKWebView, url: &str, folder: &Path) -> Result<()> {
+    let page = NSURL::URLWithString(&NSString::from_str(url));
+    let page = page.context("This file has no address")?;
+    let folder = NSURL::from_directory_path(folder).context("This folder has no address")?;
+    // SAFETY: This is the UI thread.
+    let load = unsafe { view.loadFileURL_allowingReadAccessToURL(&page, &folder) };
+    load.context("WebKit does not show this file").map(drop)
+}
 
 /// Whether this answers for a browser tab.
 pub fn asks(delegate: &objc2::runtime::AnyObject) -> bool {

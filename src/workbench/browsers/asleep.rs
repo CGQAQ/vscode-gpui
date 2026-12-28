@@ -444,7 +444,7 @@ mod tests {
         assert_eq!(saved(BLANK, Some(base.join("a.txt"))).address(), None);
         assert_eq!(saved(BLANK, Some("a.html".into())).address(), None);
         let page = saved(BLANK, Some(base.join("a b.html"))).address();
-        assert_eq!(page.is_some(), cfg!(windows));
+        assert_eq!(page.is_some(), HERE);
         assert!(page.is_none_or(|url| url.ends_with("/a%20b.html")));
     }
 

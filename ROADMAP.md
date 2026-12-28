@@ -1,6 +1,6 @@
 # Code GPUI roadmap
 
-**Current release** [0.827.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.828.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 This page says [what works and what is missing](#what-works-today), and [what nobody has seen working yet](#behavior-still-to-verify).
 
@@ -58,6 +58,8 @@ What comes first is at the top.
 
 ## Recent milestones
 
+- [x] **0.828** · On macOS, [HTML files open in browser tabs](docs/browser.md#files), and pages have [developer tools](docs/browser.md#developer-tools).
+- [x] **0.827** · Extensions that follow the elements of a page in a [browser tab](docs/browser.md) hear of every change.
 - [x] **0.826** · On macOS, pages in [browser tabs](docs/browser.md#downloads) can save files, ask for camera and microphone, show messages, and ask for a name and password.
 - [x] **0.825** · On macOS, [browser tabs say why a page can't be loaded](docs/browser.md#pages-that-dont-load), and show certificates that are not valid.
 - [x] **0.824** · On macOS, [browser tabs keep what sites store](docs/browser.md#cookies-and-other-data), so you stay signed in.

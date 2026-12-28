@@ -27,7 +27,7 @@ While you type, a list offers pages from the history, your favorites and, in an 
 | F3, Shift+F3 | Cmd+G, Cmd+Shift+G | Go to the next or previous match |
 | Ctrl+=, Ctrl+- | Cmd+=, Cmd+- | Make the page larger or smaller |
 | Ctrl+0 on the number pad | Cmd+0 | Go back to the usual size |
-| F12 | F12 | Open the developer tools (Windows only) |
+| F12 | F12 | Open the developer tools |
 
 While a page loads, the reload button stops it. A click on that button with Alt loads everything again. The other commands are in the menu at the end of the bar and in the palette under **Browser**.
 
@@ -63,6 +63,10 @@ Drag the handles beside and below the page to change its size. Double-click one 
 
 Press Ctrl+F (Cmd+F on macOS) and type. On Windows the number of matches stands beside the field. Enter goes to the next one and Shift+Enter to the previous one. The button in the field is for capital letters. Escape closes the search.
 
+## Developer tools
+
+Press F12, or use the button at the end of the bar. The tools have a window of their own: those of Chromium on Windows, and the Web Inspector of WebKit on macOS. There, **Inspect Element** in the menu of the page opens them too.
+
 ## Files
 
 Right-click an HTML file in Explorer or on its tab and choose **Open in Integrated Browser**, or click the globe above the editor. The page can use the other files of your workspace. It can't read files outside of it. The folder has to be [trusted](extensions.md).
@@ -71,7 +75,7 @@ The address of such a tab can't be changed. Its links open in tabs of their own.
 
 When a program changes the file, the page loads again. The reload button then has two arrows. Turn this off for a tab with **Refresh Automatically** in the menu at the end of the bar, or for all with `workbench.browser.autoReloadOnFileChange`.
 
-This works on Windows only.
+On macOS, if your workspace has several folders, the page can only use the files of its own one. Files that end in `.mht` or `.mhtml` work on Windows only.
 
 ## Cookies and other data
 
@@ -132,7 +136,7 @@ If the certificate of a site is not valid, the page stays closed. The tab shows 
 | `workbench.browser.pageZoom` | `Match Window`, or a size from `25%` to `500%` |
 | `workbench.browser.userAgent` | The name of the browser that sites get. A device can have another one. |
 | `workbench.browser.dataStorage` | Where sites [store data](#cookies-and-other-data): `default`, `global`, `workspace` or `ephemeral` |
-| `workbench.browser.autoReloadOnFileChange` | Load the page of a file again when the file changes (Windows only) |
+| `workbench.browser.autoReloadOnFileChange` | Load the page of a file again when the file changes |
 | `workbench.browser.maxHistoryEntries` | How many pages the history keeps, up to 10,000. With `0` it keeps none. |
 
 ## What a page can't do

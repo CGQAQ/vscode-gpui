@@ -129,6 +129,9 @@ pub struct Hits {
 #[path = "webview/guard.rs"]
 mod guard;
 #[cfg(target_os = "macos")]
+#[path = "webview/inspector.rs"]
+mod inspector;
+#[cfg(target_os = "macos")]
 #[path = "webview/mac.rs"]
 mod mac;
 #[cfg(any(target_os = "macos", windows))]
