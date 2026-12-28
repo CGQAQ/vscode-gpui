@@ -173,6 +173,33 @@ test('any other dropped file becomes a link, but not in code', async t => {
   await h.stop();
 });
 
+test('a link of another program becomes a Markdown link, and an address goes in as it is', async t => {
+  const { h, edit, supports } = await setup(t);
+  const doc = edit('a.md', 'x ', pos(0, 0));
+  await supports('a.md');
+  const address = 'https://example.com/a page', drop = { type: 'dropFiles', path: doc.path, version: doc.version, position: pos(0, 2), chooses: true };
+  h.send({ ...drop, texts: { 'text/plain': 'A page', 'text/html': '<a href="' + address + '">A page</a>', 'text/uri-list': address } });
+  const link = await h.next('edit');
+  assert.equal(link.text, 'x [text](https://example.com/a%20page)');
+  h.result(link);
+  await h.next('transferChoices');
+  h.send({ ...doc, version: 2 });
+  h.send({ type: 'changeTransfer', path: doc.path, version: 2 });
+  const pick = await h.next('pick');
+  assert.deepEqual(pick.items.map(item => item.label), ['Insert Markdown Link', 'Insert Uri', 'Configure preferred drop action...']);
+  h.result(pick, null, false);
+  h.send({ ...drop, version: 2, texts: { 'text/plain': address, 'text/uri-list': address } });
+  const plain = await h.next('edit');
+  assert.equal(plain.text, 'x ' + address);
+  h.result(plain);
+  h.send({ ...doc, version: 3 });
+  h.send({ ...drop, version: 3, texts: { 'text/plain': 'two\nlines ${1:x}' } });
+  const lines = await h.next('edit');
+  assert.equal(lines.text, 'x two\nlines ${1:x}');
+  h.result(lines);
+  await h.stop();
+});
+
 test('links in copied text still lead to their files after a paste elsewhere', async t => {
   const { h, edit, supports, paste } = await setup(t, { 'page.md': '# Page' });
   async function choose(copyId) {

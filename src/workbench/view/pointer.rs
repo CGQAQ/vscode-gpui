@@ -17,6 +17,8 @@ use std::{
 };
 
 mod text_drag;
+#[cfg(windows)]
+pub(in crate::workbench) use text_drag::{clear as forget, hover, settle};
 #[cfg(feature = "smoke")]
 pub(in crate::workbench) use text_drag::{place_in, target_in};
 
@@ -496,6 +498,15 @@ impl Pointer {
             _ => return,
         };
         let next = text_drag::seek(editor, &range, copies, at, w, cx);
+        if next == text_drag::Place::Beside {
+            let app: &App = cx;
+            system_drag::leave(at, w, app, || {
+                let text = editor.read(app).text();
+                let range = range.clone();
+                (range.end <= text.len())
+                    .then(|| system_drag::Load::Text(text.slice(range).to_string()))
+            });
+        }
         let mut held = self.0.held.borrow_mut();
         if let Some(Gesture::Text { place, to, .. }) = held.as_mut().map(|held| &mut held.gesture)
             && *place != next

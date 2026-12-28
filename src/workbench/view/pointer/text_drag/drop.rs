@@ -26,6 +26,40 @@ struct Target {
     to: usize,
 }
 
+impl Target {
+    fn of(editor: &Entity<EditorState>, to: usize, over: &Over, cx: &App) -> Option<Self> {
+        let app = over.app.upgrade()?;
+        let app = app.read(cx);
+        Some(Self {
+            editor: editor.clone(),
+            window: over.window,
+            key: app.text_behind(editor.entity_id())?.key()?.to_owned(),
+            spot: app.spot_of(editor)?,
+            to,
+        })
+    }
+}
+
+/// Text of another program goes to where it was last.
+#[cfg(windows)]
+pub(super) fn take(texts: system_drag::Texts, over: Over, cx: &mut App) -> bool {
+    let editor = over.editor.upgrade();
+    let target = editor
+        .zip(over.to)
+        .and_then(|(editor, to)| Target::of(&editor, to, &over, cx));
+    let (Some(target), Some(app)) = (target, over.app.upgrade()) else {
+        return false;
+    };
+    // The window is busy with the pointer.
+    cx.defer(move |cx| {
+        let window = Some(target.window);
+        let _ = bound::enter(&app, window, cx, |app, w, cx| {
+            app.take_texts(&texts, target, w, cx);
+        });
+    });
+    true
+}
+
 /// The text with other text in place of a range.
 fn replaced(text: &str, range: Range<usize>, with: &str) -> Option<String> {
     let (before, after) = (text.get(..range.start)?, text.get(range.end..)?);
@@ -55,16 +89,7 @@ pub(super) fn deliver(
         })
     });
     let into = over.app.clone();
-    let target = into.upgrade().and_then(|app| {
-        let app = app.read(cx);
-        Some(Target {
-            editor: editor.clone(),
-            window: over.window,
-            key: app.text_behind(editor.entity_id())?.key()?.to_owned(),
-            spot: app.spot_of(editor)?,
-            to,
-        })
-    });
+    let target = Target::of(editor, to, &over, cx);
     let (Some(load), Some(target)) = (load, target) else {
         return;
     };
@@ -95,6 +120,16 @@ impl Workbench {
         let doc = self.text_behind(editor.entity_id());
         doc.is_some_and(|doc| doc.key().is_some() && self.can_edit(doc, cx))
             && !editor.read(cx).is_composing()
+    }
+
+    /// Whether text of other programs can go into this editor.
+    #[cfg(windows)]
+    pub(super) fn takes_texts(&self, editor: &Entity<EditorState>, cx: &App) -> bool {
+        self.takes_dragged(editor, cx)
+            && self.text_behind(editor.entity_id()).is_some_and(|doc| {
+                let key = file_drop::ENABLED;
+                *self.settings.at(doc.place(), key, doc.language()) != false
+            })
     }
 
     /// Whether two editors show one text.
@@ -164,6 +199,60 @@ impl Workbench {
             spans: Vec::new(),
             format: None,
         })
+    }
+
+    /// Extensions can make something else of text from another program, such as
+    /// a link.
+    #[cfg(windows)]
+    fn take_texts(
+        &mut self,
+        texts: &system_drag::Texts,
+        target: Target,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        /// Nothing useful comes of more.
+        const MOST: usize = 1024 * 1024;
+        let editor = match target.spot {
+            Spot::Cell(..) => self.go_into_cell(&target.editor, w, cx),
+            _ => self.enter_spot(&target.spot, w, cx),
+        };
+        let editor = editor.unwrap_or(target.editor);
+        w.focus(&editor.focus_handle(cx), cx);
+        if !w.is_window_active() {
+            front::bring(w, cx);
+        }
+        let Some(doc) = self.text_at(&target.key) else {
+            return;
+        };
+        if self.host.is_some() && self.is_trusted() && texts.plain.len() <= MOST {
+            let preferences = self
+                .settings
+                .at(doc.place(), file_drop::PREFERENCES, doc.language())
+                .clone();
+            let chooses = self.offers_choices(true, doc.place(), doc.language());
+            let position = Pos::at(editor.read(cx).text(), target.to);
+            let drop = json!({"type":"dropFiles", "path":target.key, "version":doc.version,
+                "position":position, "texts":texts.by_type(), "chooses":chooses,
+                "preferences":preferences});
+            return self.send(drop);
+        }
+        let Some(change) = self.dragged_change(&target.key, target.to..target.to, &texts.plain)
+        else {
+            return;
+        };
+        if self.titled(Some("Drop Text".into()), |app| {
+            app.workspace_edit(vec![change], w, cx)
+        }) {
+            let end = target.to + texts.plain.len();
+            cx.defer(move |cx| {
+                editor.update(cx, |state, cx| {
+                    if end <= state.text().len() {
+                        state.set_selections(vec![(end..end, false)], cx);
+                    }
+                });
+            });
+        }
     }
 
     /// Put dragged text into an editor. `both` says that it is from this

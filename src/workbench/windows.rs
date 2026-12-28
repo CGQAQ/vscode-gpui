@@ -373,6 +373,7 @@ fn show(
     // A terminal waits for its window. That one never opens by itself again.
     let recorded = reply.as_ref().is_none_or(Reply::is_there);
     gpui_kit::open_window(options, cx, move |w, cx| {
+        system_drag::watch(w, cx);
         let view = cx.new(|cx| Workbench::with_profile(launch, ask, reply, w, cx));
         if let Some((launch, ask, reply)) = waiting {
             view.update(cx, |_, cx| {

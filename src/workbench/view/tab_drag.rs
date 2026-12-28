@@ -33,7 +33,7 @@ pub(in crate::workbench) fn copies_tab(
     copy && can_copy && source != target
 }
 
-pub(super) fn is_inside(at: gpui::Point<gpui::Pixels>, w: &Window) -> bool {
+pub(in crate::workbench) fn is_inside(at: gpui::Point<gpui::Pixels>, w: &Window) -> bool {
     gpui::Bounds::new(Default::default(), w.viewport_size()).contains(&at)
 }
 
@@ -109,6 +109,14 @@ impl Workbench {
                 if ours && !inside {
                     let mouse = &event.event;
                     app.drag_over_windows(mouse.position, mouse.modifiers, w, cx);
+                    // Unless a new window opens there, other programs get the
+                    // files.
+                    if !app.opens_in_window(mouse.modifiers) {
+                        let tabs = event.drag(cx).tabs(app, cx.entity_id());
+                        let files = tabs.iter().filter_map(|&ix| app.tabs[ix].path());
+                        let files: Vec<_> = files.map(Path::to_owned).collect();
+                        system_drag::leave(mouse.position, w, cx, || system_drag::on_disk(&files));
+                    }
                 } else if app.marks_elsewhere(w) {
                     app.mark_drop(None, cx);
                 }

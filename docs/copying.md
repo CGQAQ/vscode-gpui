@@ -85,6 +85,12 @@ Drop a file on an editor to open it, or at its edge to open it in a new group. H
 
 You can drop 64 files at a time. Extensions read up to 16 MiB of them. Paths work for files of any size.
 
+### Drop text of another program
+
+On Windows, you can drag text from a browser or another program into an editor, without holding Shift. The settings above are for this as well. If `editor.dropIntoEditor.enabled` is `false`, editors take no text.
+
+A link that you drop into a Markdown file stays a link. Extensions can offer other ways, for example for text with a format. Text over 1 MiB goes in as it is.
+
 ## Limits
 
 - Like VS Code, indenting also moves the line in which the pasted text ends.

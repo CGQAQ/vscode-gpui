@@ -1,5 +1,16 @@
 # Milestones
 
+## 0.808.0
+
+You can drag files and text between Code GPUI and other programs on Windows.
+
+- Drag [files out of the window](docs/explorer.md#copy-move-and-drop), from Explorer, search results and other lists. Other programs get a copy or a link, and can't move your files.
+- A tab gives its file to another program [while no new window would open](docs/tabs.md), for example with Alt.
+- [Selected text](docs/selecting.md#move-and-copy-text) leaves a copy in another program and stays where it is. VS Code can't do this.
+- [Text and links](docs/copying.md#drop-text-of-another-program) of other programs go into an editor where you let go. As in VS Code, extensions can make something else of them. The Markdown extension keeps links.
+
+The checks play the other program themselves. They never move the real mouse, so please try a drag with a program that you use. On macOS and on Linux with Wayland, files should leave the window as well, but nobody has tried that. Text stays in the app there.
+
 ## 0.807.0
 
 An extension can [suggest a change in another file](docs/suggestions.md#accept-changes-elsewhere), as in VS Code. Such suggestions were ignored until now.

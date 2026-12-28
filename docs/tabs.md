@@ -119,7 +119,7 @@ Hold Ctrl, or Option on macOS, to leave the group where it is and put copies the
 
 Splitting three equal groups makes four equal ones, and closing one makes the others equal again. If you changed a width, only the group beside it changes. `workbench.editor.splitSizing` can always make all groups of a row equal with `distribute`, or always divide only one with `split`.
 
-An editor or a whole group can also open [in another window](editor-windows.md). To choose the place, drag it out of the window. If you drop it on another window, it opens there. Hold Alt, or Option on macOS, while you drop to do nothing. With `workbench.editor.dragToOpenWindow` off it is the other way around.
+An editor or a whole group can also open [in another window](editor-windows.md). To choose the place, drag it out of the window. If you drop it on another window, it opens there. Hold Alt, or Option on macOS, while you drop to do nothing. With `workbench.editor.dragToOpenWindow` off it is the other way around. While no new window would open, you can drop the tab on another program to give it the file.
 
 ## Open a file where you left it
 

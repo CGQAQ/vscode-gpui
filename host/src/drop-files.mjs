@@ -96,6 +96,24 @@ export async function transferFiles(paths, { folders, service }, part) {
   };
 }
 
+const isText = value => typeof value === 'string' && value.length <= 4 * maxBytes;
+
+// Text of another program, in the forms that it gave.
+export function droppedTexts(texts) {
+  const plain = texts?.['text/plain'], link = texts?.['text/uri-list'];
+  if (!isText(plain) || !plain) return;
+  const items = ['text/plain', 'text/html', 'text/uri-list'].filter(type => isText(texts[type]))
+    .map(type => [type, { id: randomUUID(), asString: texts[type] }]);
+  // As in VS Code, an address isn't offered as text too.
+  const defaults = [];
+  if (isText(link) && link) {
+    const uri = URI.parse(link), isFile = uri.scheme === 'file';
+    items.at(-1)[1].uriListData = [uri];
+    defaults.push({ kind: 'uri.path.absolute', edit: isFile ? { title: 'Insert Path', insertText: uri.fsPath } : { title: 'Insert Uri', insertText: link } });
+  } else defaults.push({ kind: 'text.plain', edit: { title: 'Insert Plain Text', insertText: plain } });
+  return { data: { items }, defaults, types: items.map(([type]) => type), resolve() { throw new Error('Unknown dropped file'); } };
+}
+
 // Clipboard images have a MIME type and generated filename, but no file URI.
 // Give extensions bytes lazily through the same per-request checks as files.
 export function clipboardImage({ mime, name, base64 }) {

@@ -216,6 +216,7 @@ mod sticky;
 mod symbols;
 mod syntax;
 mod syntax_tokens;
+mod system_drag;
 mod system_look;
 mod tab_copies;
 mod tab_focus;

@@ -54,6 +54,9 @@ struct Over {
     at: Point<Pixels>,
     /// Where the text would go.
     to: Option<usize>,
+    /// Text of other programs scrolls by the time that has passed.
+    #[cfg(windows)]
+    since: Instant,
 }
 
 thread_local! {
@@ -144,24 +147,72 @@ pub(super) fn seek(
     let to = stops::nearest(state.text(), place(state, at), found.stops);
     let same = app.read(cx).shares_text(source, &editor);
     let to = Some(to).filter(|to| !same || takes(range, *to, copies));
+    go_over(&found, &editor, at, to, cx);
+    Place::Other
+}
+
+fn go_over(
+    found: &Shown,
+    editor: &Entity<EditorState>,
+    at: Point<Pixels>,
+    to: Option<usize>,
+    cx: &mut App,
+) {
     let next = Over {
         editor: editor.downgrade(),
         app: found.app.clone(),
         window: found.window,
         at,
         to,
+        #[cfg(windows)]
+        since: Instant::now(),
     };
     let old = OVER.replace(Some(next));
     let stays = old
         .as_ref()
         .is_some_and(|old| old.editor.entity_id() == editor.entity_id());
     if !stays || old.as_ref().is_some_and(|old| old.to != to) {
-        repaint(&editor, cx);
+        repaint(editor, cx);
     }
     if let Some(old) = old.filter(|_| !stays) {
         old.repaint(cx);
     }
-    Place::Other
+}
+
+/// Text of another program is at this place. Returns whether an editor takes
+/// it. The system asks again and again, also while the mouse rests.
+#[cfg(windows)]
+pub(in crate::workbench) fn hover(at: Point<Pixels>, w: &mut Window, cx: &mut App) -> bool {
+    let found = shown_at(at, w).and_then(|found| {
+        let editor = found.editor.upgrade()?;
+        let app = found.app.upgrade()?;
+        (app.read(cx).takes_texts(&editor, cx)).then_some((found, editor))
+    });
+    let Some((found, editor)) = found else {
+        clear(cx);
+        return false;
+    };
+    let since = OVER.with_borrow(|over| {
+        let over = over.as_ref()?;
+        (over.editor.entity_id() == editor.entity_id()).then(|| over.since.elapsed())
+    });
+    if let Some(since) = since {
+        scroll(since.as_secs_f32().min(0.1), cx);
+    }
+    let state = editor.read(cx);
+    let to = stops::nearest(state.text(), place(state, at), found.stops);
+    go_over(&found, &editor, at, Some(to), cx);
+    true
+}
+
+/// Another program lets go of text where it was last.
+#[cfg(windows)]
+pub(in crate::workbench) fn settle(texts: system_drag::Texts, cx: &mut App) -> bool {
+    let Some(over) = OVER.take() else {
+        return false;
+    };
+    over.repaint(cx);
+    drop::take(texts, over, cx)
 }
 
 impl Over {
@@ -173,7 +224,7 @@ impl Over {
 }
 
 /// The text is no longer over another editor.
-pub(super) fn clear(cx: &mut App) {
+pub(in crate::workbench) fn clear(cx: &mut App) {
     if let Some(over) = OVER.take() {
         over.repaint(cx);
     }

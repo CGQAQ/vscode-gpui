@@ -151,6 +151,8 @@ Pasting cut files moves them. You review the names only if one is taken. Moving 
 
 You can also paste copied files into another window of Code GPUI, or [into a text](copying.md#paste-files-into-a-text) to insert their paths. Files that you cut in one window are copied by the others. Pasting files of another computer needs a window with a folder of that computer.
 
+Drag files out of the window to use them in another program, for example as an attachment of a mail. This works for rows of Explorer, search results, problems and other lists of files. The other program gets a copy or a link and can't move the file. Files of another computer stay in the app.
+
 You can paste files copied in another program, or drop them on a folder. A closed folder opens if you wait above it, and the list [scrolls near its ends](lists.md#drag-rows). Drop a folder on a workspace root to copy it or add it to the workspace. Existing files are replaced only after a review. A single dropped file opens unless `explorer.autoOpenDroppedFile` is `false`. `explorer.confirmPasteNative` controls the question before a paste.
 
 You can copy and move up to 10,000 files and folders at a time, with all that is in them. Unsaved text goes along when a file moves, but a copy has what is saved. Links, and the folders and the file of the workspace itself, stay where they are.
@@ -164,10 +166,6 @@ Tabs follow their file when you rename or move it or one of its folders. This is
 If the new name belongs to another editor, that one opens in the tab. For example, a picture `plan.svg` becomes a text when you name it `plan.txt`. Unsaved text stays in the text editor.
 
 Comparisons with the file close, because one of their sides is gone. Unsaved text in them gets a tab of its own.
-
-You can copy and move up to 128 files and folders at a time, with 10,000 entries, 128 levels and 1 GiB in them. Moving works only on the same disk. Unsaved text goes along when a file moves, but a copy has what is saved. Links, and the folders and the file of the workspace itself, stay where they are.
-
-Files that are open in an editor of an extension, as a picture or as a PDF can't be renamed or moved. Close them first.
 
 An extension can propose changes for a new name, for example in imports. **Inspect Proposed Edits…** shows them. You can take them, go on without them or cancel.
 

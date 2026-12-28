@@ -161,7 +161,8 @@ impl Workbench {
                 )
                 || enabled("codeGPUI.markdown.enabled", "CODE_GPUI_DIAGRAMS_PROBE")
                 || enabled("codeGPUI.markdown.enabled", "CODE_GPUI_FORMULAS_PROBE")
-                || enabled("codeGPUI.markdown.enabled", "CODE_GPUI_POLICIES_PROBE"),
+                || enabled("codeGPUI.markdown.enabled", "CODE_GPUI_POLICIES_PROBE")
+                || enabled("codeGPUI.markdown.enabled", "CODE_GPUI_SYSTEM_DRAG_PROBE"),
             html: enabled("codeGPUI.html.enabled", "CODE_GPUI_HTML_PROBE")
                 || enabled("codeGPUI.html.enabled", "CODE_GPUI_HTML_EMBEDDED_PROBE")
                 || practice("codeGPUI.html.enabled")

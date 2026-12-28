@@ -1,6 +1,6 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import { createCopy } from './copy.mjs';
-import { clipboardImage, transferFiles } from './drop-files.mjs';
+import { clipboardImage, droppedTexts, transferFiles } from './drop-files.mjs';
 import { EditPositions } from './text-edits.mjs';
 import { randomUUID } from 'node:crypto';
 import { encodeBase64 } from 'vs/base/common/buffer.js';
@@ -145,7 +145,8 @@ export function createTransferEdits({ places, ext, active, docs, providers, acti
       const clipboard = drop ? undefined : automatic ?? await readClipboard();
       if (!current()) return;
       const paths = drop?.paths ?? clipboard?.paths;
-      const files = paths ? await transferFiles(paths, places, drop?.part) : clipboard?.image && clipboardImage(clipboard.image);
+      const files = paths ? await transferFiles(paths, places, drop?.part)
+        : drop?.texts ? droppedTexts(drop.texts) : clipboard?.image && clipboardImage(clipboard.image);
       const value = clipboard?.text;
       if (!current() || (!files && !value)) return;
       const only = typeof args?.kind === 'string' ? args.kind : undefined;

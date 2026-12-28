@@ -1115,7 +1115,7 @@ dependencies = [
 
 [[package]]
 name = "code-gpui"
-version = "0.807.0"
+version = "0.808.0"
 dependencies = [
  "anyhow",
  "async-channel",
@@ -1166,6 +1166,7 @@ dependencies = [
  "webview2-com",
  "winapi-util",
  "windows 0.61.3",
+ "windows-core 0.61.2",
  "wry",
  "zeroize",
  "zip",

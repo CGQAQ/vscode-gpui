@@ -115,6 +115,11 @@ impl Workbench {
         }
     }
 
+    /// Whether tabs that are dropped outside of all windows get a new one.
+    pub(in crate::workbench) fn opens_in_window(&self, modifiers: Modifiers) -> bool {
+        opens_window(self.settings.get(DRAG_OPENS, ""), modifiers)
+    }
+
     /// Drop tabs outside of `w`: on another window, or on the desktop, which
     /// makes a new one.
     pub(in crate::workbench) fn drop_between_windows(

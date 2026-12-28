@@ -335,6 +335,7 @@ impl Workbench {
         });
         let owner = cx.weak_entity();
         let open = gpui_kit::open_window(options, cx, move |w, cx| {
+            system_drag::watch(w, cx);
             cx.new(|cx| window::Frame::new(owner, id, w, cx))
         });
         cx.spawn(async move |owner, cx| {

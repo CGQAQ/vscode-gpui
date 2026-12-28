@@ -163,6 +163,8 @@ impl Workbench {
             let ours = drag.owner == cx.entity_id();
             let outside = ours.then(|| Outside::Files(drag.files()));
             app.move_outside(&event.event, outside, Dragged::Files, w, cx);
+            let files = || system_drag::on_disk(event.drag(cx).paths());
+            system_drag::leave(event.event.position, w, cx, files);
         }))
         .on_mouse_up_out(
             MouseButton::Left,

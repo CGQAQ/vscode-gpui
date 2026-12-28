@@ -1,6 +1,6 @@
 # Code GPUI roadmap
 
-**Current release** [0.807.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.808.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 This page says [what works and what is missing](#what-works-today), and [what nobody has seen working yet](#behavior-still-to-verify).
 
@@ -58,6 +58,7 @@ What comes first is at the top.
 
 ## Recent milestones
 
+- [x] **0.808** · [Drag files](docs/explorer.md#copy-move-and-drop) and [text](docs/selecting.md#move-and-copy-text) to other programs, and text from there into an editor.
 - [x] **0.807** · [Suggested changes in other files](docs/suggestions.md#accept-changes-elsewhere), which **Tab** opens.
 - [x] **0.806** · [A box near the cursor](docs/suggestions.md#accept-changes-elsewhere) for a suggested change outside of the screen.
 - [x] **0.805** · [Stage parts of a file](docs/comparisons.md#edit-both-sides) that is not saved.
@@ -624,7 +625,7 @@ The [changelog](CHANGELOG.md) records earlier releases and individual fixes.
 
 | Area | What you can do | What is missing |
 | --- | --- | --- |
-| [Editor](docs/tabs.md) | Edit in tabs, [groups](docs/layout.md), halves of a tab and [windows of their own](docs/editor-windows.md). Use several cursors, folding, the [minimap](docs/minimap.md), Sticky Scroll, breadcrumbs and [snippets](docs/snippets.md). [One Undo](docs/refactoring.md) takes back a change in many files. | You can't [drag text](docs/selecting.md#limits) to another program or from there. All lines have the same height, and all letters the same size. |
+| [Editor](docs/tabs.md) | Edit in tabs, [groups](docs/layout.md), halves of a tab and [windows of their own](docs/editor-windows.md). Use several cursors, folding, the [minimap](docs/minimap.md), Sticky Scroll, breadcrumbs and [snippets](docs/snippets.md). [One Undo](docs/refactoring.md) takes back a change in many files. | On macOS and Linux, you can't [drag text](docs/selecting.md#limits) to another program or from there. All lines have the same height, and all letters the same size. |
 | [Files](docs/explorer.md) | Create, rename, move and delete files, and take that back. Look at [pictures](docs/images.md), [PDF files](docs/pdf.md), [sound and videos](docs/sound-and-video.md). [Unsaved text](docs/recovery.md) and [older versions](docs/local-history.md) of a file don't get lost. | The Recycle Bin is only for files of this computer. Elsewhere, [Undo](docs/explorer.md#undo-changes-to-files) brings back smaller files. |
 | [Search](docs/search.md) | Search and replace in all files, take a replacement back, and keep results in a [Search Editor](docs/search.md#use-a-search-editor). | A replacement leaves out files that are too large for an editor, and those that don't fit their encoding. |
 | [Languages](docs/languages.md) | See all languages of VS Code with their colors. [JavaScript, TypeScript](docs/typescript.md), [JSON](docs/json.md), [HTML, CSS](docs/web-languages.md) and [Markdown](docs/markdown.md) have suggestions and find mistakes without an extension. Other languages get this from extensions. | [CSS, SCSS and Less](docs/web-languages.md#css-scss-and-less) only know the names in the same file. |

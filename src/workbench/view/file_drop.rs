@@ -116,8 +116,8 @@ struct Preview {
     copies: bool,
 }
 
-const ENABLED: &str = "editor.dropIntoEditor.enabled";
-const PREFERENCES: &str = "editor.dropIntoEditor.preferences";
+pub(super) const ENABLED: &str = "editor.dropIntoEditor.enabled";
+pub(super) const PREFERENCES: &str = "editor.dropIntoEditor.preferences";
 
 // Resolve the selected paths once, at drag start. Rendering a scrolled tree
 // must not walk all rows or clone thousands of selected paths every frame.
@@ -172,6 +172,7 @@ fn drag(
         let name = cx.new(|_| Preview { label, copies });
         cx.new(|_| carry::Ghost::new(name, offset, w))
     })
+    .external_drag_payload(system_drag::payload)
 }
 
 /// A row of a tree of an extension with files that an editor can show.
@@ -202,6 +203,7 @@ pub(super) fn with_tree(
         });
         begin(drag.tree.as_ref().unwrap(), offset, w, cx)
     })
+    .external_drag_payload(system_drag::payload)
 }
 
 /// A symbol that an editor can show, with the file that it is in.
@@ -225,6 +227,7 @@ pub(super) fn symbol(
         let name = cx.new(|_| Preview { label, copies });
         cx.new(|_| carry::Ghost::new(name, offset, w))
     })
+    .external_drag_payload(system_drag::payload)
 }
 
 impl Render for Preview {
