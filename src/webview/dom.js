@@ -13,8 +13,8 @@
   const [nodeType, nodeName, nodeValue, firstChild, nextSibling, parentNode, baseURI, isConnected, ownerDocument] =
     ['nodeType', 'nodeName', 'nodeValue', 'firstChild', 'nextSibling', 'parentNode', 'baseURI', 'isConnected', 'ownerDocument']
       .map(reader(Node));
-  const [attributes, localName, namespaceURI, outerHTML] =
-    ['attributes', 'localName', 'namespaceURI', 'outerHTML'].map(reader(Element));
+  const [attributes, localName, namespaceURI, outerHTML, boxOf, rectsOf] =
+    ['attributes', 'localName', 'namespaceURI', 'outerHTML', 'getBoundingClientRect', 'getClientRects'].map(reader(Element));
   const [documentURI, compatMode] = ['documentURI', 'compatMode'].map(reader(Document));
 
   // A new document starts with a new token, so an ID can never name a node
@@ -248,6 +248,29 @@
     return text(new XMLSerializer().serializeToString(node));
   }
 
+  /** Corners from the top left one on, as Chromium tells them. */
+  const corners = ({ left, top, right, bottom }) => [left, top, right, top, right, bottom, left, bottom];
+
+  /** The boxes of an element, or only the areas of a node. */
+  function measure(node) {
+    const range = document.createRange();
+    range.selectNode(node);
+    const areas = [...(isElement(node) ? rectsOf(node) : range.getClientRects())];
+    if (request.quads) return areas.length ? { quads: areas.map(corners) } : refuse('quads');
+    if (!isElement(node) || !areas.length) refuse('box');
+    const { left, top, right, bottom } = boxOf(node), style = getComputedStyle(node);
+    const side = (kind, name, end = '') => parseFloat(style.getPropertyValue(kind + '-' + name + end)) || 0;
+    const within = (box, sign, kind, end) => ({
+      left: box.left + sign * side(kind, 'left', end), top: box.top + sign * side(kind, 'top', end),
+      right: box.right - sign * side(kind, 'right', end), bottom: box.bottom - sign * side(kind, 'bottom', end),
+    });
+    const border = { left, top, right, bottom };
+    const padding = within(border, 1, 'border', '-width'), content = within(padding, 1, 'padding');
+    const model = { content, padding, border, margin: within(border, -1, 'margin') };
+    for (const name of Object.keys(model)) model[name] = corners(model[name]);
+    return { model: { ...model, width: Math.round(right - left), height: Math.round(bottom - top) } };
+  }
+
   const levels = () => request.depth === -1 ? Infinity : request.depth;
 
   function run() {
@@ -283,8 +306,8 @@
         for (const one of found) if (!watch()?.known.has(one)) watch()?.learn(one);
         return found.map(idOf);
       }
-      // The browser itself measures the node.
-      case 'measure': return node;
+      // WebView2 measures the node itself.
+      case 'measure': return request.own ? measure(node) : node;
       default: return refuse('kind');
     }
   }

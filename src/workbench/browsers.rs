@@ -951,7 +951,7 @@ impl Workbench {
             .filter(|page| page.approved.contains(origin))
             .and_then(|page| {
                 let measures = match query {
-                    DomQuery::Measure { quads, .. } => Some(*quads),
+                    DomQuery::Measure { quads, .. } if cfg!(windows) => Some(*quads),
                     _ => None,
                 };
                 let script = query.script(origin).ok()?;

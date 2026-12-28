@@ -73,6 +73,19 @@ pub enum DomQuery {
     },
 }
 
+#[cfg(all(windows, feature = "smoke"))]
+thread_local! {
+    /// Workflows can try the script here, too.
+    pub static WITHOUT_NATIVE_BOXES: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+fn measures_itself() -> bool {
+    #[cfg(all(windows, feature = "smoke"))]
+    return WITHOUT_NATIVE_BOXES.get();
+    #[cfg(not(all(windows, feature = "smoke")))]
+    return !cfg!(windows);
+}
+
 impl DomQuery {
     /// The page must still be on the approved origin when the script runs.
     pub fn script(&self, origin: &str) -> Result<String> {
@@ -83,6 +96,10 @@ impl DomQuery {
         request["origin"] = origin.into();
         if matches!(self, Self::Changes { .. }) {
             request["patience"] = (PATIENCE.as_millis() as u64).into();
+        }
+        // WebKit has no function for this, so the script measures the node.
+        if matches!(self, Self::Measure { .. }) && measures_itself() {
+            request["own"] = true.into();
         }
         Ok(format!("{}({request})", SCRIPT.trim_end()))
     }

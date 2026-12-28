@@ -155,6 +155,9 @@ pub use pdf::Finder;
 pub use windows::{cleanup_profiles, display_scale, handle, zoom};
 
 #[cfg(all(windows, feature = "smoke"))]
+#[allow(unused_imports)] // The standalone example has no sessions.
+pub use dom::WITHOUT_NATIVE_BOXES;
+#[cfg(all(windows, feature = "smoke"))]
 #[allow(unused_imports)] // The standalone example has no find widget.
 pub use panel::WITHOUT_NATIVE_FIND;
 #[cfg(any(target_os = "macos", windows))]

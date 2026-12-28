@@ -905,9 +905,8 @@ mod native {
         pub fn inspect(
             &self,
             script: String,
-            measures: Option<bool>,
+            _: Option<bool>,
         ) -> Result<impl Future<Output = Result<String>> + use<>> {
-            ensure!(measures.is_none(), "Measuring a node requires Windows");
             let (tx, rx) = async_channel::bounded(1);
             mac::evaluate(&self.view.webview(), &script, move |text| {
                 let _ = tx.try_send(text);

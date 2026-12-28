@@ -19,6 +19,24 @@ Element.prototype.querySelectorAll = Document.prototype.querySelectorAll = () =>
 document.title = 'Hostile page';
 </script></body></html>"#;
 
+/// All numbers that an answer of the page has, in the order of their names.
+#[cfg(windows)]
+fn numbers(answer: &Value) -> Vec<f64> {
+    fn add(value: &Value, all: &mut Vec<f64>) {
+        match value {
+            Value::Array(items) => items.iter().for_each(|item| add(item, all)),
+            Value::Object(items) => {
+                let items: BTreeMap<_, _> = items.iter().collect();
+                items.values().for_each(|item| add(item, all));
+            }
+            _ => all.extend(value.as_f64()),
+        }
+    }
+    let mut all = vec![];
+    add(&answer["reply"]["result"], &mut all);
+    all
+}
+
 fn server() -> String {
     let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
@@ -204,6 +222,39 @@ async fn follow(view: &Entity<Workbench>, cx: &mut AsyncApp) {
     let areas = cdp(view, cx, 1, "DOM.getContentQuads", node).await;
     let areas = areas["reply"]["result"]["quads"].as_array().unwrap();
     assert_eq!((areas.len(), side(&areas[0])), (1, 220.));
+    // The script that macOS uses gives the same answers.
+    #[cfg(windows)]
+    {
+        use crate::webview::WITHOUT_NATIVE_BOXES;
+        in_page(
+            view,
+            cx,
+            "top1.style.cssText = 'width:200px;height:50px;padding:1px 2px 3px 4px;\
+             margin:5px 6px 7px 8px;border:solid red;border-width:9px 10px 11px 12px'",
+        )
+        .await;
+        changes(view, cx, 1).await;
+        let asks = [
+            ("DOM.getBoxModel", heading_id),
+            ("DOM.getContentQuads", heading_id),
+            ("DOM.getContentQuads", bold),
+        ];
+        for (method, node) in asks {
+            let mut answers = vec![];
+            for script in [false, true] {
+                WITHOUT_NATIVE_BOXES.set(script);
+                answers.push(cdp(view, cx, 1, method, json!({"nodeId":node})).await);
+            }
+            WITHOUT_NATIVE_BOXES.set(false);
+            let [browser, script] = [&answers[0], &answers[1]].map(numbers);
+            assert!(!browser.is_empty(), "{method}: {answers:?}");
+            let near = |(a, b): (&f64, &f64)| (a - b).abs() < 0.1;
+            assert!(
+                browser.len() == script.len() && browser.iter().zip(&script).all(near),
+                "{method}: {answers:?}"
+            );
+        }
+    }
     let nothing = cdp(view, cx, 1, "DOM.getBoxModel", json!({"nodeId":note})).await;
     assert_eq!(
         nothing["reply"]["error"]["message"],

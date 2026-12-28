@@ -1,5 +1,13 @@
 # Milestones
 
+## 0.833.0
+
+On macOS, extensions can measure the elements of a page in a [browser tab](docs/browser.md), as on Windows.
+
+- An extension that marks a part of the page gets its place, its size, and the space around it. Before, macOS answered that this is not possible.
+
+We could not try this on a Mac yet. A check on Windows compares the answers with those of the browser there.
+
 ## 0.832.0
 
 On macOS, [Find in a browser tab](docs/browser.md#find-in-a-page) shows how many matches there are.
