@@ -94,7 +94,7 @@ The copy is not in **Open Recent…**. When you close it while another window is
 
 On Windows, the setup program can do this for you. Leave its box **Add the command "code-gpui" to PATH** checked. The uninstaller takes the command away again.
 
-In all other cases, use the command of the app. Run **Shell Command: Install 'code-gpui' command in PATH** once. Code GPUI first shows what it will change, and does nothing until you choose **Install**. On Windows it writes a small command file to its data folder and adds that folder to the PATH of your account. Open a new terminal afterwards. **Shell Command: Uninstall 'code-gpui' command from PATH** takes both away again.
+In all other cases, use the command of the app. Run **Shell Command: Install 'code-gpui' command in PATH** once. Code GPUI first shows what it will change, and does nothing until you choose **Install**. On Windows it writes a small command file to its data folder and adds that folder to the PATH of your account. Open a new terminal afterwards. On macOS it makes a link in `/usr/local/bin`, so the system can ask for the password of an administrator. Move the app to **Applications** before. On Linux the link is in `~/.local/bin`. **Shell Command: Uninstall 'code-gpui' command from PATH** takes both away again.
 
 The command file starts the copy of Code GPUI that installed it. Install it again after you move the app. The terminal stays busy until that copy ends.
 

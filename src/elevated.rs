@@ -196,6 +196,19 @@ fn run(program: &Path, args: &[OsString]) -> Result<bool> {
     Ok(code == 0)
 }
 
+/// Runs a few lines for `sh` that need an administrator. They get the paths as
+/// `$1`, `$2` and so on. This waits for the user too.
+#[cfg(unix)]
+pub fn shell(script: &str, paths: &[&Path]) -> Result<()> {
+    let mut args = vec!["-c".into(), script.into(), "sh".into()];
+    args.extend(paths.iter().map(|path| path.as_os_str().to_owned()));
+    ensure!(
+        run(Path::new("/bin/sh"), &args)?,
+        "The administrator could not do it either"
+    );
+    Ok(())
+}
+
 #[cfg(target_os = "macos")]
 fn run(program: &Path, args: &[OsString]) -> Result<bool> {
     // The script gets the words as they are and quotes them itself.

@@ -1,6 +1,6 @@
 # Code GPUI roadmap
 
-**Current release** [0.811.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.812.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 This page says [what works and what is missing](#what-works-today), and [what nobody has seen working yet](#behavior-still-to-verify).
 
@@ -58,6 +58,7 @@ What comes first is at the top.
 
 ## Recent milestones
 
+- [x] **0.812** · [The `code-gpui` command](docs/window.md#use-the-code-gpui-command-in-every-terminal) installs on macOS with the password of an administrator.
 - [x] **0.811** · [Develop an extension](docs/extension-development.md) with the app itself: F5 opens a window for it, with breakpoints, and its tests run from the command line.
 - [x] **0.810** · [Sign in to a proxy](docs/network.md#sign-in-to-a-proxy) once, with a password or your account, for extensions, Open VSX and new versions.
 - [x] **0.809** · [The proxy of the system](docs/network.md#use-a-proxy), also with a script, for extensions, Open VSX and new versions.

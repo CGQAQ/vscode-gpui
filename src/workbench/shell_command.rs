@@ -2,6 +2,7 @@
 //! folder. Windows finds that folder through the PATH of the account, the
 //! other systems have a link in a folder that is in PATH already.
 use super::*;
+use crate::elevated::Declined;
 use anyhow::Result;
 use std::fs;
 
@@ -56,6 +57,17 @@ fn for_terminals(program: PathBuf) -> PathBuf {
 struct Command {
     folder: PathBuf,
     program: PathBuf,
+}
+
+/// macOS starts an app that was not moved to its place from a folder that is
+/// gone after a while.
+fn has_a_place(program: &Path) -> Result<()> {
+    let is_elsewhere = program.iter().any(|part| part == "AppTranslocation");
+    anyhow::ensure!(
+        !is_elsewhere,
+        "Move Code GPUI to the Applications folder with the Finder first, and open it from there."
+    );
+    Ok(())
 }
 
 impl Command {
@@ -120,25 +132,32 @@ impl Command {
                 "Code GPUI deletes its command file in {folder} and takes this folder out of the PATH of your account."
             ),
             (true, Some(link)) => format!(
-                "Code GPUI writes a small command file to {folder} and links to it from {}.",
+                "Code GPUI writes a small command file to {folder} and links to it from {}.{ASKS}",
                 link.display()
             ),
             (false, Some(link)) => format!(
-                "Code GPUI deletes its command file in {folder} and the link {}.",
+                "Code GPUI deletes its command file in {folder} and the link {}.{ASKS}",
                 link.display()
             ),
         }
     }
 
     fn install(&self) -> Result<()> {
+        has_a_place(&self.program)?;
         self.write()?;
         #[cfg(windows)]
         user_path::change(user_path::KEY, |path| {
             user_path::added(path, &self.folder.to_string_lossy())
         })?;
         #[cfg(unix)]
-        if let Some(link) = link() {
-            unix::link(&self.folder.join(NAME), &link)?;
+        if let Some(link) = link()
+            && let Err(error) = unix::link(&self.folder.join(NAME), &link)
+        {
+            // Nothing stays of what the user has stopped.
+            if error.is::<Declined>() {
+                self.delete()?;
+            }
+            return Err(error);
         }
         Ok(())
     }
@@ -157,6 +176,13 @@ impl Command {
     }
 }
 
+/// What the question says about the folder of the link.
+const ASKS: &str = if cfg!(target_os = "macos") {
+    " macOS can ask for the password of an administrator for that."
+} else {
+    ""
+};
+
 /// The link to the script. Windows has none.
 fn link() -> Option<PathBuf> {
     if cfg!(windows) {
@@ -171,30 +197,52 @@ fn link() -> Option<PathBuf> {
 #[cfg(unix)]
 mod unix {
     use super::*;
-    use anyhow::Context as _;
+    use anyhow::{Context as _, anyhow, ensure};
+    use std::io::{Error, ErrorKind};
 
     fn ours(script: &Path, link: &Path) -> bool {
         fs::read_link(link).is_ok_and(|to| to == script)
     }
 
+    /// The folder can belong to the system. On macOS it does, and new computers
+    /// don't even have it. In a home folder the rights of others are no help.
+    fn with_more_rights(error: Error, lines: &str, paths: &[&Path]) -> Result<()> {
+        if cfg!(target_os = "macos") && error.kind() == ErrorKind::PermissionDenied {
+            return crate::elevated::shell(lines, paths);
+        }
+        Err(error.into())
+    }
+
+    /// A path as a word for a shell.
+    fn word(path: &Path) -> String {
+        format!("'{}'", path.to_string_lossy().replace('\'', r"'\''"))
+    }
+
     pub fn link(script: &Path, link: &Path) -> Result<()> {
-        let make = || -> std::io::Result<()> {
-            if let Some(folder) = link.parent() {
-                fs::create_dir_all(folder)?;
+        if ours(script, link) {
+            return Ok(());
+        }
+        ensure!(
+            link.symlink_metadata().is_err(),
+            "{} belongs to another program. Remove it first if you don't need it.",
+            link.display()
+        );
+        let folder = link.parent().context("Missing folder")?;
+        let made = fs::create_dir_all(folder)
+            .and_then(|()| std::os::unix::fs::symlink(script, link))
+            .or_else(|error| with_more_rights(error, LINK, &[folder, script, link]));
+        made.map_err(|error| {
+            if error.is::<Declined>() {
+                return error;
             }
-            if ours(script, link) {
-                fs::remove_file(link)?;
-            }
-            std::os::unix::fs::symlink(script, link)
-        };
-        make().with_context(|| {
-            // New computers with macOS do not have the folder.
-            format!(
-                "Could not create {}. Run this in a terminal instead: sudo mkdir -p '{}' && sudo ln -s '{}' '{}'",
+            // The command is the end of the text, so it is easy to copy.
+            let sudo = if cfg!(target_os = "macos") { "sudo " } else { "" };
+            anyhow!(
+                "Could not create {}. {error:#}. To do it yourself, run this in a terminal:\n{sudo}mkdir -p {} && {sudo}ln -s {} {}",
                 link.display(),
-                link.parent().unwrap_or(link).display(),
-                script.display(),
-                link.display()
+                word(folder),
+                word(script),
+                word(link)
             )
         })
     }
@@ -203,9 +251,15 @@ mod unix {
         if !ours(script, link) {
             return Ok(false);
         }
-        fs::remove_file(link).with_context(|| format!("Could not delete {}", link.display()))?;
+        fs::remove_file(link)
+            .or_else(|error| with_more_rights(error, UNLINK, &[script, link]))
+            .with_context(|| format!("Could not delete {}", link.display()))?;
         Ok(true)
     }
+
+    /// Never replaces what is there in the meantime.
+    pub const LINK: &str = r#"umask 022; mkdir -p "$1" && [ ! -e "$3" ] && ln -s "$2" "$3""#;
+    pub const UNLINK: &str = r#"[ "$(readlink "$2")" = "$1" ] && rm "$2""#;
 }
 
 impl Workbench {
@@ -261,6 +315,7 @@ impl Workbench {
                 Ok(false) => {
                     app.message("info", format!("'{NAME}' was not installed in PATH."), cx);
                 }
+                Err(error) if error.is::<Declined>() => {}
                 Err(error) => app.message("error", format!("{error:#}"), cx),
             });
         })
@@ -297,6 +352,14 @@ mod tests {
         );
         assert!(script(&program).contains("exec 'C:/Users/Jörg/Apps/100% mine/code-gpui.exe'"));
         Ok(())
+    }
+
+    #[test]
+    fn an_app_that_macos_has_put_elsewhere_gets_no_command() {
+        let folder = Path::new("/private/var/folders/x/T/AppTranslocation/1-2/d");
+        let program = Path::new("Code GPUI.app/Contents/MacOS/code-gpui");
+        assert!(has_a_place(&folder.join(program)).is_err());
+        assert!(has_a_place(&Path::new("/Applications").join(program)).is_ok());
     }
 
     #[test]
@@ -348,6 +411,28 @@ mod tests {
         assert!(unix::link(&script, &link).is_err());
         assert!(!unix::unlink(&script, &link)?);
         assert_eq!(fs::read_to_string(&link)?, "other");
+        Ok(())
+    }
+
+    /// What an administrator runs, without one.
+    #[cfg(unix)]
+    #[test]
+    fn the_lines_for_an_administrator_do_the_same() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let folder = tmp.path().join("it's new/bin");
+        let (script, link) = (tmp.path().join("my script"), folder.join("code-gpui"));
+        fs::write(&script, "")?;
+        let run = |lines: &str, paths: &[&Path]| {
+            let mut shell = std::process::Command::new("/bin/sh");
+            let done = shell.args(["-c", lines, "sh"]).args(paths).status();
+            done.is_ok_and(|status| status.success())
+        };
+        assert!(run(unix::LINK, &[&folder, &script, &link]));
+        assert_eq!(fs::read_link(&link)?, script);
+        assert!(!run(unix::LINK, &[&folder, &script, &link]));
+        assert!(!run(unix::UNLINK, &[&folder, &link]) && link.exists());
+        assert!(run(unix::UNLINK, &[&script, &link]));
+        assert!(link.symlink_metadata().is_err());
         Ok(())
     }
 }

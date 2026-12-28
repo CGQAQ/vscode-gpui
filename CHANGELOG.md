@@ -1,5 +1,16 @@
 # Milestones
 
+## 0.812.0
+
+On macOS, **Shell Command: Install 'code-gpui' command in PATH** now [asks for the password of an administrator](docs/window.md#use-the-code-gpui-command-in-every-terminal) if it needs one. Until now it stopped with "Permission denied" on most Macs, because `/usr/local/bin` belongs to the system.
+
+- Uninstalling the command asks too. If you cancel the question of macOS, nothing stays behind.
+- If it still can't make the link, the message ends with a command for the terminal that you can copy as it is.
+- An app that still runs from its disk image can't install the command. The message says to move it to **Applications** first.
+- Another program with the name `code-gpui` is never replaced, and the message now names it.
+
+This was written on Windows after a report from a Mac. Nobody has seen the question of macOS yet.
+
 ## 0.811.0
 
 You can [develop an extension](docs/extension-development.md) with Code GPUI itself.
