@@ -14,6 +14,7 @@ mod pattern;
 mod policies;
 mod processes;
 mod profile_lock;
+mod proxies;
 mod registry;
 mod releases;
 mod remote;

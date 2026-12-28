@@ -888,6 +888,8 @@ export const probes = [
     'Verified workspace enablement, restart safety, suspended dependencies, disabled VSIX update and reactivation.'],
   ['extensions', 'ENTERPRISE_AUTH', 'smoke.rs',
     'Verified enterprise device sign-in, signed assertion, public resource client approval and MCP inspection.'],
+  ['extensions', 'SYSTEM_PROXY', 'smoke/system_proxy.rs',
+    'Verified a proxy that a script of the system names, for pages of an extension and for the gallery.'],
   ['extensions', 'EXTENSION_COMMANDS', 'smoke/extension_commands.rs',
     'Verified commands that change all extensions, install several VSIX files, choose a version, copy details and restart the extension host.'],
   ['extensions', 'CONDITIONS', 'smoke/conditions.rs',

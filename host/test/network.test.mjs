@@ -16,8 +16,18 @@ async function start(t, user = {}, env = {}) {
     mkdirSync(dir);
     writeFileSync(join(dir, 'settings.json'), JSON.stringify(settings));
   }
-  const h = await launch(t, p, 'test/network-fixture');
+  // The proxies that the system has, and the addresses that it was asked for.
+  const system = {}, asked = [];
+  let h;
+  p.handle = event => {
+    if (event.type !== 'systemProxy') return false;
+    asked.push(event.url);
+    h.result(event, system[event.url] ?? null, event.url in system);
+    return true;
+  };
+  h = await launch(t, p, 'test/network-fixture');
   return {
+    system, asked,
     async run(op, arg) {
       h.send({ type: 'command', id: 'test.network', args: [op, arg] });
       return h.message();
@@ -64,6 +74,25 @@ test('environment proxy follows pinned scheme, suffix and port bypass rules', as
   assert.deepEqual(await run('pac', urls), expected);
   assert.deepEqual((await run('agent', urls)).map(r => r.result), expected);
   assert.deepEqual(await run('pac', ['file:///tmp/a', 'invalid', 'https://[']), [null, null, null]);
+  await stop();
+});
+
+test('without a proxy of the user, the system is asked once for each place', async t => {
+  const { run, system, asked, stop } = await start(t);
+  const urls = ['https://page.invalid/a?q=sensitive-query', 'http://page.invalid', 'http://localhost:3000'];
+  Object.assign(system, { 'https://page.invalid': 'PROXY one.invalid:81; DIRECT', 'http://page.invalid': 'SOCKS5 two.invalid:1080' });
+  const proxies = ['PROXY one.invalid:81; DIRECT', 'SOCKS5 two.invalid:1080', 'DIRECT'];
+  assert.deepEqual(await run('pac', urls), proxies);
+  assert.deepEqual(await run('agent', urls), proxies.map((result, ix) => ({ result, source: ix < 2 ? 'system' : 'localhost' })));
+  assert.deepEqual(asked, ['https://page.invalid', 'http://page.invalid']);
+  // Settings come first.
+  await run('settings', { proxy: 'http://user.invalid:8080' });
+  assert.deepEqual(await run('pac', [urls[1], 'https://other.invalid']), ['PROXY user.invalid:8080', 'PROXY user.invalid:8080']);
+  await run('settings', { proxy: '', noProxy: ['other.invalid'] });
+  assert.deepEqual(await run('pac', ['https://other.invalid']), ['DIRECT']);
+  await run('settings', { noProxy: [] });
+  assert.deepEqual(await run('pac', ['https://broken.invalid']), ['DIRECT']);
+  assert.deepEqual(asked, ['https://page.invalid', 'http://page.invalid', 'https://broken.invalid']);
   await stop();
 });
 

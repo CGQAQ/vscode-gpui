@@ -920,7 +920,10 @@ const search = createSearch({ workspace: init.workspace, configuration, docs, ex
 const workspaceReady = Promise.withResolvers();
 const trust = await workspaceTrust({ workspace: init.workspace, ext, modalMessage: ui.modalMessage, mode,
   ask: () => send({ type: 'requestTrust' }) });
-const network = workspaceNetwork(configuration);
+const network = workspaceNetwork(configuration, async url => {
+  const { ok, value } = await request({ type: 'systemProxy', url });
+  return ok && typeof value === 'string' ? value : 'DIRECT';
+});
 const proxyAuth = createProxyAuth({
   configuration, network, ui, request, cancelProxy, trusted: () => trust.current(),
 });

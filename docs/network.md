@@ -33,16 +33,28 @@ On your own computer, Code GPUI doesn't find open ports by itself, and other com
 
 ## Use a proxy
 
-Extensions use the proxy of the environment variables such as `HTTPS_PROXY`, and the certificates of the system. Search the settings for `@id:http.*` to change this.
+Code GPUI uses the proxy of your system, like a browser. This is for extensions, for the search on Open VSX and for new versions of the app.
+
+| System | What it uses |
+| --- | --- |
+| Windows | The proxy in the settings of Windows, a script (PAC), or a script that Windows finds in the network (WPAD) |
+| macOS | A proxy with an address, but no script |
+| Linux with GNOME | A proxy with an address, but no script |
+
+Environment variables such as `HTTPS_PROXY` come before the system, and `http.proxy` comes before both. Search the settings for `@id:http.*` to change this.
 
 | Setting | What it does |
 | --- | --- |
 | `http.proxy` | The address of the proxy |
-| `http.noProxy` | A list of hosts that need no proxy |
-| `http.proxySupport` | `off` uses no proxy |
+| `http.noProxy` | A list of hosts that need no proxy. `*` stands for all of them |
+| `http.proxySupport` | `off` uses no proxy for extensions |
 | `http.systemCertificates` | `false` leaves out the certificates of the system |
 
-These settings only count in your own settings. A folder can't send the traffic somewhere else. Code GPUI doesn't look for a proxy by itself with PAC or WPAD.
+These settings only count in your own settings. A folder can't send the traffic somewhere else.
+
+Some proxies look into encrypted connections and sign them with a certificate of their own. If your system trusts that certificate, Code GPUI does too.
+
+A script only learns the place, such as `https://open-vsx.org`, and its answer counts for five minutes. If a proxy doesn't answer, Code GPUI tries the next one of the script. If a search for extensions fails, the Extensions view says what the proxy answered.
 
 ## Sign in to a proxy
 

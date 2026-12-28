@@ -122,6 +122,10 @@ export async function launch(t, { dir, root, hosts, env, preload, handle, matche
         if (done) assert.fail(`Expected ${types.join(' or ')}. Queued ${JSON.stringify(queue)}. Log ${log}`);
         const event = JSON.parse(value);
         if (handle?.(event)) continue;
+        if (event.type === 'systemProxy' && !wanted(event)) {
+          result(event, 'DIRECT');
+          continue;
+        }
         if (!matchers && event.placeholder?.startsWith('Select for which kind of errors')) {
           result(event, [0]);
           continue;

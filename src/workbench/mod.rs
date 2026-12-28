@@ -268,7 +268,7 @@ use crate::{
     document::{self, Document, Pos, name},
     external,
     host::{self, Host},
-    policies,
+    policies, proxies,
     terminal::Terminal,
     theme::{self, Marks as _},
     webview::Panel,

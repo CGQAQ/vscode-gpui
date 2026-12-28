@@ -1115,7 +1115,7 @@ dependencies = [
 
 [[package]]
 name = "code-gpui"
-version = "0.808.0"
+version = "0.809.0"
 dependencies = [
  "anyhow",
  "async-channel",
@@ -1148,6 +1148,7 @@ dependencies = [
  "resvg",
  "ring",
  "rustls",
+ "rustls-native-certs",
  "rustls-pki-types",
  "semver",
  "serde",

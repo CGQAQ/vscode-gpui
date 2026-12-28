@@ -1,6 +1,6 @@
 //! Registry requests use HTTPS, explicit redirect checks and bounded readers.
 //! Called only by background tasks. A shared connection pool keeps typing cheap.
-use crate::installed::policy;
+use crate::{installed::policy, proxies};
 use anyhow::{Context, Result, bail, ensure};
 use std::{
     io::{ErrorKind, Read},
@@ -50,12 +50,16 @@ fn times(wanted: Option<Duration>, attempt: u8) -> [Option<Duration>; 3] {
 }
 
 fn ask(client: &ureq::Agent, url: &Url, attempt: u8) -> Result<Response<Body>, Error> {
-    let [connect, read, whole] = times(policy::current().timeout, attempt);
-    let request = client.get(url.as_str()).config();
-    let request = (request.timeout_connect(connect))
-        .timeout_per_read(read)
-        .timeout_global(whole);
-    request.build().call()
+    let policy = policy::current();
+    let [connect, read, whole] = times(policy.timeout, attempt);
+    proxies::send(url, &policy.proxies, |proxy, tls| {
+        let request = client.get(url.as_str()).config();
+        let request = (request.proxy(proxy).tls_config(tls))
+            .timeout_connect(connect)
+            .timeout_per_read(read)
+            .timeout_global(whole);
+        request.build().call()
+    })
 }
 
 fn dropped(error: &Error) -> bool {

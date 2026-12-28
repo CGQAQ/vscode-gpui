@@ -28,16 +28,18 @@ export function quietProxies() {
   process.env.DEBUG = debugSetting;
 }
 
-export function workspaceNetwork(configuration) {
+/** `ofSystem` tells the proxy that the system has for an address. */
+export function workspaceNetwork(configuration, ofSystem) {
   // Never let a folder, workspace or extension default redirect requests.
   const setting = key => configuration.policy.getValue(key) ?? configuration.userLocal.getValue(key) ?? networkDefaults[key];
   const log = new NullLogService();
   quietProxies();
   // Use the same PAC formatting and bypass rules as the pinned Node host.
-  // This is its terminal fallback, so it must not delegate back to the host.
+  // The system is the last to be asked, as in VS Code.
   const resolver = createProxyResolver({
     env: process.env, log,
-    isUseHostProxyEnabled: () => false,
+    isUseHostProxyEnabled: () => true,
+    resolveProxy: ofSystem,
     loadSystemCertificatesFromNode: () => false,
     getProxyURL() {
       const proxy = setting('http.proxy');

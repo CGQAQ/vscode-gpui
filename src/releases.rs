@@ -3,6 +3,7 @@
 mod package;
 pub use package::{Kept, Progress, fetch};
 
+use crate::{installed::policy, proxies};
 use semver::Version;
 use serde::Deserialize;
 use std::{
@@ -86,10 +87,15 @@ impl Source {
             if !self.allows(&url) {
                 return Err(Problem::Unclear);
             }
-            let request = agent
-                .get(url.as_str())
-                .header("Accept", "application/octet-stream, application/json");
-            let response = request.call().map_err(|_| Problem::Offline)?;
+            let choice = &policy::current().proxies;
+            let response = proxies::send(&url, choice, |proxy, tls| {
+                let request = agent
+                    .get(url.as_str())
+                    .header("Accept", "application/octet-stream, application/json");
+                let request = request.config().proxy(proxy).tls_config(tls);
+                request.build().call()
+            });
+            let response = response.map_err(|_| Problem::Offline)?;
             match response.status().as_u16() {
                 200 => return Ok(response),
                 301 | 302 | 303 | 307 | 308 => {

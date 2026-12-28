@@ -1,5 +1,15 @@
 # Milestones
 
+## 0.809.0
+
+Code GPUI uses the [proxy of your system](docs/network.md#use-a-proxy), as VS Code does. Until now you had to write it into the settings or into an environment variable.
+
+- This is for extensions, for the search on Open VSX and for new versions of the app. The last two didn't even look at `http.proxy` before.
+- On Windows, the proxy can come from a script (PAC), also from one that Windows finds in the network (WPAD).
+- If a proxy signs encrypted connections with a certificate that your system trusts, Open VSX and new versions work as well.
+
+A search on Open VSX went through the proxy of a real Windows computer. The checks run a script on Windows. Nobody has tried a script of a company or a proxy on macOS or Linux yet, where scripts don't work.
+
 ## 0.808.0
 
 You can drag files and text between Code GPUI and other programs on Windows.

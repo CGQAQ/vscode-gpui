@@ -2,7 +2,7 @@
 //! line ask here. Only the settings of the default profile count, never those
 //! of a folder, and a mistake in a file doesn't open what was closed.
 use super::allowed::{self, Allowed};
-use crate::policies;
+use crate::{policies, proxies::Choice};
 use serde_json::{Value, json};
 use std::{
     fs,
@@ -24,6 +24,8 @@ pub struct Policy {
     pub verify: bool,
     /// How long the registry may say nothing. None waits for ever.
     pub timeout: Option<Duration>,
+    /// How the app itself gets to the registry and to new versions.
+    pub proxies: Choice,
 }
 
 impl Policy {
@@ -37,6 +39,7 @@ impl Policy {
             allowed: Allowed::new(&user[allowed::SETTING]),
             verify: user[VERIFY] != false,
             timeout: Some(time).filter(|time| !time.is_zero()),
+            proxies: Choice::new(user),
         }
     }
 

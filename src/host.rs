@@ -2746,6 +2746,11 @@ pub enum Event {
     CancelProxyNegotiate {
         request_id: u64,
     },
+    /// The proxy that the system has for an address.
+    SystemProxy {
+        request_id: u64,
+        url: String,
+    },
     Progress(Progress),
     /// A text for a screen reader.
     Announce {

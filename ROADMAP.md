@@ -1,6 +1,6 @@
 # Code GPUI roadmap
 
-**Current release** [0.808.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.809.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 This page says [what works and what is missing](#what-works-today), and [what nobody has seen working yet](#behavior-still-to-verify).
 
@@ -58,6 +58,7 @@ What comes first is at the top.
 
 ## Recent milestones
 
+- [x] **0.809** · [The proxy of the system](docs/network.md#use-a-proxy), also with a script, for extensions, Open VSX and new versions.
 - [x] **0.808** · [Drag files](docs/explorer.md#copy-move-and-drop) and [text](docs/selecting.md#move-and-copy-text) to other programs, and text from there into an editor.
 - [x] **0.807** · [Suggested changes in other files](docs/suggestions.md#accept-changes-elsewhere), which **Tab** opens.
 - [x] **0.806** · [A box near the cursor](docs/suggestions.md#accept-changes-elsewhere) for a suggested change outside of the screen.
@@ -642,7 +643,7 @@ The [changelog](CHANGELOG.md) records earlier releases and individual fixes.
 | [Settings](docs/settings.md) and [profiles](docs/profiles.md) | Change settings on a page or as a file, for all folders, one folder or one language. A profile has its own settings, [shortcuts](docs/shortcuts.md), snippets, tasks and extensions. You can take it to another computer as a file. | Some settings with nested values are only for the file. |
 | [Look](docs/themes.md) | Use the color themes and icons of VS Code or of extensions, and choose the [language of the app](docs/display-language.md). | Texts that VS Code doesn't have stay in English. [Zoom](docs/window.md#zoom-the-window) works on Windows only. |
 | [Accessibility](docs/accessibility.md) | Work with the keyboard, hear sounds, and read hovers, terminals and comparisons line by line. | See [what nobody has tried](#behavior-still-to-verify). |
-| [Services of extensions](docs/extension-services.md) | Dictate and listen, look into MCP servers, and [forward ports](docs/network.md#forward-a-port) of this computer. | The file `mcp.json` of a folder isn't used. On this computer, the app finds no ports by itself. |
+| [Services of extensions](docs/extension-services.md) | Dictate and listen, look into MCP servers, [forward ports](docs/network.md#forward-a-port) of this computer, and use the [proxy](docs/network.md#use-a-proxy) of the system. | The file `mcp.json` of a folder isn't used. On this computer, the app finds no ports by itself. |
 
 ## Behavior still to verify
 
@@ -653,7 +654,7 @@ The tests pass for all of this, or there is no test. No person has seen it work.
 - [ ] **Installers** — The setup program and the disk image on a computer that never had the app, and an update from one version to the next. The recent folders in the menu of the app's icon also need an installed app.
 - [ ] **Keyboards** — Input methods for Chinese, Japanese and Korean on Windows. Shortcuts of Shift and a symbol on layouts other than US, on macOS and Linux.
 - [ ] **Screen readers** — The names and announcements are there, but no real screen reader has read them.
-- [ ] **Servers** — Fetch and push over SSH and HTTPS, signing in to an MCP server or a company account, and a [Kerberos proxy](docs/network.md#kerberos-on-macos). The tests use folders and servers on the same computer.
+- [ ] **Servers** — Fetch and push over SSH and HTTPS, signing in to an MCP server or a company account, the [proxy of the system](docs/network.md#use-a-proxy) on macOS and Linux, and a [Kerberos proxy](docs/network.md#kerberos-on-macos). The tests use folders and servers on the same computer.
 - [ ] **Sound** — Dictation and reading aloud with a real microphone and speaker.
 - [ ] **Large extensions** — Claude Code starts up to the page where you sign in. What comes after that is open. So are [workers](host/README.md#workers-in-pages) made of modules in pages of extensions.
 - [ ] **Other computers** — In the tests, a server on the same computer stands for [another one](docs/remote.md). A server on Linux, a slow network, and a published extension that connects are open. So are the `code` command and Git with a released server, and published extensions that [provide a folder](docs/virtual-folders.md).

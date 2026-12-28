@@ -824,6 +824,17 @@ impl Workbench {
                     self.reply(request_id, false, Value::Null);
                 }
             }
+            Event::SystemProxy { request_id, url } => {
+                let find = cx.background_executor().spawn(async move {
+                    let url = url::Url::parse(&url);
+                    url.map_or(proxies::DIRECT.into(), |url| proxies::of_system(&url))
+                });
+                cx.spawn(async move |app, cx| {
+                    let found = json!(find.await);
+                    let _ = app.update(cx, |app, _| app.reply(request_id, true, found));
+                })
+                .detach();
+            }
             Event::CancelProxyNegotiate { request_id } => {
                 #[cfg(target_os = "macos")]
                 if self.proxy_tunnel.as_ref().is_some_and(|p| p.id == request_id) {

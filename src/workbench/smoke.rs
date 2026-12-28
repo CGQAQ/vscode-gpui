@@ -1379,6 +1379,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = accounts_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_SYSTEM_PROXY_PROBE").is_some() {
+        let launch = system_proxy_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_SITES_PROBE").is_some() {
         let launch = sites_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -2679,6 +2683,8 @@ mod brackets_probe;
 mod breakpoints_probe;
 #[path = "smoke/color_samples.rs"]
 mod color_samples;
+#[path = "smoke/system_proxy.rs"]
+mod system_proxy_probe;
 // It looks into its pages as only WebView2 can.
 #[path = "smoke/beside_list.rs"]
 mod beside_list_probe;
@@ -3846,6 +3852,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_PAGE_RIGHTS_PROBE").is_some() {
         page_rights_probe::exercise(&view, cx, draw).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_SYSTEM_PROXY_PROBE").is_some() {
+        system_proxy_probe::exercise(&view, cx, draw).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_ACCOUNTS_PROBE").is_some() {
