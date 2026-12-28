@@ -1,5 +1,15 @@
 # Milestones
 
+## 0.813.0
+
+Pages of extensions keep talking to their extension when they change their own address. This was the reason why **Claude Code** hung: after a message it said "Claude is working" for ever, and **Stop** did nothing.
+
+- The page of Claude Code writes the current conversation into its address. From then on, Code GPUI dropped everything that the page said: messages, **Stop**, all other buttons.
+- The same happened to every page that shows several views under addresses of its own.
+- Such a page can also load itself again now.
+
+The real Claude Code extension answered two messages in a test on Windows, and **Stop** ended an answer that would have taken for ever. A small server on the same computer stood in for Claude. A folder with 450,000 files works too.
+
 ## 0.812.0
 
 On macOS, **Shell Command: Install 'code-gpui' command in PATH** now [asks for the password of an administrator](docs/window.md#use-the-code-gpui-command-in-every-terminal) if it needs one. Until now it stopped with "Permission denied" on most Macs, because `/usr/local/bin` belongs to the system.

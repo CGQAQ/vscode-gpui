@@ -391,7 +391,7 @@ cargo run --locked --features smoke -- --smoke-test
 Remove-Item Env:CODE_GPUI_SPLIT_PROBE
 ```
 
-Without such a variable, `--smoke-test` runs **WORKBENCH** and writes pictures into `target/smoke`. `CODE_GPUI_DATA_DIR` names a folder for its data. `CODE_GPUI_LIVE_REGISTRY=1` adds a search on Open VSX. `CODE_GPUI_CLAUDE_VSIX` with the path of a Claude Code package checks that its page starts. The package can run its own program, so use one that you trust.
+Without such a variable, `--smoke-test` runs **WORKBENCH** and writes pictures into `target/smoke`. `CODE_GPUI_DATA_DIR` names a folder for its data. `CODE_GPUI_LIVE_REGISTRY=1` adds a search on Open VSX. `CODE_GPUI_CLAUDE_VSIX` with the path of a Claude Code package checks that its page starts. If `ANTHROPIC_BASE_URL` names a server on `127.0.0.1` that stands in for Claude, the check also sends two messages and stops the second answer. `CODE_GPUI_CLAUDE_FOLDER` names the folder that it opens. The package can run its own program, so use one that you trust.
 
 ## Licenses
 

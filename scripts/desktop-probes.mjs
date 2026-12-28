@@ -1066,6 +1066,8 @@ export const probes = [
     'Verified log files, filters by word and level, the find box, levels and their defaults, compound logs, smart scrolling, export, import and the logs of this start.'],
   ['extensions', 'PACK', 'smoke.rs',
     'Verified a reviewed pack, member registration, skipped nested pack and local Extension Info.'],
+  ['extensions', 'PAGE_ADDRESS', 'smoke/page_address.rs',
+    'Verified a page of an extension that changes its own address, loads itself again and still talks to its extension.'],
   ['extensions', 'PAGE_RIGHTS', 'smoke/page_rights.rs',
     'Verified a page of an extension that gets no camera, microphone or location, without a question.'],
   ['extensions', 'PANEL_ICON', 'smoke/panel_icon.rs',
@@ -1157,7 +1159,7 @@ export const probes = [
 // Linux has no view for web pages, and these open one.
 const pages = new Set([
   'BROWSER', 'CUSTOM_NAVIGATION', 'CUSTOM_RESTORE', 'DIAGRAMS', 'EXTENSION_EDITORS', 'EXTENSION_PAGES', 'FORMULAS', 'INSET', 'MARKDOWN_PREVIEW', 'MODAL_EDITOR',
-  'MOVE_VIEWS', 'MOVED_PAGES', 'PAGE_DIFFS', 'PAGE_RIGHTS', 'PAGE_WINDOWS', 'PANEL_ICON', 'PART_HELPS', 'PDF', 'PLAYERS', 'PLAYER_DIFFS', 'SAVE', 'SECONDARY', 'SPLIT',
+  'MOVE_VIEWS', 'MOVED_PAGES', 'PAGE_ADDRESS', 'PAGE_DIFFS', 'PAGE_RIGHTS', 'PAGE_WINDOWS', 'PANEL_ICON', 'PART_HELPS', 'PDF', 'PLAYERS', 'PLAYER_DIFFS', 'SAVE', 'SECONDARY', 'SPLIT',
   'VIEW_COLUMNS', 'VIEW_CONTAINERS', 'WEBVIEW_RESTORE', 'WORKBENCH',
 ]);
 

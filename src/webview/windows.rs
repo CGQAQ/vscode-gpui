@@ -7,7 +7,7 @@ use ::windows::{
         Graphics::Gdi::{CombineRgn, CreateRectRgn, RGN_DIFF, RGN_ERROR, SetWindowRgn},
         UI::{HiDpi::GetDpiForWindow, Input::KeyboardAndMouse::*, WindowsAndMessaging::GetParent},
     },
-    core::{Interface, Owned},
+    core::{Interface, Owned, PWSTR},
 };
 use anyhow::Context as _;
 use gpui::{Bounds, FocusHandle, Keystroke, Modifiers, Pixels, WindowId, canvas, div, prelude::*};
@@ -29,7 +29,7 @@ use webview2_com::{
         COREWEBVIEW2_PERMISSION_STATE_ALLOW, COREWEBVIEW2_PERMISSION_STATE_DEFAULT,
         COREWEBVIEW2_PERMISSION_STATE_DENY, ICoreWebView2Settings7,
     },
-    PermissionRequestedEventHandler,
+    PermissionRequestedEventHandler, WebMessageReceivedEventHandler, take_pwstr,
 };
 use wry::{
     Rect, WebView, WebViewExtWindows,
@@ -104,6 +104,33 @@ fn answer(kind: COREWEBVIEW2_PERMISSION_KIND, offline: bool) -> COREWEBVIEW2_PER
         }
         _ => COREWEBVIEW2_PERMISSION_STATE_DENY,
     }
+}
+
+/// Passes on what a page says, and the address that it has at that moment. A
+/// page can make its address longer than Wry can take without a crash.
+pub(super) fn listen(browser: &WebView, hear: impl Fn(&str, &str) + 'static) -> Result<()> {
+    let said = WebMessageReceivedEventHandler::create(Box::new(move |_, args| {
+        let args = args.ok_or(E_POINTER)?;
+        let (mut from, mut text) = (PWSTR::null(), PWSTR::null());
+        // SAFETY: The arguments are valid while the handler runs, and both texts
+        // belong to us.
+        unsafe {
+            args.Source(&mut from)?;
+            let from = take_pwstr(from);
+            args.TryGetWebMessageAsString(&mut text)?;
+            hear(&from, &take_pwstr(text));
+        }
+        Ok(())
+    }));
+    let mut token = 0;
+    // SAFETY: Called on the UI thread with a live browser, which owns the
+    // handler.
+    unsafe {
+        browser
+            .webview()
+            .add_WebMessageReceived(&said, &mut token)?;
+    }
+    Ok(())
 }
 
 /// Without this, WebView2 asks the user in a dialog of its own, also about the

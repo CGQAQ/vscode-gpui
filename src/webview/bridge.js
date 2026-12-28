@@ -2,7 +2,9 @@
 (initialState => {
     // WebView2 injects initialization scripts into subframes too.
     if (window !== window.top) return;
-    const documentURL = window.location.href;
+    // The page may add to its address or change it. After a reload it is still
+    // the same page.
+    const documentURL = window.location.href.split(/[?#]/)[0];
     const messagePrefix = '{"url":' + JSON.stringify(documentURL) + ',"message":';
     let lastActivity = -Infinity;
     const active = event => {

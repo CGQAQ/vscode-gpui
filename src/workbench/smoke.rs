@@ -1701,7 +1701,8 @@ pub(crate) fn run(cx: &mut App) {
     }
     #[cfg(any(target_os = "macos", windows))]
     if let Some(path) = std::env::var_os("CODE_GPUI_CLAUDE_VSIX") {
-        claude::run(project, root, path.into(), cx);
+        let folder = std::env::var_os("CODE_GPUI_CLAUDE_FOLDER").map(PathBuf::from);
+        claude::run(project, folder.unwrap_or(root), path.into(), cx);
         return;
     }
     let builtin = std::env::var_os("CODE_GPUI_TYPESCRIPT_PROBE").is_some()
@@ -1830,6 +1831,9 @@ pub(crate) fn run(cx: &mut App) {
     }
     if std::env::var_os("CODE_GPUI_EXTENSION_FIND_PROBE").is_some() {
         extension_find_probe::launch(&root, &mut launch);
+    }
+    if std::env::var_os("CODE_GPUI_PAGE_ADDRESS_PROBE").is_some() {
+        page_address_probe::launch(&root, &mut launch);
     }
     if std::env::var_os("CODE_GPUI_PAGE_RIGHTS_PROBE").is_some() {
         page_rights_probe::launch(&root, &mut launch);
@@ -3143,6 +3147,8 @@ mod offline_rollback;
 mod output_views;
 #[path = "smoke/own_notebooks.rs"]
 mod own_notebooks_probe;
+#[path = "smoke/page_address.rs"]
+mod page_address_probe;
 #[path = "smoke/page_debug.rs"]
 mod page_debug_probe;
 #[path = "smoke/page_diffs.rs"]
@@ -3849,6 +3855,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_EXTENSION_FIND_PROBE").is_some() {
         extension_find_probe::exercise(&view, cx, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_PAGE_ADDRESS_PROBE").is_some() {
+        page_address_probe::exercise(&view, cx, draw).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_PAGE_RIGHTS_PROBE").is_some() {

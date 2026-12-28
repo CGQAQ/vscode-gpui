@@ -1,12 +1,15 @@
 //! Opt-in check using the unmodified VSIX in a disposable project. Observe
-//! rendered UI only. No sign-in, workspace trust action or chat submission.
+//! rendered UI only. No sign-in or workspace trust action. Messages only go to
+//! a server on this computer that ANTHROPIC_BASE_URL names.
 use super::*;
+use anyhow::{Context as _, Result};
+use gpui::AsyncApp;
 
 // The native browser serializes the probe result as a JSON object.
 const CHECK: &str = r#"(() => {
     const login = /sign in|log in|connect your account/i.test(document.body.innerText)
         && document.querySelectorAll('button').length > 1;
-    const composer = document.querySelector('textarea,[contenteditable=true]');
+    const composer = document.querySelector('textarea,[role=textbox][contenteditable]');
     const ready = window.innerWidth >= 240 && window.innerHeight >= 80
         && window.CLAUDE_PANEL_STARTED && window.IS_SIDEBAR
         && document.querySelector('#root > *')
@@ -15,6 +18,81 @@ const CHECK: &str = r#"(() => {
         && (login || composer);
     return { ready: !!ready, login, width: window.innerWidth, height: window.innerHeight };
 })()"#;
+
+/// Types a message as somebody would, and sends it.
+const SEND: &str = r#"(() => {
+    const box = document.querySelector('[role=textbox][contenteditable]');
+    if (!box) return { state: 'no box' };
+    box.focus();
+    document.execCommand('insertText', false, TEXT);
+    setTimeout(() => document.querySelector('button[type=submit]').click(), 300);
+    return { state: 'sent' };
+})()"#;
+
+/// What the page shows of the conversation.
+const LOOK: &str = r#"(() => ({
+    text: document.body.innerText.slice(0, 4000),
+    button: document.querySelector('button[type=submit]')?.getAttribute('aria-label'),
+}))()"#;
+
+const STOP: &str = r#"(() => {
+    document.querySelector('button[aria-label=Stop]')?.click();
+    return {};
+})()"#;
+
+async fn ask(
+    view: &Entity<Workbench>,
+    script: &str,
+    cx: &mut AsyncApp,
+) -> Result<serde_json::Value> {
+    let (tx, rx) = async_channel::bounded(1);
+    view.read_with(cx, |app, _| {
+        let pane = app.secondary_pane().context("The page is gone")?;
+        pane.panel.probe(script, move |result| {
+            let _ = tx.try_send(result);
+        })
+    })?;
+    Ok(serde_json::from_str(&rx.recv().await?)?)
+}
+
+/// Waits until the page shows a state of the conversation.
+async fn shows(
+    view: &Entity<Workbench>,
+    what: &str,
+    is_right: impl Fn(&str, &str) -> bool,
+    cx: &mut AsyncApp,
+) -> Result<()> {
+    let mut last = serde_json::Value::Null;
+    for _ in 0..300 {
+        cx.background_executor()
+            .timer(Duration::from_millis(100))
+            .await;
+        last = ask(view, LOOK, cx).await?;
+        let part = |name: &str| last[name].as_str().unwrap_or_default();
+        if is_right(part("text"), part("button")) {
+            println!("Claude Code: {what}");
+            return Ok(());
+        }
+    }
+    let output = view.read_with(cx, |app, _| {
+        let log = app.output.iter().map(|line| line.to_string());
+        log.collect::<Vec<_>>().join("\n")
+    });
+    anyhow::bail!("Claude Code does not get to: {what}\n{last:#}\n{output}")
+}
+
+/// A message gets its answer, and one that takes for ever can be stopped.
+async fn talk(view: &Entity<Workbench>, cx: &mut AsyncApp) -> Result<()> {
+    ask(view, &SEND.replace("TEXT", "'ping'"), cx).await?;
+    let answered = |text: &str, button: &str| text.contains("Pong from") && button != "Stop";
+    shows(view, "the first answer", answered, cx).await?;
+    ask(view, &SEND.replace("TEXT", "'please wait'"), cx).await?;
+    let busy = |text: &str, button: &str| text.contains("Still going") && button == "Stop";
+    shows(view, "an answer that never ends", busy, cx).await?;
+    ask(view, STOP, cx).await?;
+    let stopped = |_: &str, button: &str| button != "Stop";
+    shows(view, "the answer was stopped", stopped, cx).await
+}
 
 pub(super) fn run(project: tempfile::TempDir, root: PathBuf, vsix: PathBuf, cx: &mut App) {
     let launch = Launch {
@@ -42,7 +120,7 @@ pub(super) fn run(project: tempfile::TempDir, root: PathBuf, vsix: PathBuf, cx: 
         let (handle, view) = opened.await?;
         let mut opened = false;
         let mut stable_frames = 0;
-        for _ in 0..180 {
+        for _ in 0..600 {
             cx.background_executor()
                 .timer(Duration::from_millis(100))
                 .await;
@@ -98,10 +176,18 @@ pub(super) fn run(project: tempfile::TempDir, root: PathBuf, vsix: PathBuf, cx: 
                     .any(|line| line.contains("Host protocol error"))
             );
         });
+        let own = std::env::var("ANTHROPIC_BASE_URL").unwrap_or_default();
+        if own.starts_with("http://127.0.0.1:")
+            && let Err(error) = talk(&view, cx).await
+        {
+            println!("{error:#}");
+            cx.update(crate::windows::end);
+            return Err(error);
+        }
         println!("Verified the real Claude Code sidebar and interactive login or composer.");
         drop(project);
         cx.update(crate::windows::end);
-        Ok::<_, anyhow::Error>(())
+        anyhow::Ok(())
     })
     .detach_and_log_err(cx);
 }

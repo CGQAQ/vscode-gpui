@@ -1,6 +1,6 @@
 # Code GPUI roadmap
 
-**Current release** [0.812.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.813.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 This page says [what works and what is missing](#what-works-today), and [what nobody has seen working yet](#behavior-still-to-verify).
 
@@ -58,6 +58,7 @@ What comes first is at the top.
 
 ## Recent milestones
 
+- [x] **0.813** · [Pages of extensions](docs/extension-ui.md#use-the-pages-of-extensions) can change their own address. Claude Code no longer hangs after a message.
 - [x] **0.812** · [The `code-gpui` command](docs/window.md#use-the-code-gpui-command-in-every-terminal) installs on macOS with the password of an administrator.
 - [x] **0.811** · [Develop an extension](docs/extension-development.md) with the app itself: F5 opens a window for it, with breakpoints, and its tests run from the command line.
 - [x] **0.810** · [Sign in to a proxy](docs/network.md#sign-in-to-a-proxy) once, with a password or your account, for extensions, Open VSX and new versions.
@@ -652,14 +653,14 @@ The [changelog](CHANGELOG.md) records earlier releases and individual fixes.
 
 The tests pass for all of this, or there is no test. No person has seen it work.
 
-- [ ] **macOS** — Nobody has used the app on a Mac since 0.337.0. Checks on Windows only show that the code compiles for that system. Try the menus at the top of the screen, files from Finder, the icon in the Dock, terminals, and pages of extensions.
+- [ ] **macOS** — The first use on a Mac since 0.337.0 found two faults, which 0.812 and 0.813 correct. Nobody has tried the corrections there yet. Checks on Windows only show that the code compiles for that system. Try the menus at the top of the screen, files from Finder, the icon in the Dock, terminals, and pages of extensions.
 - [ ] **Linux** — The app has only run there for less than a minute. Nobody has looked at its window or used an extension in it. Try GNOME and KDE, with Wayland and with X11, and the [entry in the menu](scripts/README.md#linux).
 - [ ] **Installers** — The setup program and the disk image on a computer that never had the app, and an update from one version to the next. The recent folders in the menu of the app's icon also need an installed app.
 - [ ] **Keyboards** — Input methods for Chinese, Japanese and Korean on Windows. Shortcuts of Shift and a symbol on layouts other than US, on macOS and Linux.
 - [ ] **Screen readers** — The names and announcements are there, but no real screen reader has read them.
 - [ ] **Servers** — Fetch and push over SSH and HTTPS, signing in to an MCP server or a company account, the [proxy of the system](docs/network.md#use-a-proxy) on macOS and Linux, and a [proxy of a company](docs/network.md#your-account) that wants to know your account. The tests use folders and servers on the same computer.
 - [ ] **Sound** — Dictation and reading aloud with a real microphone and speaker.
-- [ ] **Large extensions** — Claude Code starts up to the page where you sign in. What comes after that is open. So are [workers](host/README.md#workers-in-pages) made of modules in pages of extensions.
+- [ ] **Large extensions** — Claude Code answers messages in a test with a server of its own. Signing in, changing files and running commands with it are open. So are [workers](host/README.md#workers-in-pages) made of modules in pages of extensions.
 - [ ] **Other computers** — In the tests, a server on the same computer stands for [another one](docs/remote.md). A server on Linux, a slow network, and a published extension that connects are open. So are the `code` command and Git with a released server, and published extensions that [provide a folder](docs/virtual-folders.md).
 
 ## Native workbench checklist

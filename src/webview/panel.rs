@@ -109,6 +109,19 @@ struct Page {
     theme: Option<String>,
 }
 
+/// An address without what a page can add to it while it stays the same page,
+/// such as with `history.replaceState` or `location.hash`.
+fn document_of(url: &str) -> &str {
+    url.split(['?', '#']).next().unwrap_or(url)
+}
+
+/// Whether somebody at this address is one of our pages. A page may give itself
+/// any address of its own site, so the messages say which document they are from.
+fn is_ours(url: &str) -> bool {
+    url.strip_prefix(PAGE_ORIGIN)
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with(['/', '?', '#']))
+}
+
 impl Page {
     fn may_ask(&self, path: &str) -> bool {
         let mut granted = self.granted.iter();
@@ -355,14 +368,18 @@ impl Panel {
             })
             .with_navigation_handler({
                 let page = page.clone();
-                move |url| page.borrow().url == url || frames && url.starts_with(RESOURCE_ORIGIN)
+                move |url| {
+                    page.borrow().url == document_of(&url)
+                        || frames && url.starts_with(RESOURCE_ORIGIN)
+                }
             })
             .with_asynchronous_custom_protocol("vscode-resource".into(), {
                 let page = page.clone();
                 move |_, request, responder| {
                     if request.method() != Method::GET {
                         responder.respond(missing());
-                    } else if request.uri() == page.borrow().resource_url.as_str() {
+                    } else if document_of(&request.uri().to_string()) == page.borrow().resource_url
+                    {
                         let html = page.borrow().html.as_bytes().to_vec();
                         let mut response = content("text/html; charset=utf-8", html);
                         if page.borrow().without_forms {
@@ -406,82 +423,85 @@ impl Panel {
                 }
             });
 
-        if enable_scripts {
-            builder = builder
-                .with_initialization_script(include_str!("bridge.js").replace(
-                    "/*initial-state*/null",
-                    &serde_json::to_string(&page.borrow().state)?,
-                ))
-                .with_ipc_handler({
-                    let page = page.clone();
-                    let browser = weak_browser.clone();
-                    move |request| {
-                        // Native callbacks can outlive a disposed panel. A new
-                        // browser for the same extension handle starts at /1.
-                        let Some(browser) = browser.get().and_then(Weak::upgrade) else {
-                            return;
-                        };
-                        if request.uri() != page.borrow().url.as_str()
-                            || request.body().len() > MAX_MESSAGE_BYTES
-                        {
-                            return;
-                        }
-                        if let Some(url) = request.body().strip_prefix("activity:") {
-                            let page = page.borrow();
-                            if url == page.url
-                                && let Some(tx) = &page.activity
-                            {
-                                let _ = tx.try_send(());
-                            }
-                            return;
-                        }
-                        if let Some(payload) = request.body().strip_prefix("state:") {
-                            let mut page = page.borrow_mut();
-                            page.set_state(payload);
-                            if let Some(tx) = &page.events {
-                                let _ = tx.try_send(PageEvent::State);
-                            }
-                            return;
-                        }
-                        if let Some(payload) = request.body().strip_prefix("page:") {
-                            let page = page.borrow();
-                            if let Some(event) = page.event(payload)
-                                && let Some(tx) = &page.events
-                            {
-                                let _ = tx.try_send(event);
-                            }
-                            return;
-                        }
-                        // Wry reports the WKWebView's current URL, even if an
-                        // earlier navigation just finished. Wait for the actual
-                        // document to echo its revision-specific URL at load.
-                        if request.body() != &page.borrow().url {
-                            let message = page.borrow().message(request.body());
-                            if let Some(envelope) = message {
-                                on_message(envelope.message, envelope.buffers);
-                            }
-                            return;
-                        }
-                        let pending = {
-                            let mut page = page.borrow_mut();
-                            page.ready = true;
-                            page.pending_bytes = 0;
-                            let mut pending = std::mem::take(&mut page.pending);
-                            if let Some(theme) = &page.theme {
-                                pending.insert(0, theme.clone());
-                            }
-                            if page.events.is_some() {
-                                pending.insert(0, menu::START.into());
-                            }
-                            pending
-                        };
-                        for script in pending {
-                            if let Err(error) = browser.evaluate_script(&script) {
-                                eprintln!("Webview message failed: {error}");
-                            }
-                        }
+        let hear = {
+            let page = page.clone();
+            let browser = weak_browser.clone();
+            move |from: &str, body: &str| {
+                // Native callbacks can outlive a disposed panel. A new
+                // browser for the same extension handle starts at /1.
+                let Some(browser) = browser.get().and_then(Weak::upgrade) else {
+                    return;
+                };
+                if !is_ours(from) || body.len() > MAX_MESSAGE_BYTES {
+                    return;
+                }
+                if let Some(url) = body.strip_prefix("activity:") {
+                    let page = page.borrow();
+                    if url == page.url
+                        && let Some(tx) = &page.activity
+                    {
+                        let _ = tx.try_send(());
                     }
+                    return;
+                }
+                if let Some(payload) = body.strip_prefix("state:") {
+                    let mut page = page.borrow_mut();
+                    page.set_state(payload);
+                    if let Some(tx) = &page.events {
+                        let _ = tx.try_send(PageEvent::State);
+                    }
+                    return;
+                }
+                if let Some(payload) = body.strip_prefix("page:") {
+                    let page = page.borrow();
+                    if let Some(event) = page.event(payload)
+                        && let Some(tx) = &page.events
+                    {
+                        let _ = tx.try_send(event);
+                    }
+                    return;
+                }
+                // Wry reports the WKWebView's current URL, even if an
+                // earlier navigation just finished. Wait for the actual
+                // document to echo its revision-specific URL at load.
+                if body != page.borrow().url {
+                    let message = page.borrow().message(body);
+                    if let Some(envelope) = message {
+                        on_message(envelope.message, envelope.buffers);
+                    }
+                    return;
+                }
+                let pending = {
+                    let mut page = page.borrow_mut();
+                    page.ready = true;
+                    page.pending_bytes = 0;
+                    let mut pending = std::mem::take(&mut page.pending);
+                    if let Some(theme) = &page.theme {
+                        pending.insert(0, theme.clone());
+                    }
+                    if page.events.is_some() {
+                        pending.insert(0, menu::START.into());
+                    }
+                    pending
+                };
+                for script in pending {
+                    if let Err(error) = browser.evaluate_script(&script) {
+                        eprintln!("Webview message failed: {error}");
+                    }
+                }
+            }
+        };
+        if enable_scripts {
+            builder = builder.with_initialization_script(include_str!("bridge.js").replace(
+                "/*initial-state*/null",
+                &serde_json::to_string(&page.borrow().state)?,
+            ));
+            #[cfg(not(windows))]
+            {
+                builder = builder.with_ipc_handler(move |request| {
+                    hear(&request.uri().to_string(), request.body());
                 });
+            }
         } else {
             builder = builder.with_javascript_disabled();
         }
@@ -493,6 +513,9 @@ impl Panel {
         let browser = Rc::new(browser?);
         #[cfg(windows)]
         {
+            if enable_scripts {
+                windows::listen(&browser, hear)?;
+            }
             windows::guard(&browser, is_offline)?;
             if is_offline {
                 windows::simplify(&browser)?;
@@ -960,6 +983,34 @@ fn missing() -> Response<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_page_can_change_its_own_address() {
+        let mut page = Page {
+            url: format!("{PAGE_ORIGIN}/.gpui-webview/2"),
+            ..Default::default()
+        };
+        for added in ["", "?session=1", "#part", "?a=b#c/d", "#a?b"] {
+            let url = format!("{}{added}", page.url);
+            assert!(is_ours(&url), "{url}");
+            assert_eq!(document_of(&url), page.url);
+        }
+        assert!(is_ours(PAGE_ORIGIN) && is_ours(&format!("{PAGE_ORIGIN}/any/where")));
+        for url in ["about:blank", "https://example.org/", ""] {
+            assert!(!is_ours(url), "{url}");
+        }
+        assert!(!is_ours(&format!(
+            "{PAGE_ORIGIN}.example.org/.gpui-webview/2"
+        )));
+        // What an earlier document said does not count for the next one.
+        let says = |number| {
+            let url = format!("{PAGE_ORIGIN}/.gpui-webview/{number}");
+            serde_json::json!({ "url": url, "message": "hello" }).to_string()
+        };
+        assert!(page.message(&says(2)).is_some() && page.message(&says(1)).is_none());
+        page.set_state(&format!("{}\n1", page.url.clone()));
+        assert_eq!(page.state.as_deref(), Some("1"));
+    }
 
     #[test]
     fn a_file_elsewhere_comes_in_parts() {
