@@ -217,7 +217,7 @@ const ranges = new Map([
   ['notebook.output.fontSize', [0, 100]], ['notebook.output.lineHeight', [0, 100]],
   ['notebook.markup.fontSize', [0, 100]], ['notebook.markdown.lineHeight', [0, 100]],
   ['notebook.output.textLineLimit', [1, 10000]], ['notebook.backup.sizeLimit', [0, Number.MAX_SAFE_INTEGER]],
-  ['editor.tabSize', [1, 64]], ['editor.foldingMaximumRegions', [10, 65000]], ['timeline.pageSize', [1, 2000]], ['remote.autoForwardPortsFallback', [0, 65535]], ['editor.lineHeight', [0, 150]],
+  ['editor.tabSize', [1, 64]], ['editor.foldingMaximumRegions', [10, 65000]], ['timeline.pageSize', [1, 2000]], ['remote.autoForwardPortsFallback', [0, 65535]], ['editor.lineHeight', [0, 150]], ['editor.letterSpacing', [-5, 20]],
   ['workbench.editor.tabSizingFixedMinWidth', [38, 2000]], ['workbench.editor.tabSizingFixedMaxWidth', [38, 2000]],
   ['workbench.editor.limit.value', [1, 1000]], ['workbench.sash.size', [1, 20]], ['workbench.sash.hoverDelay', [0, 2000]],
   ['workbench.sash.autoHideGrippersDelay', [0, 2147483647]],

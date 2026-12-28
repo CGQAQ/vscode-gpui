@@ -20,6 +20,7 @@ mod releases;
 mod remote;
 mod shell_env;
 mod small_file;
+mod system;
 mod terminal;
 mod theme;
 mod unc;
@@ -28,8 +29,6 @@ mod webview;
 mod window_picture;
 mod workbench;
 mod workspace;
-#[cfg(any(not(windows), feature = "smoke"))]
-mod zoomed;
 
 use anyhow::Result;
 use cli::Launch;

@@ -1,6 +1,7 @@
 //! Fonts from settings. A setting lists families as CSS does, and the first
 //! one that is installed is used. The others fill in characters it lacks.
 use super::*;
+use crate::system::letters;
 use gpui::{App, Font, FontFallbacks, FontFeatures, FontStyle, FontWeight, px};
 use std::{collections::HashMap, sync::Arc};
 
@@ -241,7 +242,15 @@ impl settings::Settings {
         font.weight = variation(self.at(path, "editor.fontVariations", language))
             .or_else(|| weight(self.at(path, "editor.fontWeight", language)))
             .unwrap_or(FontWeight::NORMAL);
+        letters::space(&mut font, self.letter_space(path, language));
         font
+    }
+
+    /// The space after each letter of an editor, as a share of the font size.
+    fn letter_space(&self, path: Option<&Path>, language: &str) -> f32 {
+        let space = self.at(path, "editor.letterSpacing", language).as_f64();
+        let space = space.unwrap_or(0.).clamp(-5., 20.) as f32;
+        space / self.metrics(path, language, 0).font
     }
 
     pub(super) fn debug_font(&self, cx: &App) -> Text {
@@ -385,6 +394,21 @@ impl Workbench {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn letters_have_space_in_pixels_within_limits() {
+        let mut settings = settings::Settings::default();
+        let share = |settings: &settings::Settings, language| settings.letter_space(None, language);
+        assert_eq!(share(&settings, "rust"), 0.);
+        settings.user = json!({"editor.fontSize":20, "editor.letterSpacing":1.5});
+        settings.workspace = json!({"[rust]":{"editor.letterSpacing":-1, "editor.fontSize":10}});
+        assert_eq!(share(&settings, "rust"), -0.1);
+        assert_eq!(share(&settings, "plaintext"), 0.075);
+        for (value, pixels) in [(json!(90), 20.), (json!(-90), -5.), (json!("wide"), 0.)] {
+            settings.user["editor.letterSpacing"] = value;
+            assert_eq!(share(&settings, "plaintext"), pixels / 20.);
+        }
+    }
 
     #[test]
     fn a_list_of_families_keeps_names_with_spaces_and_commas() {

@@ -729,7 +729,7 @@ export const probes = [
   ['editor', 'SCROLLING', 'smoke/scrolling.rs',
     'Verified scrolling speed, direction and animation, space around text and cursor, and scroll bars in editors, comparisons, lists and terminals.'],
   ['editor', 'FONTS', 'smoke/fonts.rs',
-    'Verified fonts, weights, ligatures and sizes in editors, code lenses, terminals, the console and notebooks, and zooming with the wheel.'],
+    'Verified fonts, weights, ligatures, sizes and letter spacing in editors, code lenses, terminals, the console and notebooks, and zooming with the wheel.'],
   ['languages', 'BRACKET_COLORS', 'smoke/brackets.rs',
     'Verified bracket colors, wrong brackets, pairs at the cursors, guide lines, embedded languages and closing.'],
   ['languages', 'ACTION_LIST', 'smoke/action_list.rs',

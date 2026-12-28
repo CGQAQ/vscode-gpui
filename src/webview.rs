@@ -168,7 +168,7 @@ pub use panel::{Panel, Search, far_address, file_address};
 #[cfg(not(windows))]
 #[allow(dead_code)] // The standalone example never zooms.
 pub fn zoom(window: &gpui::Window) -> f64 {
-    crate::zoomed::of(window).into()
+    crate::system::zoomed::of(window).into()
 }
 
 /// What a menu does with the selection of a page.

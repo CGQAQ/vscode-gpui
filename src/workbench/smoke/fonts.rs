@@ -206,6 +206,23 @@ pub(super) async fn exercise(
     set(cx, "editor.fontFamily", json!("'No such font'"));
     check(cx, &usual, true);
 
+    // Space between letters moves everything else in the line along.
+    set(cx, "editor.renderWhitespace", json!("all"));
+    set(cx, "editor.rulers", json!([20, 40]));
+    draw(cx, "font-unspaced");
+    set(cx, "editor.letterSpacing", json!(4));
+    let wide = check(cx, &usual, true);
+    assert!((wide - before - 16.).abs() < 0.2, "{before} {wide}");
+    draw(cx, "font-spaced");
+    set(cx, "editor.letterSpacing", json!(-1.5));
+    let close = check(cx, &usual, true);
+    assert!((before - close - 6.).abs() < 0.2, "{before} {close}");
+    draw(cx, "font-close");
+    set(cx, "editor.letterSpacing", json!(0));
+    assert_eq!(check(cx, &usual, true), before);
+    set(cx, "editor.rulers", json!([]));
+    set(cx, "editor.renderWhitespace", json!("selection"));
+
     // Weight, ligatures, and a language of its own.
     set(cx, "editor.fontFamily", json!("Cascadia Code"));
     draw(cx, "font-plain");
@@ -385,6 +402,6 @@ pub(super) async fn exercise(
     draw(cx, "");
     draw(cx, "font-settings");
     println!(
-        "Verified fonts, weights, ligatures and sizes in editors, code lenses, terminals, the console and notebooks, and zooming with the wheel."
+        "Verified fonts, weights, ligatures, sizes and letter spacing in editors, code lenses, terminals, the console and notebooks, and zooming with the wheel."
     );
 }

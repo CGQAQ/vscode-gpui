@@ -2,7 +2,7 @@
 //!
 //! On Windows, tell the window that its display has another scale, as Windows
 //! does when a window moves between displays. All sizes, texts and pointer
-//! positions follow. The other systems have no such message, see `zoomed.rs`.
+//! positions follow. The other systems have no such message, see `system/zoomed.rs`.
 #[cfg(windows)]
 use ::windows::Win32::{
     Foundation::{LPARAM, POINT, RECT, WPARAM},
@@ -24,15 +24,15 @@ pub(super) fn wanted(window: &Window, factor: f32) -> Option<f32> {
 
 #[cfg(not(windows))]
 pub(super) fn wanted(window: &Window, factor: f32) -> Option<f32> {
-    Some(window.scale_factor() / crate::zoomed::of(window) * factor)
+    Some(window.scale_factor() / crate::system::zoomed::of(window) * factor)
 }
 
 /// Returns what changes the scale. Run it when GPUI is not updating.
 #[cfg(any(not(windows), feature = "smoke"))]
 fn by_app(window: &Window, scale: f32) -> impl FnOnce() + 'static {
     let id = window.window_handle().window_id();
-    let zoom = scale / window.scale_factor() * crate::zoomed::of(window);
-    move || crate::zoomed::set(id, zoom)
+    let zoom = scale / window.scale_factor() * crate::system::zoomed::of(window);
+    move || crate::system::zoomed::set(id, zoom)
 }
 
 #[cfg(not(windows))]
@@ -44,7 +44,7 @@ pub(super) fn change(window: &Window, scale: f32) -> Option<impl FnOnce() + 'sta
 #[cfg(windows)]
 pub(super) fn change(window: &Window, scale: f32) -> Option<impl FnOnce() + 'static> {
     #[cfg(feature = "smoke")]
-    let by_app = crate::zoomed::is_on().then(|| by_app(window, scale));
+    let by_app = crate::system::zoomed::is_on().then(|| by_app(window, scale));
     let window = crate::webview::handle(window)?;
     Some(move || {
         #[cfg(feature = "smoke")]

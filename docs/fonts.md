@@ -29,6 +29,10 @@ Some fonts draw `=>` or `!=` as one sign. Set `editor.fontLigatures` to `true` t
 
 Terminals have their own setting, `terminal.integrated.fontLigatures.enabled`.
 
+## Put space between letters
+
+`editor.letterSpacing` adds pixels between the letters of editors, such as `0.5` or `2`. A number below 0 moves them together. The smallest is `-5` and the largest `20`.
+
 ## Make the text larger for now
 
 **Increase Editor Font Size**, **Decrease Editor Font Size** and **Reset Editor Font Size** change all editors of the window until you close it. To make everything larger, [zoom the window](window.md#zoom-the-window).
@@ -48,6 +52,7 @@ Sizes are in pixels.
 | `editor.fontFamily` | Consolas, Menlo or Droid Sans Mono | Font of editors |
 | `editor.fontSize` | `13` | The size in pixels |
 | `editor.lineHeight` | `0` | `0` chooses the height for the font. Up to 8 it is a multiple of the size, such as `1.5`, and from 8 on it is in pixels |
+| `editor.letterSpacing` | `0` | Pixels between letters |
 | `editor.fontWeight` | `normal` | `bold` or a number from 100 to 900 |
 | `editor.fontVariations` | `false` | A weight of a variable font, such as `'wght' 450` |
 | `editor.codeLensFontFamily` | empty | Font of the links above code. Empty means the font of the window. |
@@ -69,7 +74,6 @@ The `editor` settings can differ by language.
 
 ## Limits
 
-- `editor.letterSpacing` has no effect.
 - Of the axes of a variable font, only the weight can change.
 - Grey text at the cursor has the size of the code next to it. Only suggestions of extensions can have another font, not what the list of suggestions shows there.
 - Markdown cells of a notebook show their source, so they use the editor's font.

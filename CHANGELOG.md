@@ -1,5 +1,12 @@
 # Milestones
 
+## 0.834.0
+
+Editors can have [more or less space between their letters](docs/fonts.md#put-space-between-letters).
+
+- Set `editor.letterSpacing` to a number of pixels from `-5` to `20`, such as `0.5`. A language can have its own.
+- The cursor, selections, rulers, marks for spaces and guide lines move along.
+
 ## 0.833.0
 
 On macOS, extensions can measure the elements of a page in a [browser tab](docs/browser.md), as on Windows.

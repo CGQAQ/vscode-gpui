@@ -16,13 +16,13 @@ mod theme {
         Palette { editor: 0x1f1f1f }
     }
 }
+#[cfg(target_os = "macos")]
+#[allow(dead_code)]
+#[path = "../src/system.rs"]
+mod system;
 #[cfg(any(target_os = "macos", windows))]
 #[path = "../src/webview.rs"]
 mod webview;
-#[cfg(target_os = "macos")]
-#[allow(dead_code)]
-#[path = "../src/zoomed.rs"]
-mod zoomed;
 
 #[cfg(any(target_os = "macos", windows))]
 fn main() {

@@ -2,7 +2,7 @@
 //! need it. Windows has it in this workflow alone, which can send a window the
 //! messages of a mouse there.
 use super::*;
-use crate::zoomed;
+use crate::system::zoomed;
 use gpui::AsyncApp;
 #[cfg(windows)]
 use gpui_kit::component::RopeExt;

@@ -2249,6 +2249,12 @@ const SETTINGS: &[Setting] = &[
         values: &["false", "true"],
     },
     Setting {
+        key: "editor.letterSpacing",
+        title: "Editor · Letter Spacing",
+        help: "Space between the letters of editors, in pixels from -5 to 20. Parts of a pixel work, too. Less than 0 moves them together.",
+        values: &["0", "0.5", "1", "2", "-0.5"],
+    },
+    Setting {
         key: "editor.renderLineHighlight",
         title: "Editor · Render Line Highlight",
         help: "Mark the line of the cursor in the text (line), beside it (gutter), or both (all).",

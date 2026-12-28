@@ -274,6 +274,7 @@
 "editor.language.colorizedBracketPairs": {"scope":"language-overridable","default":null},
 "editor.largeFileOptimizations": {"scope":"language-overridable","default":true},
 "editor.lightbulb.enabled": {"scope":"language-overridable","default":"onCode"},
+"editor.letterSpacing": {"scope":"language-overridable","kind":"number","minimum":-5,"maximum":20,"default":0},
 "editor.lineHeight": {"scope":"language-overridable","kind":"number","minimum":0,"maximum":150,"default":0},
 "editor.lineNumbers": {"scope":"language-overridable","default":"on"},
 "editor.linkedEditing": {"scope":"language-overridable","default":false},

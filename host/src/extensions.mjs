@@ -946,6 +946,7 @@ export async function setup(workspace, roots, report, mode) {
     'language.brackets': null, 'language.colorizedBracketPairs': null };
   for (const [key, value] of Object.entries(brackets)) defaults['editor.' + key] = value;
   defaults['editor.guides.highlightActiveIndentation'] = true;
+  defaults['editor.letterSpacing'] = 0;
   defaults['editor.lineHeight'] = 0;
   defaults['editor.lineNumbers'] = 'on';
   defaults['editor.occurrencesHighlight'] = 'singleFile';
