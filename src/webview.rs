@@ -24,8 +24,11 @@ pub use browser::{
 #[allow(dead_code)]
 #[path = "webview/device.rs"]
 mod device;
+#[cfg(all(windows, feature = "smoke"))]
 #[allow(unused_imports)]
-pub use device::{Device, Screen};
+pub use device::WITHOUT_NATIVE_DEVICE;
+#[allow(unused_imports)]
+pub use device::{Device, Screen, by_script as device_by_script};
 #[allow(dead_code)]
 #[path = "webview/dom.rs"]
 mod dom;

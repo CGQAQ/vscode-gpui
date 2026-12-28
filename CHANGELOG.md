@@ -1,5 +1,14 @@
 # Milestones
 
+## 0.841.0
+
+Browser tabs on macOS can show a page as a phone or tablet does.
+
+- **Device Emulation** in the menu at the end of the bar opens the second bar with the size, the dots of the screen, the scale, presets, the name of the browser and **Mobile Emulation**. Until now this worked on Windows only.
+- With **Mobile Emulation**, the mouse is a finger: a click is a touch, and dragging moves the page.
+- [Some things](docs/browser.md#pages-on-a-phone) differ from Windows, as WebKit can't pretend to be another device.
+- We could not try this on a Mac yet. The part that runs in the page was tested in browser tabs on Windows.
+
 ## 0.840.0
 
 On macOS, pages of extensions reach the servers of their extensions by the port that they know.

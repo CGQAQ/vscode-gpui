@@ -1,5 +1,34 @@
-//! What a page is told about the device that shows it.
+//! What a page is told about the device that shows it. Chromium pretends to be
+//! one. For WebKit the page itself gets the size, and a script tells it more.
 use serde_json::{Value, json};
+#[cfg(all(windows, feature = "smoke"))]
+use std::cell::Cell;
+
+const SCRIPT: &str = include_str!("device.js");
+#[cfg(all(windows, feature = "smoke"))]
+thread_local! {
+    /// Workflows can try the script here, too.
+    pub static WITHOUT_NATIVE_DEVICE: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Whether the browser itself does nothing about devices.
+pub fn by_script() -> bool {
+    #[cfg(all(windows, feature = "smoke"))]
+    if WITHOUT_NATIVE_DEVICE.get() {
+        return true;
+    }
+    !cfg!(windows)
+}
+
+/// What a page has to run, before its own scripts and when the device changes.
+pub(super) fn script(facts: Option<&Value>) -> String {
+    let facts = facts.map_or_else(|| "null".to_owned(), Value::to_string);
+    format!("{}({facts});", SCRIPT.trim_end())
+}
+
+pub(super) fn is_script(text: &str) -> bool {
+    text.starts_with(SCRIPT.trim_end())
+}
 
 /// What is not given here is as usual.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -25,6 +54,24 @@ pub struct Screen {
 }
 
 impl Screen {
+    /// The size of the page in the window, and how much larger than usual it
+    /// has to draw everything. The page counts whole pixels only, so the device
+    /// gets a size with which it has the right width. The window itself can be
+    /// larger or smaller too, by `zoom`.
+    pub fn view(&self, zoom: f64) -> (f64, f64, f64) {
+        let size = f64::from(self.width);
+        let width = (size * self.scale * zoom).round().max(1.);
+        let larger = width / (size + 0.02);
+        (width, (f64::from(self.height) * larger).ceil(), larger)
+    }
+
+    /// What the script tells the page.
+    pub(super) fn facts(&self) -> Value {
+        json!({
+            "width": self.width, "height": self.height, "ratio": self.ratio, "mobile": self.mobile,
+        })
+    }
+
     /// What the DevTools protocol calls for this screen, in this order. The
     /// window itself can be larger or smaller too, by `zoom`.
     pub(super) fn calls(&self, zoom: f64) -> [(&'static str, Value); 4] {
@@ -82,6 +129,50 @@ impl Screen {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_page_has_the_pixels_of_the_device() {
+        for (width, height) in [(393, 852), (375, 667), (1280, 720), (240, 240)] {
+            for step in 1..=60 {
+                let screen = Screen {
+                    width,
+                    height,
+                    scale: f64::from(step) / 40.,
+                    ratio: None,
+                    mobile: true,
+                };
+                for zoom in [0.8, 1., 1.2, 1.5] {
+                    let (wide, high, larger) = screen.view(zoom);
+                    let seen = |side: f64| (side / larger).floor() as u32;
+                    assert_eq!(seen(wide), width, "{screen:?} {zoom}");
+                    // A row more can be there, or a few if the page is tiny.
+                    let more = (1. / larger).ceil() as u32;
+                    let rows = height..=height + more;
+                    assert!(rows.contains(&seen(high)), "{screen:?} {zoom} {high}");
+                    assert!((wide - f64::from(width) * screen.scale * zoom).abs() <= 0.5);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_script_tells_the_device() {
+        let phone = Screen {
+            width: 393,
+            height: 852,
+            scale: 0.5,
+            ratio: Some(3.),
+            mobile: true,
+        };
+        let text = script(Some(&phone.facts()));
+        let facts = text.strip_prefix(SCRIPT.trim_end()).unwrap();
+        let facts = facts.strip_prefix('(').unwrap().strip_suffix(");").unwrap();
+        let facts: Value = serde_json::from_str(facts).unwrap();
+        let expected = json!({"width": 393, "height": 852, "ratio": 3., "mobile": true});
+        assert_eq!(facts, expected);
+        assert!(script(None).ends_with("})(null);"));
+        assert!(is_script(&text) && is_script(&script(None)) && !is_script("(() => {})()"));
+    }
 
     #[test]
     fn a_phone_has_a_touch_screen() {

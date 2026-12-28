@@ -42,6 +42,18 @@ pub(super) fn tell(view: &ICoreWebView2, method: &str, params: &Value) -> Result
     call(view, method, params, |_| {})
 }
 
+/// Try the script for WebKit. Each page runs all of them, and the last counts.
+#[cfg(feature = "smoke")]
+pub(super) fn tell_device(view: &ICoreWebView2, facts: Option<&Value>) -> Result<()> {
+    let script = HSTRING::from(crate::webview::device::script(facts));
+    // SAFETY: The view is live on the UI thread and copies the text.
+    unsafe {
+        view.AddScriptToExecuteOnDocumentCreated(&script, None)?;
+        view.ExecuteScript(&script, None)?;
+    }
+    Ok(())
+}
+
 fn call(
     view: &ICoreWebView2,
     method: &str,

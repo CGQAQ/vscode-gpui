@@ -3184,6 +3184,8 @@ mod own_notebooks_probe;
 mod page_address_probe;
 #[path = "smoke/page_debug.rs"]
 mod page_debug_probe;
+#[path = "smoke/page_device.rs"]
+mod page_device_probe;
 #[path = "smoke/page_diffs.rs"]
 mod page_diffs_probe;
 #[path = "smoke/page_rights.rs"]
@@ -3896,6 +3898,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_PAGE_ADDRESS_PROBE").is_some() {
         page_address_probe::exercise(&view, cx, draw).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_PAGE_DEVICE_PROBE").is_some() {
+        page_device_probe::exercise(&view, cx, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_PAGE_SEARCH_PROBE").is_some() {

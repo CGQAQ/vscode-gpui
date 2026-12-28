@@ -3,7 +3,7 @@ use super::*;
 use crate::workbench::locale::{Input, NativeMenu, phrase, say};
 use crate::{
     theme::Marks as _,
-    webview::{Device, Screen},
+    webview::{Device, Screen, device_by_script},
     workbench::view::tool_button,
 };
 use gpui::{
@@ -126,7 +126,7 @@ fn screen(device: &Device, place: &Place) -> Screen {
     }
 }
 
-#[cfg(all(windows, feature = "smoke"))]
+#[cfg(feature = "smoke")]
 impl Page {
     pub fn device(&self) -> Option<Place> {
         self.emulated.as_ref().map(|emulated| emulated.place())
@@ -171,6 +171,8 @@ pub(super) struct Emulated {
     ratio: Entity<InputState>,
     /// The room of the page in the last frame.
     room: Rc<Cell<(f32, f32)>>,
+    /// How much larger the window is than usual.
+    window: Cell<f64>,
     _changes: [gpui::Subscription; 3],
 }
 
@@ -200,6 +202,7 @@ impl Emulated {
             height,
             ratio,
             room: Rc::default(),
+            window: Cell::new(1.),
             _changes,
         };
         emulated.show(w, cx);
@@ -228,6 +231,17 @@ impl Emulated {
 
     fn place(&self) -> Place {
         place(&self.device, self.scale, self.room.get())
+    }
+
+    /// The size of the page. One that pretends to be on a device needs only the
+    /// place that is there. Any other is as large as the device.
+    fn size(&self, place: &Place) -> (f32, f32) {
+        if !device_by_script() {
+            return (place.width, place.height);
+        }
+        let window = self.window.get();
+        let (width, height, _) = screen(&self.device, place).view(window);
+        ((width / window) as f32, (height / window) as f32)
     }
 
     fn scale_text(&self) -> String {
@@ -262,6 +276,7 @@ impl Workbench {
             };
             let agent = emulated.device.agent.as_ref().or(usual.as_ref());
             page.browser.set_agent(agent.map(String::as_str));
+            emulated.window.set(zoom);
             if emulated.room.get() != (0., 0.) {
                 let screen = screen(&emulated.device, &emulated.place());
                 page.browser.emulate(Some(screen), zoom);
@@ -333,12 +348,6 @@ impl Workbench {
         let Some(page) = self.shown_browser() else {
             return false;
         };
-        let is_ours = matches!(id, DEVICE | MOBILE | PRESET | USER_AGENT | DEVICE_RESET);
-        if !cfg!(windows) && is_ours {
-            let text = "The emulation of devices in browser tabs requires Windows.";
-            self.message("info", text, cx);
-            return true;
-        }
         let key = page.id.to_string();
         let now = page
             .emulated
@@ -601,6 +610,7 @@ impl Workbench {
             return Some(area);
         }
         let place = emulated.place();
+        let size = emulated.size(&place);
         let handle = |down: bool| {
             let id = page.id.clone();
             let (size, room) = match down {
@@ -680,7 +690,13 @@ impl Workbench {
                     .top(px(place.top))
                     .w(px(place.width))
                     .h(px(place.height))
-                    .child(page.browser.element()),
+                    .overflow_hidden()
+                    .child(
+                        div()
+                            .w(px(size.0))
+                            .h(px(size.1))
+                            .child(page.browser.element()),
+                    ),
             )
             .child(handle(false))
             .child(handle(true)),

@@ -7,6 +7,8 @@ use objc2_foundation::{NSBundle, NSDate, NSProcessInfo, NSString, NSURL, NSUUID,
 use objc2_web_kit::{WKWebView, WKWebViewConfiguration, WKWebsiteDataStore};
 use std::cell::OnceCell;
 
+#[path = "webkit/devices.rs"]
+mod devices;
 #[path = "webkit/downloads.rs"]
 mod downloads;
 #[path = "webkit/loads.rs"]
@@ -15,6 +17,7 @@ mod loads;
 mod panels;
 #[path = "webkit/sign_in.rs"]
 mod sign_in;
+pub(super) use devices::tell_device;
 pub(super) use loads::{Loads, address};
 
 /// Show a file that can use the others of a folder, and nothing else.

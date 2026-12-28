@@ -83,13 +83,6 @@ pub(in crate::workbench) fn handles(id: &str) -> bool {
     ) || devices::handles(id)
 }
 
-/// Whether the pages of this system can do this. The rest needs WebView2.
-pub(super) fn offers(id: &str) -> bool {
-    let windows =
-        matches!(id, DEVICE | MOBILE | PRESET | USER_AGENT | DEVICE_RESET) || devices::handles(id);
-    HERE && (cfg!(windows) || !windows)
-}
-
 /// Keys of a page: those in the list of commands, and some more.
 pub fn keys(
     os: gpui::OperatingSystem,
@@ -191,7 +184,7 @@ impl Workbench {
     pub(in crate::workbench) fn browser_available(&self, command: &str) -> bool {
         let page = self.shown_browser();
         match command {
-            _ if !offers(command) => false,
+            _ if !HERE => false,
             OPEN | LIST => true,
             OPEN_FILE => self.shown_page_file().is_some(),
             CLOSE_ALL => self.has_browsers(),

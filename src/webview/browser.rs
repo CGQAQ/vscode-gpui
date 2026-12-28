@@ -453,8 +453,9 @@ mod native {
         #[cfg(windows)]
         usual: std::cell::OnceCell<String>,
         /// What the page was told, with the zoom of the window.
-        #[cfg(windows)]
         screen: std::cell::RefCell<Option<(super::Screen, f64)>>,
+        /// The zoom of the site, and the one that the page has.
+        zoom: std::cell::Cell<(f64, f64)>,
         /// What private tabs store goes away with the last of them.
         #[cfg_attr(windows, allow(dead_code))]
         storage: Storage,
@@ -545,8 +546,8 @@ mod native {
                 agent: Default::default(),
                 #[cfg(windows)]
                 usual: Default::default(),
-                #[cfg(windows)]
                 screen: Default::default(),
+                zoom: (1., 1.).into(),
                 storage: storage.clone(),
             };
             browser.set_agent(start.agent.as_deref());
@@ -590,24 +591,54 @@ mod native {
         }
         /// Show the page as on another device. `None` is as usual.
         pub fn emulate(&self, screen: Option<super::Screen>, zoom: f64) {
+            let screen = screen.map(|screen| (screen, zoom));
+            if *self.screen.borrow() == screen {
+                return;
+            }
+            let before = self.screen.replace(screen.clone());
+            let view = self.view.webview();
+            if device::by_script() {
+                self.fit();
+                let facts = |screen: Option<(super::Screen, f64)>| Some(screen?.0.facts());
+                let now = facts(screen);
+                if facts(before) != now {
+                    #[cfg(target_os = "macos")]
+                    let _ = webkit::tell_device(&view, now.as_ref());
+                    #[cfg(all(windows, feature = "smoke"))]
+                    let _ = edge::tell_device(&view, now.as_ref());
+                }
+                return;
+            }
             #[cfg(windows)]
             {
-                let screen = screen.map(|screen| (screen, zoom));
-                if *self.screen.borrow() == screen {
-                    return;
-                }
                 let calls = match &screen {
                     Some((screen, zoom)) => screen.calls(*zoom),
                     None => super::Screen::end(),
                 };
-                let view = self.view.webview();
                 for (method, params) in calls {
                     let _ = edge::tell(&view, method, &params);
                 }
-                self.screen.replace(screen);
+            }
+        }
+        /// Draw the page as large as its site and its device want it.
+        fn fit(&self) {
+            let device = match &*self.screen.borrow() {
+                Some((screen, window)) if device::by_script() => screen.view(*window).2 / window,
+                _ => 1.,
+            };
+            let (site, before) = self.zoom.get();
+            let zoom = site * device;
+            self.zoom.set((site, zoom));
+            // The next frame applies it.
+            #[cfg(windows)]
+            {
+                let _ = before;
+                self.surface.set_zoom(zoom);
             }
             #[cfg(target_os = "macos")]
-            let _ = (screen, zoom);
+            if before != zoom {
+                let _ = self.view.zoom(zoom);
+            }
         }
         /// Chromium can forget the device when another page comes.
         pub fn renew_device(&self) {
@@ -799,11 +830,8 @@ mod native {
             let _ = (origin, right, decision);
         }
         pub fn set_zoom(&self, zoom: f64) {
-            // The next frame applies it.
-            #[cfg(windows)]
-            self.surface.set_zoom(zoom);
-            #[cfg(target_os = "macos")]
-            let _ = self.view.zoom(zoom);
+            self.zoom.set((zoom, self.zoom.get().1));
+            self.fit();
         }
         /// The answer comes as news.
         pub fn search(&self, text: &str, how: panel::Search, case: bool) -> Result<()> {

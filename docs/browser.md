@@ -57,7 +57,14 @@ Choose **Device Emulation** in the menu at the end of the bar to see a page as a
 - **Mobile Emulation** turns the mouse into a finger, and pages use their layout for phones.
 - **Reset** takes everything back, and **Close** also closes the bar.
 
-Drag the handles beside and below the page to change its size. Double-click one to fill the tab again. This works on Windows only.
+Drag the handles beside and below the page to change its size. Double-click one to fill the tab again.
+
+WebKit on macOS can't pretend to be a phone, so Code GPUI gives the page its size and tells its scripts the rest. Some things are different there:
+
+- Styles that ask for a finger, such as `@media (pointer: coarse)`, still find a mouse. Scripts that ask get the right answer.
+- A page without a layout for phones is as narrow as the phone. A real one would show it small, with 980 pixels.
+- Only one finger can touch the page.
+- Reload the page after you turn on **Mobile Emulation**, as many pages look for a touch screen only once.
 
 ## Find in a page
 
