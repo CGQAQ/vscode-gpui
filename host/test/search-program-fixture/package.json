@@ -1,0 +1,14 @@
+{
+  "name": "finder",
+  "publisher": "rg",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.90.0" },
+  "main": "extension.cjs",
+  "activationEvents": ["onStartupFinished"],
+  "contributes": {
+    "commands": [
+      { "command": "finder.find", "title": "Find Notes" },
+      { "command": "finder.report", "title": "Find Notes with Each Program" }
+    ]
+  }
+}

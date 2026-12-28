@@ -108,6 +108,7 @@ Extensions get the whole module `vscode` of version 1.150.0. Every call that isn
 | Links | `env.openExternal` asks, unless the user trusts the site. For other programs than the browser it asks every time |
 | Edits | `workspace.applyEdit` asks before something gets lost: see [Edit files](#edit-files) |
 | Language servers | They work. A server that is a program of its own has to be there for the system of the user |
+| Search program | `rg` is [where VS Code has it](#the-search-program), but it is a program of its own. `-P` knows lookaround and references to groups, not all of PCRE2 |
 | Native modules | They have to fit the Node.js of the app, not the one of VS Code |
 | Restricted Mode | No terminals, tasks, tests, notebooks, debugging, browser tabs and forwarded ports |
 | Folders on other computers | Extensions run [on the side that their manifest says](../docs/remote.md#extensions-on-the-other-computer). Those over there can't use language models, and only they get the API of Git |
@@ -193,6 +194,15 @@ A `WorkspaceEdit` runs in the order that you give it, with the events and errors
 - Listeners of `onWillRenameFiles` and the like can give any edit to `waitUntil`. The user sees it before it is applied.
 
 `workspace.fs` works everywhere on the disk and sends no events about files, as in VS Code.
+
+### The search program
+
+VS Code brings [ripgrep](https://github.com/BurntSushi/ripgrep) along, and many extensions start it. Code GPUI has its own `rg` in the same places below `env.appRoot`. It takes the options of ripgrep 15 and writes the same output, also with `--json` and `--vimgrep`. To find it, do as in VS Code:
+
+- `require('@vscode/ripgrep').rgPath`, with the folder `node_modules` of `env.appRoot` in front, has the path of the program. The names `vscode-ripgrep` and `@vscode/ripgrep-universal` work too.
+- The program itself is in `node_modules/@vscode/ripgrep/bin` and in `node_modules/@vscode/ripgrep-universal/bin/win32-x64`, or with the name of another system.
+
+If you build Code GPUI yourself, `cargo build` makes the program too, and the app puts it there when it starts. `cargo run` alone doesn't make it.
 
 ### Pages
 

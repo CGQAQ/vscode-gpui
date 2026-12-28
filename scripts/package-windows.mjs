@@ -4,7 +4,7 @@
 import { execFileSync } from 'node:child_process';
 import { realpathSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
-import { checkPE, programs, publish, seal, verify } from './windows-bundle.mjs';
+import { checkPE, programs, publish, seal, search, verify } from './windows-bundle.mjs';
 import { copyAsset, hostFiles, stageResources } from './package-resources.mjs';
 
 const repo = resolve(import.meta.dirname, '..');
@@ -46,14 +46,14 @@ function build(profile) {
   }
   const built = resolve(repo, process.env.CARGO_TARGET_DIR || 'target', selected || '', profile);
   checkPE(runtime, arch);
-  for (const name of programs) checkPE(join(built, name), arch);
+  for (const name of [...programs, search]) checkPE(join(built, name), arch);
   const metadata = run('cargo.exe', ['metadata', '--locked', '--format-version', '1',
     '--filter-platform', target]);
   return publish(dist, root => {
     for (const name of programs) copyAsset(join(built, name), join(root, 'bin', name));
     copyAsset(runtime, join(root, 'bin/node.exe'));
     const resources = join(root, 'Resources');
-    const pkg = stageResources(repo, resources, join(nodeDir, 'LICENSE'));
+    const pkg = stageResources(repo, resources, join(nodeDir, 'LICENSE'), join(built, search));
     const version = run(runtime, [join(repo, 'scripts/notices.mjs'), join(resources, 'Notices')],
       { input: metadata }).trim();
     if (version !== pkg.version) throw new Error('Cargo and host package versions differ.');

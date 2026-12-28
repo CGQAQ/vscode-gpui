@@ -1,5 +1,16 @@
 # Milestones
 
+## 0.820.0
+
+Extensions that search with the `rg` of VS Code find one here, too.
+
+- VS Code brings the program [ripgrep](https://github.com/BurntSushi/ripgrep) along, and extensions that list notes in the code or search for an assistant start it from there. Until now, they found nothing and failed.
+- Code GPUI has a program of its own [in the same places](host/README.md#the-search-program). It takes the options of ripgrep 15 and writes the same output, and it is about as fast.
+- Installers bring it along. It is not on your `PATH`.
+- With `-P`, patterns can look around and refer to groups. The rest of PCRE2 is missing.
+
+We compared the output of both programs in 5,811 searches, and 61 differ. The differences are in rare mixtures of options, most of them for matches that go over several lines.
+
 ## 0.819.0
 
 Code GPUI is open source, under the [BSD 3-Clause License](LICENSE).

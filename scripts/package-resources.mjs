@@ -3,6 +3,7 @@
 import { constants, copyFileSync, lstatSync, mkdirSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { version as codeOSS } from '../host/code-oss.mjs';
+import { searchFiles, searchPrograms } from '../host/build-search.mjs';
 
 export const hostFiles = [
   'package.json', 'package-lock.json', 'dist/host.mjs', 'dist/link.mjs', 'dist/proxy-agent.cjs', 'dist/product.json',
@@ -17,6 +18,7 @@ export const hostFiles = [
     ['package.json', 'package.nls.json'].map(file => 'dist/notebooks/' + name + '/' + file)),
   'dist/notebooks/ipynb/dist/ipynbMain.node.js', 'dist/notebooks/ipynb/dist/notebookSerializerWorker.js',
   'dist/notebooks/notebook-renderers/renderer-out/index.js',
+  ...searchFiles,
   'src/text-encoding.mjs',
   'builtin/language.cjs', 'builtin/paths.mjs', 'builtin/worker.mjs', 'builtin/custom-data.cjs',
   ...['json', 'css', 'html'].flatMap(name =>
@@ -71,8 +73,10 @@ export function checkHost(host) {
   return pkg;
 }
 
-export function stageResources(repo, resources, nodeLicense) {
+// The search program is for extensions, so it is where they look for that of VS Code.
+export function stageResources(repo, resources, nodeLicense, search, arch = process.arch, platform = process.platform) {
   const host = join(resources, 'host');
+  for (const file of searchPrograms(platform, arch)) copyAsset(search, join(host, file));
   for (const file of hostFiles) copyAsset(join(repo, 'host', file), join(host, file));
   for (const folder of hostFolders) copyFolder(join(repo, 'host', folder), join(host, folder));
   const notices = join(resources, 'Notices');
@@ -84,5 +88,5 @@ export function stageResources(repo, resources, nodeLicense) {
 }
 
 if (import.meta.main ?? process.argv[1] === import.meta.filename) {
-  stageResources(resolve(import.meta.dirname, '..'), process.argv[2], process.argv[3]);
+  stageResources(resolve(import.meta.dirname, '..'), process.argv[2], process.argv[3], process.argv[4]);
 }

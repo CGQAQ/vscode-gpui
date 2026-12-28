@@ -6,6 +6,7 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import test from 'node:test';
+import { searchPrograms } from '../host/build-search.mjs';
 import { version as codeOSS } from '../host/code-oss.mjs';
 import { hostFiles, hostFolders, iconFiles, licenses, stageResources } from './package-resources.mjs';
 import { checkPE, move, programs, publish, seal, verify } from './windows-bundle.mjs';
@@ -54,9 +55,10 @@ function fixture(t) {
   put(join(source, 'host/package-lock.json'), JSON.stringify({ version, packages: { '': { version } } }));
   put(join(source, 'host/test/not-shipped.js'));
   put(join(source, 'node/LICENSE'), 'Node license');
+  for (const arch of ['x64', 'arm64']) put(join(source, arch, 'rg.exe'), pe(arch));
   function assemble(root, settings = x64) {
     const resources = join(root, 'Resources');
-    stageResources(source, resources, join(source, 'node/LICENSE'));
+    stageResources(source, resources, join(source, 'node/LICENSE'), join(source, settings.arch, 'rg.exe'), settings.arch, 'win32');
     put(join(resources, 'Notices/THIRD-PARTY-NOTICES.txt'));
     put(join(resources, 'host/node_modules/sample/package.json'), JSON.stringify({ name: 'sample', version: '0.1.0' }));
     for (const name of [...programs, 'node.exe']) put(join(root, 'bin', name), pe(settings.arch));
@@ -78,6 +80,7 @@ test('the native relative layout includes the pinned host, built-ins, dependenci
   }
   for (const folder of hostFolders) assert.equal(readFileSync(join(host, folder, 'sample/files/a.json'), 'utf8'), folder);
   assert.equal(readFileSync(join(output, 'Resources/Notices/Node-LICENSE.txt'), 'utf8'), 'Node license');
+  for (const file of searchPrograms('win32', 'x64')) checkPE(join(host, file), 'x64');
   publish(dist, root => assemble(root, arm64));
   assert.equal(verify(output).arch, 'arm64');
   assert.deepEqual(readdirSync(dist), ['Code GPUI']);
@@ -90,6 +93,9 @@ test('stale bundles, missing licenses and wrong CPU types fail before publicatio
   assert.throws(() => checkPE(exe, 'arm64'), /arm64 executable/);
   assert.throws(() => checkPE(join(source, 'node/LICENSE'), 'x64'), /x64 executable/);
   assert.throws(() => publish(dist, root => assemble(root, { ...x64, version: '0.0.1' })), /versions differ/);
+  put(join(source, 'x64/rg.exe'), pe('arm64'));
+  assert.throws(() => publish(dist, assemble), /x64 executable at .*rg\.exe/);
+  put(join(source, 'x64/rg.exe'), pe('x64'));
   put(join(source, 'host/dist/host.mjs'), '/* Includes Code - OSS 0.0.0\n*/');
   assert.throws(() => publish(dist, assemble), /pinned Code/);
   rmSync(join(source, 'node/LICENSE'));

@@ -10,6 +10,7 @@ import { buildNetwork, useNetwork } from './build-network.mjs';
 import { buildNotebooks } from './build-notebooks.mjs';
 import { buildExtensions } from './build-extensions.mjs';
 import { buildSchemas } from './build-schemas.mjs';
+import { buildSearch } from './build-search.mjs';
 import { buildTerminal } from './build-terminal.mjs';
 import { buildTextMate } from './build-textmate.mjs';
 import { buildTypeScript } from './build-typescript.mjs';
@@ -69,6 +70,7 @@ await buildGit(license);
 await buildLink(license);
 await buildSchemas();
 buildTerminal();
+buildSearch(JSON.parse(readFileSync('package.json', 'utf8')).version);
 // Extensions look for the name of the application next to its code.
 writeFileSync('dist/product.json', JSON.stringify({
   nameShort: 'Code GPUI', nameLong: 'Code GPUI', applicationName: 'code-gpui', urlProtocol: 'code-gpui',

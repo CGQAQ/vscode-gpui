@@ -23,7 +23,8 @@ const filesIn = folder => readdirSync(folder, { recursive: true, withFileTypes: 
 test('a package has what was built and what its files load', t => {
   const folder = mkdtempSync(join(tmpdir(), 'gpui-package-'));
   t.after(() => rmSync(folder, { recursive: true, force: true, maxRetries: 3 }));
-  const { dependencies } = stageResources(resolve('..'), folder, resolve('CODE-OSS-LICENSE.txt'));
+  // Any file stands in for the license of Node.js and for the search program.
+  const { dependencies } = stageResources(resolve('..'), folder, resolve('CODE-OSS-LICENSE.txt'), resolve('package.json'));
   const host = join(folder, 'host');
 
   const missing = filesIn(resolve('dist')).map(file => file.slice(resolve('dist').length + 1))

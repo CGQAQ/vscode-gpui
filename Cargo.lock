@@ -1115,7 +1115,7 @@ dependencies = [
 
 [[package]]
 name = "code-gpui"
-version = "0.819.0"
+version = "0.820.0"
 dependencies = [
  "anyhow",
  "async-channel",
@@ -1144,6 +1144,7 @@ dependencies = [
  "percent-encoding",
  "portable-pty",
  "regex",
+ "regex-syntax",
  "resvg",
  "ring",
  "rustls-native-certs",

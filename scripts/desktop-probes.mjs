@@ -1074,6 +1074,8 @@ export const probes = [
     'Verified a page of an extension that changes its own address, loads itself again and still talks to its extension.'],
   ['extensions', 'PAGE_RIGHTS', 'smoke/page_rights.rs',
     'Verified a page of an extension that gets no camera, microphone or location, without a question.'],
+  ['extensions', 'SEARCH_PROGRAM', 'smoke/search_program.rs',
+    "Verified an extension that finds lines with the search program in the app's folder."],
   ['extensions', 'PANEL_ICON', 'smoke/panel_icon.rs',
     'Verified early webview icon, hidden tab updates, theme variants, PNG, SVG, fallback and page continuity.'],
   ['extensions', 'PORTS', 'smoke/ports.rs',

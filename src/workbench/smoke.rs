@@ -1843,6 +1843,9 @@ pub(crate) fn run(cx: &mut App) {
     if std::env::var_os("CODE_GPUI_PAGE_RIGHTS_PROBE").is_some() {
         page_rights_probe::launch(&root, &mut launch);
     }
+    if std::env::var_os("CODE_GPUI_SEARCH_PROGRAM_PROBE").is_some() {
+        search_program_probe::launch(&root, &mut launch);
+    }
     if std::env::var_os("CODE_GPUI_EXTENSION_RECOMMENDATIONS_PROBE").is_some() {
         answers::install(cx);
         extension_recommendations_probe::launch(&root, &mut launch);
@@ -3313,6 +3316,8 @@ mod search_editor_options_probe;
 mod search_editor_probe;
 #[path = "smoke/search_long.rs"]
 mod search_long;
+#[path = "smoke/search_program.rs"]
+mod search_program_probe;
 #[path = "smoke/search_view.rs"]
 mod search_view;
 #[path = "smoke/second_editor.rs"]
@@ -3876,6 +3881,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_PAGE_RIGHTS_PROBE").is_some() {
         page_rights_probe::exercise(&view, cx, draw).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_SEARCH_PROGRAM_PROBE").is_some() {
+        search_program_probe::exercise(&view, cx, draw).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_SYSTEM_PROXY_PROBE").is_some() {

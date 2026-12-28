@@ -1,11 +1,12 @@
 // Exercise the bundled runtime with an empty PATH and isolated state.
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdtempSync, realpathSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
+import { searchPrograms } from '../host/build-search.mjs';
 
 const repo = resolve(import.meta.dirname, '..');
 const staging = process.argv[2] === '--windows-bundle' && process.argv[3];
@@ -43,6 +44,12 @@ const dir = temporary('gpui-bundle-');
 const path = join(dir, 'file.txt');
 const text = 'Hello from GPUI';
 writeFileSync(path, text);
+// What extensions search with. A build of the sources gets it when the app starts.
+for (const file of unpacked ? [] : searchPrograms(process.platform, process.arch)) {
+  const found = execFileSync(join(contents, 'Resources/host', file), ['--vimgrep', '\\bGPUI$', dir],
+    { env: environment(dir), encoding: 'utf8', windowsHide: true, timeout: patience });
+  assert.equal(found, `${path}:1:12:${text}\n`);
+}
 const child = spawn(runtime, [
   '--experimental-vm-modules', host, dir, join(repo, 'examples/workbench-extension'),
   join(repo, 'examples/javascript-snippets'), join(repo, 'examples/browser-worker'),

@@ -14,6 +14,7 @@ pub mod remote;
 pub mod restricted;
 pub mod review_comments;
 pub mod scm;
+mod search_program;
 pub mod secrets;
 pub mod tasks;
 pub mod terminals;
@@ -3564,6 +3565,7 @@ impl Host {
             "Build the extension host with npm ci --prefix host && npm run build --prefix host",
         )?;
         let host = builtin_root.join("host.mjs");
+        search_program::place(&builtin_root);
         let mut command = Command::new(node()?);
         command.envs(crate::shell_env::vars());
         #[cfg(feature = "smoke")]

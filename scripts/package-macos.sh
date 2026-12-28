@@ -16,6 +16,9 @@ cd "$(dirname "$0")/.."
 [[ $(uname -s) == Darwin ]] || fail "Packaging requires macOS."
 binary="${CARGO_TARGET_DIR:-target}/$profile/code-gpui"
 [[ -x "$binary" ]] || fail "Build $binary first. See scripts/README.md."
+# What extensions search with.
+search="${CARGO_TARGET_DIR:-target}/$profile/rg"
+[[ -x "$search" ]] || fail "Build $search first. See scripts/README.md."
 [[ -f host/dist/host.mjs ]] || fail "Build host/dist/host.mjs first. See scripts/README.md."
 
 node_bin=$(node -p 'process.execPath')
@@ -27,7 +30,9 @@ if otool -L "$node_bin" | tail -n +2 | grep -Ev '^[[:space:]]+(/usr/lib/|/System
     fail "Use a standalone Node.js 24 distribution. External libraries are listed above."
 fi
 arch=$(uname -m)
-lipo "$binary" -verify_arch "$arch" || fail "$binary is not for $arch."
+for program in "$binary" "$search"; do
+    lipo "$program" -verify_arch "$arch" || fail "$program is not for $arch."
+done
 lipo "$node_bin" -verify_arch "$arch" || fail "$node_bin is not for $arch."
 
 mkdir -p dist
@@ -55,7 +60,7 @@ install -m 755 "$binary" "$macos/code-gpui"
 install -m 755 "$node_bin" "$macos/node"
 mkdir -p "$resources"
 install -m 644 assets/icon/code-gpui.icns "$resources/code-gpui.icns"
-"$node_bin" scripts/package-resources.mjs "$resources" "$node_license"
+"$node_bin" scripts/package-resources.mjs "$resources" "$node_license" "$search"
 (
     cd "$host"
     npm ci --omit=dev --ignore-scripts --no-audit --no-fund
@@ -71,6 +76,8 @@ plutil -replace CFBundleVersion -string "$version" "$plist"
 plutil -lint "$plist"
 
 codesign --force --sign - --timestamp=none "$macos/node"
+find "$host/dist/node_modules/@vscode" -name rg -type f -exec chmod 755 {} + \
+    -exec codesign --force --sign - --timestamp=none {} +
 codesign --force --sign - --timestamp=none "$app"
 codesign --verify --deep --strict "$app"
 "$macos/node" --check "$host/dist/host.mjs"

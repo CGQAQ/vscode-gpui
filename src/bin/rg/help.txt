@@ -1,0 +1,63 @@
+Search for lines in the files of a folder. Files that Git ignores, hidden files
+and binary files are left out.
+
+USAGE:
+  rg [OPTIONS] PATTERN [PATH ...]
+  rg [OPTIONS] --files [PATH ...]
+  command | rg [OPTIONS] PATTERN
+
+This program comes with Code GPUI, for its extensions. It understands the options
+of ripgrep 15 and writes the same output. These are the common ones:
+
+PATTERNS
+  -e, --regexp PATTERN       Look for this pattern. It can come more than once
+  -f, --file FILE            Read patterns from a file, one in each line
+  -F, --fixed-strings        The patterns are plain text
+  -i, --ignore-case          Letter case does not count
+  -S, --smart-case           It only counts if the pattern has capital letters
+  -w, --word-regexp          Only whole words
+  -x, --line-regexp          Only whole lines
+  -v, --invert-match         Lines without a match
+  -U, --multiline            A match can have several lines
+  -P, --pcre2                Allow lookaround and references to groups
+  -m, --max-count NUMBER     Stop after so many lines of a file
+  -r, --replace TEXT         Show this in the place of each match
+
+FILES
+  -g, --glob GLOB            Only these paths, or not these after a !
+  -t, --type TYPE            Only this kind of files. --type-list has them all
+  -T, --type-not TYPE        Not this kind
+  -., --hidden               Also hidden files
+  -L, --follow               Follow links
+  -d, --max-depth NUMBER     Go down at most so many folders
+      --max-filesize SIZE    Leave larger files out, such as 10M
+      --no-ignore            Also what Git ignores
+      --ignore-file FILE     Leave out what this file names
+  -u, --unrestricted         Also what Git ignores. Twice: also hidden files.
+                             Three times: also binary files
+  -a, --text                 Read binary files as text
+  -E, --encoding NAME        Read files with this encoding
+
+OUTPUT
+  -A, -B, -C NUMBER          Lines after a match, before it, or both
+  -n, --line-number          Numbers of lines. -N leaves them out
+      --column               Columns, too
+  -H, --with-filename        The path in each line. -I leaves it out
+      --heading              The path above the lines of a file
+  -o, --only-matching        Only what matches
+  -M, --max-columns NUMBER   Leave out longer lines
+      --vimgrep              A line for each match, with its place
+      --json                 A JSON object in each line
+      --color WHEN           never, auto or always
+      --sort KIND            path, modified, accessed or created
+  -0, --null                 A zero byte after each path
+
+INSTEAD OF LINES
+      --files                All files that a search would read
+  -l, --files-with-matches   Only the paths of files with a match
+      --files-without-match  Only those of files without one
+  -c, --count                How many lines of each file match
+      --count-matches        How many matches each file has
+  -q, --quiet                Nothing. The exit code is 0 if there is a match
+
+There is no manual to generate, and patterns can use no other parts of PCRE2.
