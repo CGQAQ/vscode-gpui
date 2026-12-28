@@ -173,6 +173,7 @@ struct Options {
     /// Gets the addresses that someone follows in an offline page.
     offline: Option<async_channel::Sender<String>>,
     far: Option<Far>,
+    mime: Option<&'static str>,
 }
 
 impl Panel {
@@ -274,6 +275,7 @@ impl Panel {
             state,
             offline: None,
             far: None,
+            mime: None,
         };
         Self::open(window, cx, html, options, on_message)
     }
@@ -301,6 +303,7 @@ impl Panel {
             state: None,
             offline: Some(links),
             far: allowed.far,
+            mime: allowed.mime,
         };
         Self::open(window, cx, html, options, move |message, _| {
             on_message(message);
@@ -319,6 +322,7 @@ impl Panel {
             state,
             offline,
             far,
+            mime,
         } = options;
         let Access {
             enable_scripts,
@@ -355,8 +359,10 @@ impl Panel {
         };
         #[cfg(windows)]
         let is_offline = offline.is_some();
-        // WebKit also asks about the frames of a page.
+        // WebKit also asks about the frames of a page, and about links of a PDF
+        // file that is the page.
         let frames = cfg!(target_os = "macos") && offline.is_some();
+        let followed = offline.clone().filter(|_| frames && !enable_scripts);
         #[cfg(target_os = "macos")]
         let builder = WebViewBuilder::new();
         let mut builder = builder
@@ -376,8 +382,12 @@ impl Panel {
             .with_navigation_handler({
                 let page = page.clone();
                 move |url| {
-                    page.borrow().url == document_of(&url)
-                        || frames && url.starts_with(RESOURCE_ORIGIN)
+                    let stays = page.borrow().url == document_of(&url)
+                        || frames && url.starts_with(RESOURCE_ORIGIN);
+                    if let Some(links) = followed.as_ref().filter(|_| !stays) {
+                        let _ = links.try_send(url);
+                    }
+                    stays
                 }
             })
             .with_asynchronous_custom_protocol("vscode-resource".into(), {
@@ -415,7 +425,7 @@ impl Panel {
                         let look = async move {
                             let name = &request.uri().path()[FAR.len()..];
                             let found = from_far(name, range_of(&request), &*far);
-                            responder.respond(found.unwrap_or_else(missing));
+                            responder.respond(typed(found, mime).unwrap_or_else(missing));
                         };
                         executor.spawn(look).detach();
                     } else {
@@ -423,7 +433,7 @@ impl Panel {
                         executor
                             .spawn(async move {
                                 let found = resource(request.uri(), range_of(&request), &roots);
-                                responder.respond(found.unwrap_or_else(missing));
+                                responder.respond(typed(found, mime).unwrap_or_else(missing));
                             })
                             .detach();
                     }
@@ -620,7 +630,7 @@ impl Panel {
         self.native.reserve_pdf_find();
     }
 
-    #[cfg(windows)]
+    #[cfg(any(target_os = "macos", windows))]
     #[allow(dead_code)]
     pub fn pdf_finder(&self, found: async_channel::Sender<pdf::Found>) -> Result<pdf::Finder> {
         pdf::Finder::new(&self.browser, found)
@@ -715,6 +725,13 @@ impl Panel {
             view.CallDevToolsProtocolMethod(&HSTRING::from(method), &params, &done)?;
         }
         Ok(rx)
+    }
+
+    /// Show one of the files that the page may read, and nothing else.
+    #[cfg(target_os = "macos")]
+    #[allow(dead_code)]
+    pub fn show_file(&self, address: &str) -> Result<()> {
+        Ok(self.browser.load_url(address)?)
     }
 
     pub fn set_html(&mut self, html: &str) -> Result<()> {
@@ -871,6 +888,19 @@ fn resource(uri: &Uri, range: Option<Range>, roots: &[PathBuf]) -> Option<Respon
     let file = fs::File::open(path).ok()?;
     let size = file.metadata().ok()?.len();
     partial(mime.as_ref(), file, size, range).ok()
+}
+
+/// The same file as another kind of it.
+fn typed(
+    response: Option<Response<Vec<u8>>>,
+    mime: Option<&'static str>,
+) -> Option<Response<Vec<u8>>> {
+    let mut response = response?;
+    if let Some(mime) = mime {
+        let mime = wry::http::HeaderValue::from_static(mime);
+        response.headers_mut().insert("Content-Type", mime);
+    }
+    Some(response)
 }
 
 /// What a page gets of a file that is in memory.
@@ -1234,7 +1264,14 @@ mod tests {
         assert!(file_address(Path::new(r"\\other\share\a.mp3")).is_none());
         let (origin, address) = file_address(&file).unwrap();
         let address = address.replace(origin, RESOURCE_ORIGIN).parse().unwrap();
-        assert!(resource(&address, None, &[file.canonicalize().unwrap()]).is_some());
+        let found = resource(&address, None, &[file.canonicalize().unwrap()]);
+        let kind = |mime| typed(found.clone(), mime).unwrap().headers()["content-type"].clone();
+        assert_eq!(kind(Some("application/pdf")), "application/pdf");
+        assert_eq!(
+            kind(None),
+            found.as_ref().unwrap().headers()["content-type"]
+        );
+        assert!(typed(None, Some("application/pdf")).is_none());
         for odd in ["bytes=-", "bytes=0-1,3-4", "lines=1-2", "bytes=a-"] {
             let response = resource(&uri(&file), parse_range(odd), &roots).unwrap();
             assert_eq!(

@@ -59,6 +59,8 @@ pub struct Offline {
     pub scripts: bool,
     pub roots: Vec<PathBuf>,
     pub far: Option<Far>,
+    /// What all files are, whatever their names say.
+    pub mime: Option<&'static str>,
 }
 
 type Answer = Box<dyn FnOnce(Option<Vec<u8>>) + Send>;
@@ -140,8 +142,9 @@ mod mac;
 #[cfg(any(target_os = "macos", windows))]
 #[path = "webview/panel.rs"]
 mod panel;
-#[cfg(windows)]
-#[path = "webview/pdf.rs"]
+#[cfg(any(target_os = "macos", windows))]
+#[cfg_attr(target_os = "macos", path = "webview/pdf_mac.rs")]
+#[cfg_attr(windows, path = "webview/pdf.rs")]
 #[allow(dead_code)] // The standalone example does not look for text.
 mod pdf;
 #[cfg(any(target_os = "macos", windows))]
@@ -150,7 +153,7 @@ mod ports;
 #[cfg(windows)]
 #[path = "webview/windows.rs"]
 mod windows;
-#[cfg(windows)]
+#[cfg(any(target_os = "macos", windows))]
 #[allow(unused_imports)]
 pub use pdf::Finder;
 #[cfg(windows)]

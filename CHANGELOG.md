@@ -1,5 +1,15 @@
 # Milestones
 
+## 0.842.0
+
+Find text in PDF files on macOS.
+
+- **PDF: Find** (`⌘F`) looks for a text in a [PDF file](docs/pdf.md#find-text). `⌘G` and `⇧⌘G` go to the next and the previous match. Until now this worked on Windows only.
+- WebKit marks only the current match and doesn't tell how many there are.
+- A click on a link in a PDF file on macOS shows the address and asks before it opens the browser.
+- Files that are PDF files inside, like many `.ai` files, [can open in the viewer](docs/pdf.md) too.
+- We could not try this on a Mac yet. Only its types were checked.
+
 ## 0.841.0
 
 Browser tabs on macOS can show a page as a phone or tablet does.

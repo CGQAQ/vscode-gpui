@@ -6,7 +6,7 @@ use super::{
     decode, has_extension,
     viewer::message_page,
 };
-#[cfg(windows)]
+#[cfg(any(target_os = "macos", windows))]
 use crate::webview::Finder;
 use crate::{
     disk,
@@ -152,11 +152,11 @@ pub struct Player {
     panel: Option<Panel>,
     /// The window that has the page.
     window: Option<WindowId>,
-    #[cfg(windows)]
+    #[cfg(any(target_os = "macos", windows))]
     finder: Option<Finder>,
     /// The number of the current match, and how many there are.
     found: Option<(i32, i32)>,
-    #[cfg_attr(not(windows), allow(dead_code))]
+    #[cfg_attr(target_os = "linux", allow(dead_code))]
     finds: bool,
     /// Why there is no page.
     trouble: Option<SharedString>,
@@ -197,7 +197,7 @@ impl Player {
             options,
             panel: None,
             window: None,
-            #[cfg(windows)]
+            #[cfg(any(target_os = "macos", windows))]
             finder: None,
             found: None,
             finds: false,
@@ -332,7 +332,7 @@ impl Player {
     }
 
     /// Look for text in a PDF file, or go to its next match, or back.
-    #[cfg(windows)]
+    #[cfg(any(target_os = "macos", windows))]
     pub fn find(
         &mut self,
         text: &str,
@@ -369,7 +369,7 @@ impl Player {
         self.finder.as_ref().unwrap().find(text, back)
     }
 
-    #[cfg(not(windows))]
+    #[cfg(not(any(target_os = "macos", windows)))]
     pub fn find(&mut self, _: &str, _: Option<bool>, _: &mut Context<Self>) -> anyhow::Result<()> {
         Ok(())
     }
@@ -380,7 +380,7 @@ impl Player {
     }
 
     fn end_find(&mut self) {
-        #[cfg(windows)]
+        #[cfg(any(target_os = "macos", windows))]
         if let Some(finder) = &self.finder {
             let _ = finder.stop();
         }
@@ -389,7 +389,7 @@ impl Player {
 
     fn close(&mut self) {
         self.panel = None;
-        #[cfg(windows)]
+        #[cfg(any(target_os = "macos", windows))]
         self.finder.take();
         (self.found, self.finds) = (None, false);
     }
@@ -474,6 +474,14 @@ impl Player {
             (Some(html), None) => self.open(&html, w, cx),
             (None, _) => Err(anyhow::anyhow!(failure(self.options.kind))),
         };
+        #[cfg(target_os = "macos")]
+        let shown = shown.and_then(|()| match &self.panel {
+            Some(panel) if pdf => {
+                let address = address(&self.path, self.version);
+                panel.show_file(&address.map(|(_, address)| address).unwrap_or_default())
+            }
+            _ => Ok(()),
+        });
         if let Err(error) = shown {
             self.trouble = Some(error.to_string().into());
             self.close();
@@ -488,6 +496,8 @@ impl Player {
             scripts: self.options.kind != Kind::Pdf,
             roots: self.files.clone(),
             far: far(&self.files),
+            // Other files begin like a PDF file too, and would be a page.
+            mime: (self.options.kind == Kind::Pdf).then_some("application/pdf"),
         };
         let panel = Panel::offline(w, cx, html, allowed, follow, move |message| {
             let _ = send.try_send(message);
@@ -525,6 +535,10 @@ impl Player {
         #[cfg(windows)]
         if self.options.kind == Kind::Pdf {
             panel.reserve_pdf_find();
+        }
+        #[cfg(target_os = "macos")]
+        if self.options.kind == Kind::Pdf {
+            panel.reserve::<crate::workbench::Cmd>();
         }
         let waits = self.focus.is_focused(w);
         self.panel = Some(panel);
@@ -619,15 +633,26 @@ fn message_about(info: &Info, kind: Kind, outside: bool) -> Value {
     json!({"pictures":pictures,"sound":about(false)})
 }
 
-fn page(path: &Path, options: Options, version: u64, list: bool) -> Option<String> {
+/// The address of a file, and where it belongs to.
+fn address(path: &Path, version: u64) -> Option<(&'static str, String)> {
     let (origin, address) = match remote::is(path) {
         true => far_address(&name_there(path)?)?,
         false => file_address(path)?,
     };
+    Some((origin, format!("{address}?version={version}")))
+}
+
+fn page(path: &Path, options: Options, version: u64, list: bool) -> Option<String> {
+    let (origin, address) = address(path, version)?;
+    // WebKit can look for text only in a file that is a page of its own. This
+    // page is there until the file comes.
+    if cfg!(target_os = "macos") && options.kind == Kind::Pdf {
+        return Some("<!DOCTYPE html>".into());
+    }
     // The address of a file has no quotes or angle brackets.
     let source = match list && options.kind != Kind::Pdf {
         true => "data:,".to_owned(),
-        false => format!("{address}?version={version}").replace('&', "&amp;"),
+        false => address.replace('&', "&amp;"),
     };
     let when = |on: bool, text: &'static str| if on { text } else { "" };
     let media = if options.kind == Kind::Video {
@@ -725,6 +750,7 @@ mod tests {
     }
 
     #[cfg(any(target_os = "macos", windows))]
+    #[cfg(not(target_os = "macos"))]
     #[test]
     fn a_pdf_page_has_no_scripts() {
         let path = if cfg!(windows) {

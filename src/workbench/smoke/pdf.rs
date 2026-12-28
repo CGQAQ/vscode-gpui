@@ -140,7 +140,7 @@ pub(super) async fn exercise(
     cx: &mut AsyncApp,
     root: &Path,
     draw: impl Fn(&mut AsyncApp, &str),
-    #[cfg_attr(not(windows), allow(unused_variables))] key: impl Fn(&mut AsyncApp, &'static str),
+    #[cfg_attr(target_os = "linux", allow(unused_variables))] key: impl Fn(&mut AsyncApp, &'static str),
 ) {
     let root = &workspace::canonicalize(root).unwrap();
     let path = root.join("book.pdf");
@@ -172,7 +172,7 @@ pub(super) async fn exercise(
             Some("vscode.pdfPreview")
         );
         assert!(app.pdf_command_listed(search::SAVE_AS, cx));
-        assert_eq!(app.pdf_command_listed(search::FIND, cx), cfg!(windows));
+        assert!(app.pdf_command_listed(search::FIND, cx));
         assert!(!app.image_command_listed(media::ZOOM_IN, cx));
     });
     wait_until!(view, cx, |app: &Workbench, cx: &App| active(app, cx)
@@ -184,6 +184,7 @@ pub(super) async fn exercise(
         use crate::webview::{Offline, Panel};
         use image::RgbaImage;
         use page::*;
+        use serde_json::json;
         // Wait until a color is in the page.
         macro_rules! wait_color {
             ($name:expr, $color:expr) => {{
@@ -379,6 +380,65 @@ pub(super) async fn exercise(
         assert!(colored(&shown, [255; 3]).0 > 1000);
         fs::write(&path, &new).unwrap();
         wait_color!("pdf-changed", GREEN);
+
+        // The viewer goes by what is in a file, not by its name.
+        let art = root.join("art.ai");
+        fs::write(&art, book(BLUE, "")).unwrap();
+        view.update(cx, |app, _| {
+            app.settings.user["workbench.editorAssociations"] =
+                json!({"*.ai": "vscode.pdfPreview"});
+        });
+        open(cx, &art);
+        wait_until!(view, cx, |app: &Workbench, cx: &App| active(app, cx)
+            .is_some_and(|player| player.read(cx).panel().is_some()));
+        wait_color!("pdf-other", BLUE);
+        view.downgrade()
+            .update_in(cx, |app, w, cx| app.close(app.active, w, cx))
+            .unwrap();
+        draw(cx, "");
+        view.read_with(cx, |app, _| {
+            assert_eq!(app.tabs[app.active].path(), Some(&*path));
+        });
+    }
+
+    // WebKit doesn't tell how many matches there are.
+    #[cfg(target_os = "macos")]
+    {
+        let ask = |cx: &mut AsyncApp, text: &'static str| {
+            view.downgrade()
+                .update_in(cx, |app, w, cx| {
+                    app.query
+                        .update(cx, |query, cx| query.replace_all(text, w, cx));
+                })
+                .unwrap();
+            draw(cx, "");
+        };
+        view.downgrade()
+            .update_in(cx, |app, w, cx| app.command(&Cmd(search::FIND), w, cx))
+            .unwrap();
+        // The file can come a moment later than its page.
+        let mut found = false;
+        for _ in 0..20 {
+            for text in ["", "Page 8"] {
+                ask(cx, text);
+            }
+            cx.background_executor()
+                .timer(Duration::from_millis(500))
+                .await;
+            draw(cx, "");
+            found = view.read_with(cx, |app, _| app.choices.len() == 2);
+            if found {
+                break;
+            }
+        }
+        assert!(found, "the text is in the file");
+        view.read_with(cx, |app, _| assert_eq!(app.choices[0].detail, ""));
+        ask(cx, "nowhere");
+        wait_until!(view, cx, |app: &Workbench, cx: &App| match &app.picker {
+            Some(Picker::Pdf(menu)) => app.choices.is_empty() && menu.message(cx) == "No results",
+            _ => false,
+        });
+        key(cx, "escape");
     }
 
     // Other files have a message until they are right.

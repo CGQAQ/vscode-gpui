@@ -37,7 +37,8 @@ impl Menu {
     }
 }
 
-/// The rows for the current match and the number of matches.
+/// The rows for the current match and the number of matches. WebKit doesn't
+/// know the number.
 fn rows((current, total): (i32, i32)) -> Vec<Choice> {
     let row = |index, title: &str, detail| Choice {
         index,
@@ -49,7 +50,14 @@ fn rows((current, total): (i32, i32)) -> Vec<Choice> {
         return vec![];
     }
     vec![
-        row(0, "Next Match", format!("{current} of {total}")),
+        row(
+            0,
+            "Next Match",
+            match current < 0 {
+                true => String::new(),
+                false => format!("{current} of {total}"),
+            },
+        ),
         row(1, "Previous Match", String::new()),
     ]
 }
@@ -62,10 +70,10 @@ impl Workbench {
         }
     }
 
-    /// The command palette lists these for a PDF file. Only WebView2 can look
-    /// for text.
+    /// The command palette lists these for a PDF file.
     pub(in crate::workbench) fn pdf_command_listed(&self, id: &str, cx: &gpui::App) -> bool {
-        !handles(id) || self.active_pdf(cx).is_some() && (cfg!(windows) || id == SAVE_AS)
+        let finds = cfg!(any(target_os = "macos", windows));
+        !handles(id) || self.active_pdf(cx).is_some() && (finds || id == SAVE_AS)
     }
 
     pub(in crate::workbench) fn pdf_command(
@@ -162,6 +170,7 @@ mod tests {
         let expected = [("Next Match", "2 of 3"), ("Previous Match", "")];
         assert!(shown.eq(expected.map(|(title, detail)| (title.into(), detail.into()))));
         assert!(rows((0, 0)).is_empty());
+        assert_eq!((rows((-1, 1)).len(), &*rows((-1, 1))[0].detail), (2, ""));
     }
 
     #[test]

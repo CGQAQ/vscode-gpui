@@ -257,16 +257,17 @@ fn main() -> Result<()> {
                 // Menus show the last one.
                 KeyBinding::new(copy, input::Copy, Some("ImagePreview")),
             ]);
-            #[cfg(windows)]
-            cx.bind_keys([
-                KeyBinding::new("ctrl-f", Cmd("pdfPreview.find"), Some("PdfPreview")),
-                KeyBinding::new("f3", Cmd("pdfPreview.findNext"), Some("PdfPreview")),
-                KeyBinding::new(
-                    "shift-f3",
-                    Cmd("pdfPreview.findPrevious"),
-                    Some("PdfPreview"),
-                ),
-            ]);
+            #[cfg(any(target_os = "macos", windows))]
+            {
+                let is_mac = cfg!(target_os = "macos");
+                let mut find = |mac: &'static str, windows: &'static str, id| {
+                    let keys = if is_mac { mac } else { windows };
+                    cx.bind_keys([KeyBinding::new(keys, Cmd(id), Some("PdfPreview"))]);
+                };
+                find("cmd-f", "ctrl-f", "pdfPreview.find");
+                find("cmd-g", "f3", "pdfPreview.findNext");
+                find("cmd-shift-g", "shift-f3", "pdfPreview.findPrevious");
+            }
             if cfg!(target_os = "macos") {
                 workbench::main_menu::bind_mac(cx);
             }
