@@ -198,10 +198,13 @@ export class Pages {
       return this.config.request === 'attach' ? this.attach() : this.launch();
     }
     await Promise.all(pages.map(async page => {
+      const { channel } = page, address = page === this.#main ? this.#address() : undefined;
+      const { targetInfo } = await channel.tell('Target.getTargetInfo') ?? {};
       page.leave?.();
+      // The browser ends the scripts of a page that loads again, also one that is paused.
+      if (!address || targetInfo?.url === URL.parse(address)?.href) return channel.tell('Page.reload');
       if (page.paused) await page.go('resume');
-      if (page === this.#main) await this.#show(page.channel, this.#address());
-      else await page.channel.tell('Page.reload');
+      await this.#show(channel, address);
     }));
   }
 

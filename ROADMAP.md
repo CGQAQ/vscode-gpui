@@ -1,6 +1,6 @@
 # Code GPUI roadmap
 
-**Current release** [0.815.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.816.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 This page says [what works and what is missing](#what-works-today), and [what nobody has seen working yet](#behavior-still-to-verify).
 
@@ -58,6 +58,7 @@ What comes first is at the top.
 
 ## Recent milestones
 
+- [x] **0.816** · **Restart** of a paused page in the [JavaScript debugger](docs/debugging-pages.md) always stops in the new page.
 - [x] **0.815** · Extensions keep [their unpacked folder](docs/install-extensions.md#where-the-files-of-an-extension-are) between starts, so large ones start faster and find what they have loaded.
 - [x] **0.814** · [Discussions](docs/comments.md) show icons for their actions, which leaves room for the heading.
 - [x] **0.813** · [Pages of extensions](docs/extension-ui.md#use-the-pages-of-extensions) can change their own address. Claude Code no longer hangs after a message.

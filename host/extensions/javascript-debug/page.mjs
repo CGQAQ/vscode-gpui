@@ -22,7 +22,7 @@ export function title({ type, title, url }) {
 export class Page extends Target {
   page = true;
   /** The start of a new document, for which the old one goes on without stops. */
-  #leaving = false; #contexts = new Map();
+  #leaving = false; #document = 0; #contexts = new Map();
 
   /** A worker that a page has told of answers only when it may run. It gets everything at once. */
   get hurried() { return this.info.type === 'service_worker' && Boolean(this.parent); }
@@ -32,7 +32,7 @@ export class Page extends Target {
   /** The debugger has asked for another document. */
   leave() { this.#leaving = true; }
 
-  isLate() { return this.#leaving; }
+  get place() { return this.#leaving ? undefined : this.#document; }
 
   listen() {
     const { channel, debug, info } = this;
@@ -49,6 +49,7 @@ export class Page extends Target {
     });
     channel.on('Runtime.executionContextsCleared', () => {
       this.#contexts.clear();
+      this.#document++;
       this.#leaving = false;
       this.#clear(() => true);
     });

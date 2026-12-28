@@ -94,12 +94,13 @@ postMessage(word);
   assert.equal(await c.value('document.title', undefined, 'repl'), "'Shop'");
 
   // Loading it again keeps the breakpoints.
-  await c.send('restart', {});
-  stop = await c.stop();
-  assert.equal(stop.place, '<anonymous> index.html:5');
-  await c.send('restart', {});
-  stop = await c.stop();
-  assert.equal(stop.place, '<anonymous> index.html:5');
+  for (let round = 0; round < 6; round++) {
+    // The old page doesn't stop at its other breakpoints on the way out.
+    await c.send('restart', {});
+    stop = await c.stop();
+    assert.equal(stop.place, '<anonymous> index.html:5');
+    assert.equal(await c.value('inline', stop.frameId), '7');
+  }
   await c.breakpoints(at('site/index.html'), []);
   await c.breakpoints(at('site/app.js'), []);
   await c.breakpoints(at('site/worker.js'), []);

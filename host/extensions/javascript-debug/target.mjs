@@ -43,7 +43,12 @@ export class Target {
     const { channel, debug } = this;
     channel.on('Debugger.scriptParsed', script => this.#parsed(script));
     channel.on('Debugger.breakpointResolved', ({ breakpointId, location }) => debug.breakpoints.resolved(this, breakpointId, location));
-    channel.on('Debugger.paused', event => this.later(() => this.#paused(event)));
+    channel.on('Debugger.paused', event => {
+      const { place } = this;
+      // An old page goes on at once. When its turn comes, the next page can be there.
+      if (place === undefined) return void channel.tell('Debugger.resume');
+      this.later(() => this.#paused(event, place));
+    });
     channel.on('Debugger.resumed', () => this.later(() => this.#resumed()));
     channel.on('Runtime.consoleAPICalled', event => this.later(() => debug.console.write(this, event)));
     channel.on('Runtime.exceptionThrown', ({ exceptionDetails }) => this.later(() => debug.console.thrown(this, exceptionDetails)));
@@ -164,23 +169,26 @@ export class Target {
     return { source: sources.ofScript(script), line, column, script, made: Boolean(script.map) };
   }
 
-  /** Whether a stop comes too late to count. */
-  isLate() { return false; }
+  /** The document that runs, or nothing while the debugger loads another one. */
+  get place() { return 0; }
 
-  async #paused({ callFrames, reason, data, hitBreakpoints = [], asyncStackTrace }) {
+  async #paused({ callFrames, reason, data, hitBreakpoints = [], asyncStackTrace }, place) {
     const { channel, debug } = this, step = this.#step;
-    if (this.isLate()) return channel.tell('Debugger.resume');
+    // A stop of a page that has gone must not let the next one run.
+    const isOver = () => this.place !== place;
+    const goOn = () => isOver() && this.place !== undefined ? undefined : channel.tell('Debugger.resume');
+    if (isOver()) return goOn();
     const reasons = reason === 'ambiguous' ? data.reasons : [{ reason, auxData: data }];
     const loading = reasons.find(({ reason }) => reason === 'instrumentation');
     if (loading) {
       // A script with a map is about to run. Its breakpoints come first.
       await this.scripts.get(loading.auxData.scriptId)?.ready;
-      if (reasons.length === 1) return channel.tell('Debugger.resume');
+      if (reasons.length === 1) return goOn();
     }
     if (this.#announces !== undefined && hitBreakpoints.includes(this.#announces)) {
       const { result } = await channel.call('Debugger.evaluateOnCallFrame', { callFrameId: callFrames[0].callFrameId, expression: '[file, map]', returnByValue: true });
       await debug.breakpoints.announced(this, ...result.value);
-      return channel.tell('Debugger.resume');
+      return goOn();
     }
     const isOwn = ({ location }) => this.scripts.get(location.scriptId)?.own;
     callFrames = callFrames.filter((frame, i) => !i || !isOwn(frame));
@@ -211,7 +219,8 @@ export class Target {
     const other = !kind && ((!hits.length && !early) || (step && callFrames.length <= step.depth));
     const start = reason === 'Break on start';
     if (start) await this.settle?.();
-    if ((!entry && !counted.length && !thrown && !other) || (start && !this.entry && (this.parent || debug.config.continueOnAttach))) return channel.tell('Debugger.resume');
+    if ((!entry && !counted.length && !thrown && !other) || (start && !this.entry && (this.parent || debug.config.continueOnAttach))) return goOn();
+    if (isOver()) return goOn();
     if (step && !entry && !counted.length && !thrown && step.count < HIDDEN_STEPS
       && top && (isOwn(callFrames[0]) || (top.made && debug.config.smartStep !== false) || debug.sources.isSkipped(top.source))) {
       step.count++;
@@ -221,11 +230,12 @@ export class Target {
       await channel.tell('Debugger.removeBreakpoint', { breakpointId: this.#entry });
       this.#entry = undefined;
     }
+    const text = thrown && await debug.console.mapped(this, describe(thrown.auxData, { raw: true }));
+    if (isOver()) return goOn();
     this.#step = undefined;
     this.paused = { callFrames, asyncStackTrace, thrown: thrown?.auxData };
     const body = entry || start ? { reason: 'entry', description: 'Paused on entry' }
-      : thrown ? { reason: 'exception', description: thrown.reason === 'exception' ? 'Paused on exception' : 'Paused on promise rejection',
-        text: await debug.console.mapped(this, describe(thrown.auxData, { raw: true })) }
+      : thrown ? { reason: 'exception', description: thrown.reason === 'exception' ? 'Paused on exception' : 'Paused on promise rejection', text }
       : counted.length ? { reason: 'breakpoint', description: 'Paused on breakpoint', hitBreakpointIds: counted.map(({ id }) => id) }
       : step ? { reason: step.again ? 'restart' : 'step', description: 'Paused' }
       : reason === 'debugCommand' || this.asked ? { reason: 'pause', description: 'Paused' }

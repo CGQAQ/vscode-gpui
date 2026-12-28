@@ -1,5 +1,12 @@
 # Milestones
 
+## 0.816.0
+
+**Restart** works every time while a page that you [debug](docs/debugging-pages.md) is paused.
+
+- The old page could run on for a moment and stop at its next breakpoint. The debugger then showed a place in a page that was gone, or the new page didn't stop where it should. This happened on a busy computer only, about once in ten times.
+- If the page has the address of the configuration, the browser loads it again instead of opening the address once more.
+
 ## 0.815.0
 
 Extensions keep [their unpacked folder](docs/install-extensions.md#where-the-files-of-an-extension-are) between starts. Until now, Code GPUI unpacked every installed extension again into a temporary folder each time it started, and in each window.
