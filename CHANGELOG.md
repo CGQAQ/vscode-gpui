@@ -1,5 +1,15 @@
 # Milestones
 
+## 0.839.0
+
+On macOS, text can be dragged between editors and other programs.
+
+- Drag selected text out of the window to leave a copy in another program, for example in Notes. It stays in the file. If you come back with it, it moves inside the app as before.
+- Drag text or a link from a browser or another program into an editor. A line shows where it goes.
+- Text that you drag no longer lands in an editor that is behind the window of another program.
+- On Windows, an editor no longer scrolls while its text is on the way to another program.
+- We could not try this on a Mac yet. Only its types were checked.
+
 ## 0.838.0
 
 Images show their true colors.

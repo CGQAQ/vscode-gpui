@@ -87,7 +87,7 @@ You can drop 64 files at a time. Extensions read up to 16 MiB of them. Paths wor
 
 ### Drop text of another program
 
-On Windows, you can drag text from a browser or another program into an editor, without holding Shift. The settings above are for this as well. If `editor.dropIntoEditor.enabled` is `false`, editors take no text.
+On Windows and macOS, you can drag text from a browser or another program into an editor, without holding Shift. The settings above are for this as well. If `editor.dropIntoEditor.enabled` is `false`, editors take no text.
 
 A link that you drop into a Markdown file stays a link. Extensions can offer other ways, for example for text with a format. Text over 1 MiB goes in as it is.
 

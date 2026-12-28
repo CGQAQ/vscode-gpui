@@ -1198,7 +1198,10 @@ export function selection(platform, areas = [], ids = []) {
         }
       } else {
         if (/^BROWSER_/.test(id)) row.skip = 'The look into the pages of a tab is compiled only on Windows.';
-        if (id === 'SYSTEM_DRAG') row.skip = 'Drags of the system are the work of GPUI there.';
+        if (id === 'SYSTEM_DRAG') {
+          if (platform === 'linux') row.skip = 'Drags of the system are the work of GPUI there.';
+          else row.limitation = 'Files and tabs that leave the window are checked only on Windows.';
+        }
         if (id === 'BROWSER') row.limitation = 'Changes and sizes of elements are checked only on Windows.';
         if (id === 'EXTENSION_PAGES') row.limitation = 'Pages get another port of this computer only on Windows.';
         if (id === 'MARKDOWN_PREVIEW' || id === 'PDF') row.limitation = 'Clicks and keys in the page are checked only on Windows.';

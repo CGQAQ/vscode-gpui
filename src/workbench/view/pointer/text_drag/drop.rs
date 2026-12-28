@@ -41,7 +41,7 @@ impl Target {
 }
 
 /// Text of another program goes to where it was last.
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 pub(super) fn take(texts: system_drag::Texts, over: Over, cx: &mut App) -> bool {
     let editor = over.editor.upgrade();
     let target = editor
@@ -123,7 +123,7 @@ impl Workbench {
     }
 
     /// Whether text of other programs can go into this editor.
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     pub(super) fn takes_texts(&self, editor: &Entity<EditorState>, cx: &App) -> bool {
         self.takes_dragged(editor, cx)
             && self.text_behind(editor.entity_id()).is_some_and(|doc| {
@@ -203,7 +203,7 @@ impl Workbench {
 
     /// Extensions can make something else of text from another program, such as
     /// a link.
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     fn take_texts(
         &mut self,
         texts: &system_drag::Texts,

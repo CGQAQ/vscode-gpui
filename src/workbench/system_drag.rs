@@ -1,15 +1,18 @@
 //! Drags between this app and other programs. GPUI brings files in, and takes
-//! files out on macOS and Wayland. The rest is here.
+//! files out on macOS and Wayland. The rest is here, for Windows and macOS.
 use super::*;
 use gpui::{ExternalDragPayload, FileDragPaths, Pixels, Point};
 use view::file_drop::FileDrag;
 
 #[cfg(windows)]
-mod windows;
-#[cfg(all(windows, feature = "smoke"))]
-pub(super) use windows::check;
-#[cfg(windows)]
-pub(super) use windows::{leave, watch};
+#[path = "system_drag/windows.rs"]
+mod system;
+#[cfg(target_os = "macos")]
+#[path = "system_drag/cocoa.rs"]
+mod system;
+#[cfg(all(any(windows, target_os = "macos"), feature = "smoke"))]
+pub(super) use system::check;
+pub(super) use system::{is_out, is_stale, leave, watch};
 
 /// What another program can get.
 #[derive(Clone, Debug, PartialEq)]
@@ -19,7 +22,7 @@ pub(super) enum Load {
 }
 
 /// Text that another program lets go here.
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(super) struct Texts {
     pub plain: String,
@@ -27,7 +30,7 @@ pub(super) struct Texts {
     pub link: Option<String>,
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 impl Texts {
     /// As extensions see it.
     pub fn by_type(&self) -> Value {
@@ -68,12 +71,22 @@ pub(super) fn payload(
     Some(ExternalDragPayload::Files(FileDragPaths::new(paths)))
 }
 
-#[cfg(not(windows))]
-pub(super) fn watch(_: &Window, _: &gpui::App) {}
+/// GPUI does all of this itself there.
+#[cfg(not(any(windows, target_os = "macos")))]
+mod system {
+    use super::*;
 
-/// GPUI does this itself there.
-#[cfg(not(windows))]
-pub(super) fn leave(_: Point<Pixels>, _: &Window, _: &gpui::App, _: impl FnOnce() -> Option<Load>) {
+    pub fn is_out() -> bool {
+        false
+    }
+
+    pub fn is_stale() -> bool {
+        false
+    }
+
+    pub fn watch(_: &Window, _: &gpui::App) {}
+
+    pub fn leave(_: Point<Pixels>, _: &Window, _: &gpui::App, _: impl FnOnce() -> Option<Load>) {}
 }
 
 #[cfg(test)]

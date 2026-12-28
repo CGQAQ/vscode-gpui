@@ -301,6 +301,15 @@ thread_local! {
     static IS_OUT: Cell<bool> = const { Cell::new(false) };
 }
 
+pub(in crate::workbench) fn is_out() -> bool {
+    IS_OUT.get()
+}
+
+/// The app hears nothing of the mouse while a drag is out.
+pub(in crate::workbench) fn is_stale() -> bool {
+    false
+}
+
 /// The pointer is at this place of the window with something. If that is behind
 /// the last window of the app, it goes on as a drag of Windows.
 pub(in crate::workbench) fn leave(
@@ -666,6 +675,10 @@ pub(in crate::workbench) mod check {
         /// Text of a browser, with the page or the address that it is from.
         pub fn with(self, page: Option<&str>, link: Option<&str>) -> Self {
             if let Some(page) = page {
+                // The lines in front say where the page begins and ends.
+                let end = 64 + page.len();
+                let front = format!("Version:0.9\r\nStartFragment:64\r\nEndFragment:{end}\r\n");
+                let page = format!("{front:<64}{page}");
                 put(&self.data, named(w!("HTML Format")), page.as_bytes()).unwrap();
             }
             if let Some(link) = link {

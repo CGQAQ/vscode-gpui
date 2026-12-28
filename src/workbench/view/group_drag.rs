@@ -163,6 +163,7 @@ impl Workbench {
             let ours = drag.owner == cx.entity_id();
             let outside = ours.then(|| Outside::Files(drag.files()));
             app.move_outside(&event.event, outside, Dragged::Files, w, cx);
+            // On macOS, GPUI takes them out.
             let files = || system_drag::on_disk(event.drag(cx).paths());
             system_drag::leave(event.event.position, w, cx, files);
         }))

@@ -64,7 +64,11 @@ mod system {
 
 #[cfg(not(windows))]
 mod system {
+    #[cfg(target_os = "macos")]
+    use crate::workbench::{frame::cocoa, services, system_drag};
     use gpui::{Pixels, Point, Window, point, px};
+    #[cfg(target_os = "macos")]
+    use objc2::MainThreadMarker;
 
     pub type Spot = Point<Pixels>;
 
@@ -82,9 +86,31 @@ mod system {
         Some(spot - corner(w))
     }
 
-    /// These systems only tell the order of our own windows.
+    /// The window that is in front of all others, of any program.
+    #[cfg(target_os = "macos")]
+    pub struct Front(isize);
+
+    #[cfg(target_os = "macos")]
+    impl Front {
+        /// The windows of the checks are behind all others. While macOS drags,
+        /// its picture is in front.
+        pub fn at(_: Spot) -> Option<Self> {
+            if services::smoke_test() || system_drag::is_out() {
+                return None;
+            }
+            MainThreadMarker::new().map(|main| Self(cocoa::window_below_mouse(main)))
+        }
+
+        pub fn is(&self, w: &Window) -> bool {
+            cocoa::window(w).is_some_and(|window| window.windowNumber() == self.0)
+        }
+    }
+
+    /// Linux only tells the order of our own windows.
+    #[cfg(not(target_os = "macos"))]
     pub struct Front;
 
+    #[cfg(not(target_os = "macos"))]
     impl Front {
         pub fn at(_: Spot) -> Option<Self> {
             None

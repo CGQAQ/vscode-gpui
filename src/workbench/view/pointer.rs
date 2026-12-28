@@ -17,7 +17,7 @@ use std::{
 };
 
 mod text_drag;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 pub(in crate::workbench) use text_drag::{clear as forget, hover, settle};
 #[cfg(feature = "smoke")]
 pub(in crate::workbench) use text_drag::{place_in, target_in};
@@ -603,6 +603,9 @@ impl Pointer {
         let Some(current) = held.as_mut() else {
             return false;
         };
+        if system_drag::is_stale() {
+            return true;
+        }
         current.at = event.position;
         let (button, modifiers) = match &mut current.gesture {
             Gesture::Scroll { .. } => return true,
@@ -731,6 +734,8 @@ impl Pointer {
                 other = true;
                 Point::default()
             }
+            // The text is on its way to another program.
+            _ if system_drag::is_out() && !tab_drag::is_inside(at, w) => Point::default(),
             _ => {
                 let view = editor.read(cx).input_bounds();
                 let over = (at.y - view.bottom()).max(px(0.)) - (view.top() - at.y).max(px(0.));

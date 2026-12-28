@@ -343,7 +343,7 @@ pub(crate) fn run(cx: &mut App) {
         let launch = text_drag_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     if std::env::var_os("CODE_GPUI_SYSTEM_DRAG_PROBE").is_some() {
         let launch = system_drag_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -3383,7 +3383,7 @@ mod stops_probe;
 mod submodules_probe;
 #[path = "smoke/suggestions.rs"]
 mod suggestions_probe;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 #[path = "smoke/system_drag.rs"]
 mod system_drag_probe;
 #[path = "smoke/system_look.rs"]
@@ -4124,7 +4124,7 @@ async fn exercise(
         text_drag_probe::exercise(&view, cx, &root, draw, key).await;
         return;
     }
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     if std::env::var_os("CODE_GPUI_SYSTEM_DRAG_PROBE").is_some() {
         system_drag_probe::exercise(handle, &view, cx, &root, draw, key).await;
         return;

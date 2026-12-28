@@ -55,7 +55,7 @@ struct Over {
     /// Where the text would go.
     to: Option<usize>,
     /// Text of other programs scrolls by the time that has passed.
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     since: Instant,
 }
 
@@ -164,7 +164,7 @@ fn go_over(
         window: found.window,
         at,
         to,
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "macos"))]
         since: Instant::now(),
     };
     let old = OVER.replace(Some(next));
@@ -181,7 +181,7 @@ fn go_over(
 
 /// Text of another program is at this place. Returns whether an editor takes
 /// it. The system asks again and again, also while the mouse rests.
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 pub(in crate::workbench) fn hover(at: Point<Pixels>, w: &mut Window, cx: &mut App) -> bool {
     let found = shown_at(at, w).and_then(|found| {
         let editor = found.editor.upgrade()?;
@@ -206,7 +206,7 @@ pub(in crate::workbench) fn hover(at: Point<Pixels>, w: &mut Window, cx: &mut Ap
 }
 
 /// Another program lets go of text where it was last.
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 pub(in crate::workbench) fn settle(texts: system_drag::Texts, cx: &mut App) -> bool {
     let Some(over) = OVER.take() else {
         return false;

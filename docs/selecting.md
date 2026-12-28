@@ -26,7 +26,7 @@ You can let go in another editor, too: in another group, the other half of a spl
 
 Nothing happens if you let go beside the editors or in a file that you can't change.
 
-On Windows, text can also go to other programs and come from there. Drag selected text out of the window to leave a copy in another program. It stays in the file. Text that you drag here goes to the mark, and you can [choose what becomes of it](copying.md#drop-text-of-another-program).
+On Windows and macOS, text can also go to other programs and come from there. Drag selected text out of the window to leave a copy in another program. It stays in the file. Text that you drag here goes to the mark, and you can [choose what becomes of it](copying.md#drop-text-of-another-program).
 
 Set `editor.dragAndDrop` to `false` to start a new selection there instead.
 
@@ -87,7 +87,7 @@ A double-click still selects everything between two spaces or signs.
 ## Limits
 
 - The marks for the same text do not appear in files over 20 MB, and an editor shows at most 999 of them.
-- On macOS and Linux, text can't be dragged to another program or from there.
+- On Linux, text can't be dragged to another program or from there.
 - Text of another program goes into editors only, not into input boxes.
 - Between windows with different folders, each file has its own undo step.
 - On Linux with Wayland, text can't be dragged to another window, because programs don't learn where their windows are.

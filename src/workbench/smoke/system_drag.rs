@@ -1,5 +1,5 @@
 //! Drags from other programs and to them. The checks play the other program:
-//! they call the window as Windows does, and never move the real pointer.
+//! they call the window as the system does, and never move the real pointer.
 use super::{editor_windows_probe::picture, *};
 use crate::workbench::{
     system_drag::{Load, check},
@@ -152,8 +152,7 @@ pub(super) async fn exercise(
 
     // An extension gets the page that it is from, too.
     let guest = check::Guest::new(&words("bold"), handle, cx);
-    let page = "Version:0.9\r\nStartFragment:0000000064\r\nEndFragment:0000000075\r\n";
-    let guest = guest.with(Some(&format!("{page:<64}<b>bold</b>")), None);
+    let guest = guest.with(Some("<b>bold</b>"), None);
     assert!(guest.enter(first));
     assert!(guest.drop(first));
     let said = NOTES.replace("first ", "first <b>bold</b> says bold");
@@ -337,47 +336,52 @@ pub(super) async fn exercise(
         };
     }
     let paths = |names: &[&str]| Load::Files(names.iter().map(|name| base.join(name)).collect());
-    drags_out!(row(cx, "page.md"), none, paths(&["page.md"]));
-    for name in ["page.md", "deep", "rows.txt"] {
-        let place = row(cx, name);
-        let keys = match name {
-            "page.md" => none,
-            _ => Modifiers::control(),
-        };
-        press(cx, place, keys);
-        release(cx, place, keys);
+    // Files are the work of GPUI on macOS.
+    if cfg!(windows) {
+        drags_out!(row(cx, "page.md"), none, paths(&["page.md"]));
+        for name in ["page.md", "deep", "rows.txt"] {
+            let place = row(cx, name);
+            let keys = match name {
+                "page.md" => none,
+                _ => Modifiers::control(),
+            };
+            press(cx, place, keys);
+            release(cx, place, keys);
+        }
+        drags_out!(
+            row(cx, "rows.txt"),
+            none,
+            paths(&["deep", "page.md", "rows.txt"])
+        );
+        for name in ["page.md", "deep", "rows.txt"] {
+            assert!(base.join(name).exists());
+        }
+        // A tab opens a window there, or goes as a file if Alt says that.
+        open(cx, "notes.txt");
+        let tab = view.read_with(cx, |app, _| {
+            let slot = app
+                .groups
+                .indices(0)
+                .iter()
+                .position(|&ix| ix == app.active);
+            let area = app.groups.scroll(0).bounds_for_item(slot.unwrap()).unwrap();
+            area.center()
+        });
+        let alt = Modifiers::alt();
+        press(cx, tab, none);
+        to(cx, tab + point(px(6.), px(2.)), none);
+        to(cx, away, none);
+        cx.background_executor()
+            .timer(Duration::from_millis(150))
+            .await;
+        assert_eq!(check::left(), None);
+        to(cx, tab, none);
+        release(cx, tab, none);
+        drags_out!(tab, alt, paths(&["notes.txt"]));
+        cx.update(|cx| assert_eq!(cx.windows().len(), 1));
+    } else {
+        open(cx, "notes.txt");
     }
-    drags_out!(
-        row(cx, "rows.txt"),
-        none,
-        paths(&["deep", "page.md", "rows.txt"])
-    );
-    for name in ["page.md", "deep", "rows.txt"] {
-        assert!(base.join(name).exists());
-    }
-    // A tab opens a window there, or goes as a file if Alt says that.
-    open(cx, "notes.txt");
-    let tab = view.read_with(cx, |app, _| {
-        let slot = app
-            .groups
-            .indices(0)
-            .iter()
-            .position(|&ix| ix == app.active);
-        let area = app.groups.scroll(0).bounds_for_item(slot.unwrap()).unwrap();
-        area.center()
-    });
-    let alt = Modifiers::alt();
-    press(cx, tab, none);
-    to(cx, tab + point(px(6.), px(2.)), none);
-    to(cx, away, none);
-    cx.background_executor()
-        .timer(Duration::from_millis(150))
-        .await;
-    assert_eq!(check::left(), None);
-    to(cx, tab, none);
-    release(cx, tab, none);
-    drags_out!(tab, alt, paths(&["notes.txt"]));
-    cx.update(|cx| assert_eq!(cx.windows().len(), 1));
 
     // Text leaves a copy, and stays where it is.
     let notes = editor(cx);
@@ -402,6 +406,30 @@ pub(super) async fn exercise(
     to(cx, start, none);
     draw(cx, "system-drag-after");
     assert_eq!(caret(cx, &notes), 6..17);
+
+    // On macOS, text that comes back goes on as before: it moves.
+    #[cfg(target_os = "macos")]
+    {
+        check::stay();
+        let from = letter(cx, &notes, 13);
+        press(cx, from, none);
+        to(cx, from + point(px(6.), px(0.)), none);
+        to(cx, away, none);
+        assert!(check::is_out());
+        assert_eq!(check::left(), Some(words("line\nsecond")));
+        // GPUI repeats an old place, which means nothing now.
+        to(cx, from, none);
+        let start = letter(cx, &notes, 0);
+        let own = check::Guest::own(handle, cx);
+        assert!(own.enter(start));
+        assert!(own.drop(start));
+        check::end();
+        let moved = "line\nsecondfirst  line\n";
+        wait_for!(|app: &Workbench, _: &App| text(app) == moved);
+        assert!(!check::is_out());
+        key(cx, "cmd-z");
+        wait_for!(|app: &Workbench, _: &App| text(app) == NOTES);
+    }
 
     // A window of its own takes text as well.
     view.downgrade()

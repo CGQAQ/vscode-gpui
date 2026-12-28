@@ -1,16 +1,27 @@
 //! What the app asks AppKit itself about a window.
 use gpui::Window;
 use objc2::{MainThreadMarker, rc::Retained};
-use objc2_app_kit::{NSApplication, NSEventType, NSView, NSWindow};
+use objc2_app_kit::{NSApplication, NSEvent, NSEventType, NSView, NSWindow};
 use wry::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
-pub fn window(w: &Window) -> Option<Retained<NSWindow>> {
+/// The view in which GPUI draws the window.
+pub fn view(w: &Window) -> Option<Retained<NSView>> {
     let handle = HasWindowHandle::window_handle(w).ok()?.as_raw();
     let RawWindowHandle::AppKit(handle) = handle else {
         return None;
     };
     // SAFETY: The view belongs to this live window, on the UI thread.
-    unsafe { handle.ns_view.cast::<NSView>().as_ref() }.window()
+    unsafe { Retained::retain(handle.ns_view.cast::<NSView>().as_ptr()) }
+}
+
+pub fn window(w: &Window) -> Option<Retained<NSWindow>> {
+    view(w)?.window()
+}
+
+/// The number of the window in front at the mouse, of any program.
+pub fn window_below_mouse(main: MainThreadMarker) -> isize {
+    let spot = NSEvent::mouseLocation();
+    NSWindow::windowNumberAtPoint_belowWindowWithWindowNumber(spot, 0, main)
 }
 
 /// Whether the hand swiped over the trackpad just now. GPUI tells it like a side
