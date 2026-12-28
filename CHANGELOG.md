@@ -1,5 +1,17 @@
 # Milestones
 
+## 0.825.0
+
+On macOS, browser tabs [say why a page can't be loaded](docs/browser.md#pages-that-dont-load), as on Windows. Until now, the tab stayed as it was.
+
+- The tab shows the reason, such as `ERR_CONNECTION_REFUSED (-102)`.
+- If the certificate of a site is not valid, you see it. You can accept it for a week, and take that back.
+- If the first page of a new tab can't be loaded, the app no longer ends.
+- The tab says when macOS ended its page. Load it again to go on.
+- **Back** and **Forward** also follow pages that change their address themselves.
+
+We could not try this on a Mac yet. Only its types were checked. The part that reads certificates has tests on Windows.
+
 ## 0.824.0
 
 On macOS, [browser tabs keep what sites store](docs/browser.md#cookies-and-other-data), such as cookies. You stay signed in after a restart. Until now, each tab forgot everything when it closed.

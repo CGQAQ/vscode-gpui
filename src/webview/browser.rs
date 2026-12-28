@@ -5,6 +5,9 @@ use gpui::FocusHandle;
 use std::path::Path;
 use url::Url;
 
+#[cfg(any(test, target_os = "macos"))]
+#[path = "certificates.rs"]
+mod certificates;
 #[cfg(windows)]
 #[path = "edge.rs"]
 mod edge;
@@ -299,6 +302,14 @@ impl Trust {
         (self.bad.borrow_mut()).insert(certificate.host.clone(), certificate);
     }
 
+    /// Whether this one is bad, and the user does not accept it, or no longer.
+    #[cfg(any(test, target_os = "macos"))]
+    pub fn refuses(&self, certificate: &Certificate, now: i64) -> bool {
+        let known = self.bad.borrow().get(&certificate.host).cloned();
+        known.is_some_and(|known| known.fingerprint == certificate.fingerprint)
+            && !self.accepts(certificate, now)
+    }
+
     /// The bad certificate that lets this page load nevertheless.
     pub fn exception(&self, url: &str, now: i64) -> Option<Certificate> {
         let url = Url::parse(url).ok().filter(|url| url.scheme() == "https")?;
@@ -397,7 +408,7 @@ mod native {
     #[cfg(target_os = "macos")]
     use mac::Child;
     use std::rc::Rc;
-    use wry::{NewWindowResponse, PageLoadEvent, WebView, WebViewBuilder};
+    use wry::{NewWindowResponse, WebView, WebViewBuilder};
     #[cfg(target_os = "macos")]
     use {
         objc2::{MainThreadMarker, runtime::AnyObject},
@@ -414,6 +425,8 @@ mod native {
     pub struct Browser {
         surface: Child,
         view: Rc<WebView>,
+        #[cfg(target_os = "macos")]
+        loads: webkit::Loads,
         files: Option<Files>,
         finder: panel::Finder,
         reporter: Reporter,
@@ -461,17 +474,19 @@ mod native {
             #[cfg(windows)]
             let mut context = wry::WebContext::new(Some(storage.folder.clone()));
             #[cfg(windows)]
-            let builder = windows_builder(&mut context, storage);
+            let builder = {
+                let load = reporter.clone();
+                windows_builder(&mut context, storage)
+                    .with_on_page_load_handler(move |_, _| load.tell(|news| news.load = true))
+            };
             #[cfg(target_os = "macos")]
             let builder = {
                 ensure!(files.is_none(), "Files in browser tabs require Windows");
-                let _ = trust;
                 WebViewBuilder::new()
                     .with_webview_configuration(storage.store.configuration()?)
                     // Questions about downloads need Windows.
                     .with_download_started_handler(|_, _| false)
             };
-            let load = reporter.clone();
             let title = reporter.clone();
             #[cfg(target_os = "macos")]
             let open = reporter.clone();
@@ -493,22 +508,6 @@ mod native {
                         });
                         NewWindowResponse::Deny
                     })
-                    .with_on_page_load_handler(move |event, _url| {
-                        load.tell(|news| {
-                            news.load = true;
-                            // WebView2 says more than this elsewhere.
-                            #[cfg(target_os = "macos")]
-                            match event {
-                                PageLoadEvent::Started => news.phase = Some(Phase::Loading(_url)),
-                                PageLoadEvent::Finished => {
-                                    news.phase = Some(Phase::Done);
-                                    news.loads += 1;
-                                }
-                            }
-                            #[cfg(windows)]
-                            let _: PageLoadEvent = event;
-                        })
-                    })
                     .with_document_title_changed_handler(move |text| {
                         title.tell(|news| news.title = Some(plain(&text)));
                     })
@@ -523,9 +522,16 @@ mod native {
                 surface.reserve_find(false);
                 edge::attach(&view, files.clone(), trust, reporter)?;
             }
+            #[cfg(target_os = "macos")]
+            let loads = {
+                let page = view.webview().into_super();
+                webkit::Loads::new(page, files.clone(), trust, reporter)?
+            };
             let browser = Self {
                 surface,
                 view,
+                #[cfg(target_os = "macos")]
+                loads,
                 files,
                 finder: Default::default(),
                 reporter: reporter.clone(),
@@ -637,8 +643,15 @@ mod native {
         pub fn focus_handle(&self, cx: &App) -> FocusHandle {
             self.surface.focus_handle(cx)
         }
+        /// What the view shows now. A page that did not load can leave nothing.
+        fn address(&self) -> Result<String> {
+            #[cfg(windows)]
+            return Ok(self.view.url()?);
+            #[cfg(target_os = "macos")]
+            return webkit::address(&self.view.webview()).context("The tab shows no page");
+        }
         pub fn url(&self) -> Result<String> {
-            let url = self.view.url()?;
+            let url = self.address()?;
             match &self.files {
                 Some(files) if files.is_page(&url) => Ok(url),
                 _ => browser_url(&url),
@@ -654,6 +667,11 @@ mod native {
         }
         /// The page as it is on the server, if `hard`.
         pub fn reload(&self, hard: bool) -> Result<()> {
+            // WebKit only knows how to load a page again that was there.
+            #[cfg(target_os = "macos")]
+            if self.address().is_err() {
+                return self.navigate(&self.loads.last());
+            }
             if !hard {
                 return Ok(self.view.reload()?);
             }
@@ -686,8 +704,12 @@ mod native {
         pub fn title(&self) -> Option<String> {
             #[cfg(windows)]
             return edge::title(&self.view.webview()).map(|title| plain(&title));
+            // SAFETY: The view is live on the UI thread.
             #[cfg(target_os = "macos")]
-            None
+            unsafe {
+                let title = self.view.webview().title()?.to_string();
+                Some(plain(&title)).filter(|title| !title.is_empty())
+            }
         }
         /// Whether there is a page before and after this one.
         pub fn ways(&self) -> (bool, bool) {
@@ -705,7 +727,7 @@ mod native {
             #[cfg(windows)]
             let view = self.view.webview();
             #[cfg(target_os = "macos")]
-            let url = self.view.url();
+            let url = self.address();
             async move {
                 #[cfg(windows)]
                 return edge::entry(&view).await;

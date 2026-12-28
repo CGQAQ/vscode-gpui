@@ -111,8 +111,6 @@ The history has the pages and files that you opened in browser tabs. Each [place
 
 ## Pages that don't load
 
-This works on Windows only. On macOS the tab does not say why a page can't be loaded.
-
 If a page can't be loaded, the tab shows the reason and its code, such as `ERR_CONNECTION_REFUSED (-102)`.
 
 If the certificate of a site is not valid, the page stays closed. The tab shows the certificate. **Proceed anyway (unsafe)** accepts it for this site for a week. The address bar then says **Not Secure**. Click that and choose **Revoke and Close** to take it back.

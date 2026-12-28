@@ -47,11 +47,14 @@ fn number(name: &str) -> Option<i32> {
         "ERR_CERT_DATE_INVALID" => -201,
         "ERR_CERT_AUTHORITY_INVALID" => -202,
         "ERR_CERT_REVOKED" => -206,
+        "ERR_CERT_INVALID" => -207,
         "ERR_INVALID_URL" => -300,
+        "ERR_UNKNOWN_URL_SCHEME" => -302,
         "ERR_TOO_MANY_REDIRECTS" => -310,
         "ERR_UNSAFE_PORT" => -312,
         "ERR_INVALID_RESPONSE" => -320,
         "ERR_EMPTY_RESPONSE" => -324,
+        "ERR_CONTENT_DECODING_FAILED" => -330,
         "ERR_INVALID_HTTP_RESPONSE" => -370,
         _ => return None,
     })
@@ -438,7 +441,11 @@ mod tests {
         };
         assert!(!trust.accepts(&changed, 60));
         assert!(!trust.accepts(&one, 8 * 24 * 60 * 60));
+        assert!(!trust.refuses(&one, 60));
+        assert!(trust.refuses(&one, 8 * 24 * 60 * 60));
+        assert!(!trust.refuses(&changed, 60), "it may be a good one");
         trust.revoke(&one);
         assert!(!trust.accepts(&one, 60));
+        assert!(trust.refuses(&one, 60));
     }
 }

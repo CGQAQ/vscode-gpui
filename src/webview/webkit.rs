@@ -7,6 +7,10 @@ use objc2_foundation::{NSBundle, NSDate, NSProcessInfo, NSString, NSUUID, ns_str
 use objc2_web_kit::{WKWebViewConfiguration, WKWebsiteDataStore};
 use std::cell::OnceCell;
 
+#[path = "webkit/loads.rs"]
+mod loads;
+pub(super) use loads::{Loads, address};
+
 /// Where sites store data. All tabs with the same storage share it.
 #[derive(Default)]
 pub(super) struct Store {
