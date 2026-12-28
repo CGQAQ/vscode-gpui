@@ -39,10 +39,10 @@ const usual = {
 };
 
 /** Adds the patterns and matchers of the extensions to the built-in ones. */
-export function registerMatchers(extensions, tell) {
+export function registerMatchers(extensions, tell, first = [usual]) {
   const reporter = new Reporter(tell);
   const patterns = new ProblemPatternParser(reporter), matchers = new ProblemMatcherParser(reporter);
-  const all = [usual, ...extensions.map(extension => extension.contributes)];
+  const all = [...first, ...extensions.map(extension => extension.contributes)];
   const entries = kind => all.flatMap(item => Array.isArray(item?.[kind]) ? item[kind] : []).filter(entry => typeof entry?.name === 'string' && entry.name);
   for (const entry of entries('problemPatterns')) {
     const pattern = patterns.parse(entry);

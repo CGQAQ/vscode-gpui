@@ -82,8 +82,16 @@ function startHost(number, place, { log, answer, ended }) {
  */
 export function createHosts({ rpc, places, events, log, answer = () => {}, ended = () => {}, far }) {
   const names = Object.keys(ExtHostContext);
+  // All hosts know all extensions, and each runs its own.
+  let version = 1;
+  const delta = (list, isMine) => ({ versionId: version, toAdd: list, toRemove: [], myToRemove: [], myToAdd: isMine ? list.map(({ identifier }) => identifier) : [],
+    addActivationEvents: Object.fromEntries(list.map(({ identifier }) => [identifier.value.toLowerCase(), events[identifier.value.toLowerCase()]])) });
   if (places.length === 1) {
     return {
+      async add(list) {
+        version++;
+        await rpc.getProxy(ExtHostContext.ExtHostExtensionService).$deltaExtensions(delta(list, true));
+      },
       ext: Object.fromEntries(names.map(name => [name, rpc.getProxy(ExtHostContext[name])])),
       set: (name, service) => rpc.set(MainContext[name], service),
       start() {}, connect() {}, leaveThere() {}, there: () => undefined, tell() {}, stop: async () => {}, place: () => undefined,
@@ -197,6 +205,19 @@ export function createHosts({ rpc, places, events, log, answer = () => {}, ended
 
   return {
     ext,
+    /** Extensions that came later run in the first host. */
+    async add(list) {
+      version++;
+      places[0].extensions.push(...list);
+      for (const { identifier } of list) {
+        const id = identifier.value.toLowerCase();
+        owners.set('extension', id, 0);
+        for (const event of events[id]) wanted[0].add(event);
+      }
+      const [mine, ...rest] = hosts.map((host, i) => host.alive() ? host.rpc.getProxy(ExtHostContext.ExtHostExtensionService).$deltaExtensions(delta(list, !i)) : undefined);
+      for (const promise of rest) if (promise) void quiet(promise);
+      await mine;
+    },
     set(name, service) { hosts.forEach((host, i) => host.rpc.set(MainContext[name], serve(i, name, service))); },
     /** The others start with the same data, but with extensions of their own. */
     start(init, more) {

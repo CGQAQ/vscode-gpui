@@ -1,0 +1,5 @@
+{
+  "name": "watcher", "publisher": "late", "version": "1.0.0", "engines": { "vscode": "*" }, "main": "extension.js",
+  "activationEvents": ["*"],
+  "contributes": { "commands": [{ "command": "watcher.report", "title": "Report" }] }
+}

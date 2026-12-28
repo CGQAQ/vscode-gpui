@@ -2465,6 +2465,13 @@ pub enum Event {
         /// The language of the system, such as `de-de`.
         #[serde(default)]
         locale: String,
+        /// The host has run before, and got more extensions.
+        #[serde(default)]
+        late: bool,
+    },
+    /// More extensions can only start together with all others.
+    ExtensionsRefused {
+        reason: String,
     },
     /// The kinds of editors that extensions bring for files.
     EditorTypes {
@@ -3442,18 +3449,58 @@ pub fn node() -> Result<PathBuf> {
     Ok(env::var_os("CODE_GPUI_NODE").map_or_else(|| "node".into(), PathBuf::from))
 }
 
+/// Folders of extensions. Those of packages stay for as long as this does.
+#[derive(Default)]
+pub struct Roots {
+    folders: Vec<PathBuf>,
+    packages: Vec<unpacked::Unpacked>,
+}
+
+impl Roots {
+    /// Each path is a folder or a package, which gets unpacked.
+    pub fn open(data: &Path, extensions: &[PathBuf]) -> Result<Self> {
+        let mut roots = Self::default();
+        for path in extensions {
+            let extension = if path.is_file() {
+                let package = unpacked::open(data, path)?;
+                let root = package.path().to_owned();
+                roots.packages.push(package);
+                root
+            } else {
+                std::path::absolute(path)?
+            };
+            ensure!(
+                extension.join("package.json").is_file(),
+                "Missing package.json in {}",
+                path.display()
+            );
+            roots.folders.push(extension);
+        }
+        Ok(roots)
+    }
+
+    /// Why some of them don't stay for the next start.
+    pub fn problems(&self) -> impl Iterator<Item = String> {
+        self.packages.iter().filter_map(|package| {
+            let folder = package.path().display();
+            let problem = package.problem.as_ref()?;
+            Some(format!("{folder} is only for now. {problem}"))
+        })
+    }
+}
+
 pub struct Host {
     pub power: power::Service,
     /// Git of the other computer, if the window has one.
     pub git: Option<Arc<crate::remote::git::Runner>>,
     child: Arc<Mutex<Child>>,
     pub sender: queue::Sender,
-    launch_roots: Vec<PathBuf>,
+    roots: Roots,
+    /// How many of the roots it has told about. None of them before it is ready.
+    known: Option<usize>,
     pub extension_roots: Vec<PathBuf>,
     /// Extensions provide files over these.
     ears: Ears,
-    /// The folders of packages stay for as long as it runs.
-    packages: Vec<unpacked::Unpacked>,
 }
 
 /// Nothing hears any more once the extension host has ended.
@@ -3707,26 +3754,9 @@ impl Host {
             }
         }
         command.arg("--experimental-vm-modules").arg(host).arg(root);
-        let mut packages = Vec::new();
-        let mut extension_roots = Vec::new();
         let data = crate::installed::data_for(&workspace.root)?;
-        for path in extensions {
-            let extension = if path.is_file() {
-                let package = unpacked::open(&data, path)?;
-                let root = package.path().to_owned();
-                packages.push(package);
-                root
-            } else {
-                std::path::absolute(path)?
-            };
-            ensure!(
-                extension.join("package.json").is_file(),
-                "Missing package.json in {}",
-                path.display()
-            );
-            command.arg(&extension);
-            extension_roots.push(extension);
-        }
+        let roots = Roots::open(&data, extensions)?;
+        command.args(&roots.folders);
         let mut child = command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -3741,12 +3771,8 @@ impl Host {
         if let Some(text) = said {
             let _ = tx.try_send(Event::Output { text });
         }
-        for package in &packages {
-            if let Some(problem) = &package.problem {
-                let folder = package.path().display();
-                let text = format!("{folder} is only for now. {problem}");
-                let _ = tx.try_send(Event::Output { text });
-            }
+        for text in roots.problems() {
+            let _ = tx.try_send(Event::Output { text });
         }
         unpacked::tidy(&data);
         let stalled = child.clone();
@@ -3831,10 +3857,10 @@ impl Host {
                 git,
                 power: power::Service::default(),
                 sender,
-                launch_roots: extension_roots,
+                roots,
+                known: None,
                 extension_roots: vec![],
                 ears,
-                packages,
             },
             events,
         ))
@@ -3852,10 +3878,30 @@ impl Host {
     // Only registered extensions can contribute native themes. The host
     // indexes icon resources by this same compacted list, not launch order.
     pub fn publish_roots(&mut self, loaded: &[Extension]) {
+        self.known = Some(self.roots.folders.len());
         self.extension_roots = loaded
             .iter()
-            .filter_map(|ext| self.launch_roots.get(ext.root).cloned())
+            .filter_map(|ext| self.roots.folders.get(ext.root).cloned())
             .collect();
+    }
+
+    /// Whether it has told about its extensions.
+    pub fn is_ready(&self) -> bool {
+        self.known.is_some()
+    }
+
+    /// More extensions, while the others run. It answers like at its start, or refuses.
+    pub fn add(&mut self, mut more: Roots) {
+        self.send(serde_json::json!({"type":"addExtensions", "roots":more.folders}));
+        self.roots.folders.append(&mut more.folders);
+        self.roots.packages.append(&mut more.packages);
+    }
+
+    /// It has refused those of the last `add`.
+    pub fn drop_added(&mut self) {
+        if let Some(known) = self.known {
+            self.roots.folders.truncate(known);
+        }
     }
 
     pub fn send(&self, value: Value) {
@@ -3887,7 +3933,7 @@ impl Drop for Host {
         }
         // Drop all senders on shutdown to deliver EOF. Reap even an unresponsive host.
         let child = self.child.clone();
-        let dirs = std::mem::take(&mut self.packages);
+        let dirs = std::mem::take(&mut self.roots.packages);
         thread::spawn(move || {
             let _dirs = dirs;
             let mut child = child.lock().unwrap();

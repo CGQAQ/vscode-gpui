@@ -135,7 +135,7 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
   const opening = new Map();
   // The editor of interactive windows has no files of its own.
   const types = extensions.flatMap(e => e.contributes?.notebooks ?? []);
-  const hasJupyter = extensions.some(({ identifier }) => identifier?.value.toLowerCase() === 'ms-toolsai.jupyter');
+  const hasJupyter = () => extensions.some(({ identifier }) => identifier?.value.toLowerCase() === 'ms-toolsai.jupyter');
   const creatable = type => type !== INTERACTIVE && type !== REPL;
   /** Such notebooks open only when somebody asks for them. */
   const isOptional = type => ![undefined, 'default'].includes(types.find(own => own.type === type)?.priority);
@@ -150,7 +150,7 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
   } });
   delete process.env.CODE_GPUI_SCREEN_READER;
   const drawAgain = () => { for (const book of books.values()) if (book.attached) refreshPreloads(book); };
-  const misses = ({ viewType }) => viewType === 'jupyter-notebook' && !hasJupyter;
+  const misses = ({ viewType }) => viewType === 'jupyter-notebook' && !hasJupyter();
   const runtime = createNotebookKernels({ books, kernels, controllers, request, execute, send, report,
     active: () => editors.active(), menusChanged, refreshPreloads, sourceMenu, misses, memory: createKernelMemory(kernelFile, report), variablesChanged: book => variables.kernelChanged(book),
     kernelChanged(book) {
@@ -796,10 +796,10 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
 
   // A kernel may start or complete hundreds of cells in one batch. Publish
   // its first state immediately, then coalesce further row changes per frame.
-  const hasCellMenus = extensions.some(ext => [notebookMenus, interactiveMenus].some(({ cell }) => ext.contributes?.menus?.[cell]?.length));
+  const hasCellMenus = () => extensions.some(ext => [notebookMenus, interactiveMenus].some(({ cell }) => ext.contributes?.menus?.[cell]?.length));
   let scheduled, pendingMenus = false;
   function executionMenusChanged() {
-    if (!hasCellMenus) return menusChanged();
+    if (!hasCellMenus()) return menusChanged();
     if (scheduled) {
       pendingMenus = true;
       return;
@@ -1044,6 +1044,12 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
   }
 
   return {
+    /** Extensions that came later. */
+    add(list) {
+      types.push(...list.flatMap(e => e.contributes?.notebooks ?? []));
+      if (!renderers.add(list)) return;
+      for (const book of books.values()) if (book.attached) refreshPreloads(book);
+    },
     types, outputFile: renderers.file,
     typesOf: path => typesOf(path).map(viewType => ({ viewType, optional: isOptional(viewType),
       displayName: types.find(({ type }) => type === viewType)?.displayName })),

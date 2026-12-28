@@ -104,21 +104,26 @@ export function createMenus({ contributedCommands, init, workspace = init.worksp
   const enablement = new Map(contributedCommands.filter(c => c.enablement).map(c => [c.id, c.enablement]));
   const menus = new Map();
   const labels = new Map();
-  for (const extension of init.extensions.allExtensions) {
-    const { contributes = {} } = extension;
-    for (const cmd of many(contributes.commands)) enablement.set(cmd.command, cmd.enablement);
-    for (const entry of many(contributes.submenus)) {
-      const label = entry.label?.value ?? entry.label;
-      if (typeof label === 'string') labels.set(entry.id, { title: label, ...codicon(entry.icon) });
+  function collect() {
+    menus.clear();
+    labels.clear();
+    for (const extension of init.extensions.allExtensions) {
+      const { contributes = {} } = extension;
+      for (const cmd of many(contributes.commands)) enablement.set(cmd.command, cmd.enablement);
+      for (const entry of many(contributes.submenus)) {
+        const label = entry.label?.value ?? entry.label;
+        if (typeof label === 'string') labels.set(entry.id, { title: label, ...codicon(entry.icon) });
+      }
+      for (const [name, entries] of Object.entries(contributes.menus ?? {})) {
+        const allowed = allowedEntries(name, many(entries), extension);
+        if (!allowed.length) continue;
+        if (!menus.has(name)) menus.set(name, []);
+        menus.get(name).push(...allowed);
+      }
     }
-    for (const [name, entries] of Object.entries(contributes.menus ?? {})) {
-      const allowed = allowedEntries(name, many(entries), extension);
-      if (!allowed.length) continue;
-      if (!menus.has(name)) menus.set(name, []);
-      menus.get(name).push(...allowed);
-    }
+    nestMenus(menus, labels);
   }
-  nestMenus(menus, labels);
+  collect();
   let shareProviderCount = 0, asksForFormatters;
   enablement.set('workbench.action.share', 'shareProviderCount > 0');
   enablement.set('testing.configureProfile', 'testing.hasConfigurableProfile');
@@ -134,9 +139,10 @@ export function createMenus({ contributedCommands, init, workspace = init.worksp
     return parts.every(expression) ? ContextKeyExpr.and(...parts.map(expression)) : null;
   }
   const { allExtensions } = init.extensions;
-  const bindings = extensionShortcuts(canShare(allExtensions) ? [shareShortcut, ...allExtensions] : allExtensions, shortcutCondition);
-  const cellKeys = Object.fromEntries([notebookMenus.cell, interactiveMenus.cell, cellRun].map(name =>
+  const shortcuts = () => extensionShortcuts(canShare(allExtensions) ? [shareShortcut, ...allExtensions] : allExtensions, shortcutCondition);
+  const keysOfCells = () => Object.fromEntries([notebookMenus.cell, interactiveMenus.cell, cellRun].map(name =>
     [name, cellDependencies(menus, enablement, expression, name)]));
+  let bindings = shortcuts(), cellKeys = keysOfCells();
   const runKeys = book => book.menus.cell === notebookMenus.cell ? cellKeys[cellRun] : undefined;
   // What only the window knows. It hears which names matter here, and sends
   // their values when they change. Keys are different, see open-conditions.mjs.
@@ -536,6 +542,16 @@ export function createMenus({ contributedCommands, init, workspace = init.worksp
     },
     /** The names that the entries of a place ask for, or nothing if it has no entries. */
     placeKeys: name => cellDependencies(menus, enablement, expression, name),
+    /** There are more extensions, with these commands. */
+    add(more) {
+      for (const { id, title } of more) commands.set(id, title);
+      collect();
+      bindings = shortcuts();
+      cellKeys = keysOfCells();
+      hasAsked = false;
+      asksForFormatters = undefined;
+      refresh();
+    },
     place: (name, values) => menus.has(name) ? refresh(undefined, { name, values }) : [],
     hasTimeline: menus.has('timeline/title') || menus.has('timeline/item/context'),
     /** What a list can offer: the entries that can run now. */

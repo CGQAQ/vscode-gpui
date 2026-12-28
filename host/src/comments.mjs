@@ -52,8 +52,8 @@ async function load(root, parts, budget) {
   if (!errors.length) return syntax(data);
 }
 
-async function contributions(extensions) {
-  const files = new Map(), declarations = new Map();
+async function contributions(extensions, declarations = new Map()) {
+  const files = new Map();
   const budget = { input: 16 * 1024 * 1024 };
   for (const extension of extensions) {
     const location = extension.extensionLocation;
@@ -97,6 +97,14 @@ export async function createLanguageSyntax(extensions, languages, send, changed 
     if (!isDeepStrictEqual(old?.rules, next.rules)) send({ type: 'languageRules', languageId, rules: next.rules });
   }
   return {
+    /** Languages of extensions that came later, and what they add to others. */
+    async add(list) {
+      await contributions(list, defaults);
+      for (const { contributes } of list) for (const { id } of [contributes?.languages ?? []].flat()) {
+        update(id);
+        changed(id);
+      }
+    },
     get: language => current.get(language)?.comments,
     rules: language => current.get(language)?.rules,
     languages: () => [...current.keys()],

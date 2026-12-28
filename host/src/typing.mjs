@@ -6,9 +6,10 @@ export const overridable = new Set([
 
 export function createTyping({ extensions, commands, activate, execute, contributed, send }) {
   // An extension may wait for the first key before it starts.
-  const waiting = new Set(extensions.flatMap(extension => extension.activationEvents ?? [])
+  const wanted = list => list.flatMap(extension => extension.activationEvents ?? [])
     .filter(event => event.startsWith('onCommand:')).map(event => event.slice('onCommand:'.length))
-    .filter(id => overridable.has(id)));
+    .filter(id => overridable.has(id));
+  const waiting = new Set(wanted(extensions));
   let published = '', changed;
   let queue = Promise.resolve();
 
@@ -34,6 +35,11 @@ export function createTyping({ extensions, commands, activate, execute, contribu
   }
 
   return {
+    /** Extensions that came later. */
+    add(list) {
+      for (const id of wanted(list)) waiting.add(id);
+      publish();
+    },
     publish,
     /** Whether an extension answers this command in place of the editor. */
     owns: id => overridable.has(id) && commands.has(id),

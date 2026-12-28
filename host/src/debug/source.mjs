@@ -70,12 +70,13 @@ const mimes = new Map(Object.entries({
 
 export function debugSources({ docs, send, request, extensions, folders, sessions, setting }) {
   const modes = new Map(mimes);
-  for (const extension of extensions) {
-    for (const mode of extension.contributes?.languages ?? []) {
+  function add(list) {
+    for (const extension of list) for (const mode of extension.contributes?.languages ?? []) {
       if (typeof mode?.id !== 'string' || !Array.isArray(mode.mimetypes)) continue;
       for (const mime of mode.mimetypes) if (typeof mime === 'string') modes.set(mime.toLowerCase(), mode.id);
     }
   }
+  add(extensions);
 
   async function load(session, { source, uri, title }) {
     const { sourceReference } = source;
@@ -145,7 +146,7 @@ export function debugSources({ docs, send, request, extensions, folders, session
   }
 
   return {
-    revealSource, openPrinted,
+    add, revealSource, openPrinted,
     createLoadedSources: session => loadedSources({ session, docs, send, request, load, sourceInfo, folders }),
   };
 }

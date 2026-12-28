@@ -1,6 +1,7 @@
 //! Commands that change installed extensions or copy something about them.
 use super::*;
 use crate::document::Stamp;
+use installs::{GO_ON, RESTARTS};
 
 pub(in crate::workbench) const ENABLE_ALL: &str = "workbench.extensions.action.enableAll";
 pub(in crate::workbench) const ENABLE_HERE: &str = "workbench.extensions.action.enableAllWorkspace";
@@ -166,9 +167,10 @@ impl Workbench {
 
     /// Ask once before all installed extensions start or stop loading.
     fn request_all(&mut self, enabled: bool, w: &mut Window, cx: &mut Context<Self>) {
+        let joins = enabled && self.takes_extensions();
         if self.disable_extensions
             || self.gallery.installing.is_some()
-            || !self.can_turn_extensions(cx)
+            || !(joins || self.can_turn_extensions(cx))
         {
             return;
         }
@@ -203,7 +205,8 @@ impl Workbench {
             "The packages and their settings stay installed."
         };
         let detail = format!(
-            "{text} The extension host will restart and close its panels and terminals.\n\n{}",
+            "{text} {}\n\n{}",
+            if joins { GO_ON } else { RESTARTS },
             listed(&ids)
         );
         let revision = self.folder_changes.revision;

@@ -1,0 +1,5 @@
+{
+  "name": "web", "publisher": "late", "version": "1.0.0", "engines": { "vscode": "*" }, "browser": "extension.js",
+  "activationEvents": ["*"],
+  "contributes": { "commands": [{ "command": "web.calls", "title": "Calls" }] }
+}

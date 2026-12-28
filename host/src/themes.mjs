@@ -152,27 +152,30 @@ function draftKind(type, colors) {
 
 export function createThemes({ extensions, ext, settings, send, semanticTokens, open }) {
   const items = [];
-  declareTokens(extensions, text => send({ type: 'output', text }));
-  for (const extension of extensions) {
-    const entries = extension.contributes?.themes;
-    if (!Array.isArray(entries)) continue;
-    const root = extension.extensionLocation.fsPath;
-    for (const entry of entries) {
-      try {
-        const kind = kinds.get(entry?.uiTheme);
-        const label = entry?.label || entry?.id;
-        const id = entry?.id || label;
-        if (!kind || typeof label !== 'string' || typeof id !== 'string') throw new Error('Invalid theme contribution');
-        const theme = { id, label, kind, source: extension.identifier.value, colors: Object.create(null), tokens: Object.create(null) };
-        selectors.set(theme, []);
-        semantics.set(theme, []);
-        readTheme(root, resolve(root, entry.path), theme);
-        items.push(theme);
-      } catch (error) {
-        send({ type: 'output', text: extension.identifier.value + ' theme: ' + error.message });
+  function add(list) {
+    declareTokens(list, text => send({ type: 'output', text }));
+    for (const extension of list) {
+      const entries = extension.contributes?.themes;
+      if (!Array.isArray(entries)) continue;
+      const root = extension.extensionLocation.fsPath;
+      for (const entry of entries) {
+        try {
+          const kind = kinds.get(entry?.uiTheme);
+          const label = entry?.label || entry?.id;
+          const id = entry?.id || label;
+          if (!kind || typeof label !== 'string' || typeof id !== 'string') throw new Error('Invalid theme contribution');
+          const theme = { id, label, kind, source: extension.identifier.value, colors: Object.create(null), tokens: Object.create(null) };
+          selectors.set(theme, []);
+          semantics.set(theme, []);
+          readTheme(root, resolve(root, entry.path), theme);
+          items.push(theme);
+        } catch (error) {
+          send({ type: 'output', text: extension.identifier.value + ' theme: ' + error.message });
+        }
       }
     }
   }
+  add(extensions);
   const value = key => {
     const { workspace, userLocal } = settings.configuration;
     return workspace.getValue(key) ?? userLocal.getValue(key);
@@ -206,6 +209,14 @@ export function createThemes({ extensions, ext, settings, send, semanticTokens, 
       activeId = item?.id ?? defaultId;
       const kind = item?.kind ?? shown ?? 'dark';
       if (kind !== 'dark') await ext.ExtHostTheming.$onColorThemeChange(kind);
+      if (applyRules()) semanticTokens.refresh();
+    },
+    /** Themes of extensions that came later. */
+    add(list) {
+      const before = items.length;
+      add(list);
+      if (items.length > before) this.publish();
+      // They can name kinds of tokens for all themes.
       if (applyRules()) semanticTokens.refresh();
     },
     publish() { send({ type: 'themes', items, selected }); },

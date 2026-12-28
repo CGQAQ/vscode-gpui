@@ -918,6 +918,8 @@ export const probes = [
     'Verified the menus of the Extensions view, of extensions in it, on their page and among the running ones, with what extensions add.'],
   ['extensions', 'EXTENSION_UPDATES', 'smoke/extension_updates.rs',
     'Verified extensions that update themselves after a check, with a delay and a restart that the user decides, pre-releases, certain versions and downloaded packages.'],
+  ['extensions', 'LATE_EXTENSIONS', 'smoke/late_extensions.rs',
+    'Verified a new extension and one that is turned on again while the others run and tests hold back a restart, and one that needs the restart.'],
   ['extensions', 'EXTENSION_NEEDS', 'smoke/extension_needs.rs',
     'Verified missing dependencies, trusted publishers, links that extensions open after a question, and extensions that go together.'],
   ['extensions', 'EXTENSION_PAGE', 'smoke/extension_page.rs',

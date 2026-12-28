@@ -7,6 +7,7 @@ use anyhow::{Context as _, Result, ensure};
 use installed::channels::Wish;
 use std::collections::BTreeSet;
 use there::{Aim, Own, Prepare, Sides};
+mod arrivals;
 mod asked;
 mod profiles;
 mod rollback;
@@ -16,6 +17,7 @@ pub(super) mod there;
 mod uninstall;
 mod updates;
 mod versions;
+pub(super) use arrivals::{GO_ON, RESTARTS, TurnedOn};
 pub(super) use asked::Answer;
 pub(super) use profiles::PROFILES;
 pub(super) use versions::VersionMenu;
@@ -371,10 +373,11 @@ impl Workbench {
             );
             return;
         }
-        if !self.can_restart_host(cx) {
+        let updates = self.is_anywhere(&label);
+        if !(self.takes_extensions() && !updates) && !self.can_restart_host(cx) {
             return;
         }
-        let what = match self.is_anywhere(&label) {
+        let what = match updates {
             true => "Updating",
             false => "Installing",
         };
@@ -393,6 +396,7 @@ impl Workbench {
         let workspace = project.description();
         let paths = self.installed.clone();
         let session = self.session_ids();
+        let takes = self.takes_extensions();
         let session_paths = self.extension_paths.clone();
         let Question {
             ask,
@@ -512,9 +516,9 @@ impl Workbench {
                     }
                     None => (format!("{verb} for {destination}"), format!(
                         "{reason}{new}Changes apply to {scope}.\n\n{}\n\nEnabled packages can run as your user whenever you reopen {workspace}. \
-                         Continue only if you trust all publishers and this folder. \
-                         The extension host will restart and close its panels and terminals.",
-                        plan.summary()
+                         Continue only if you trust all publishers and this folder. {}",
+                        plan.summary(),
+                        if takes && plan.update_count() == 0 { GO_ON } else { RESTARTS }
                     )),
                 };
                 let prompt = cx.update(|w, cx| {
@@ -586,6 +590,22 @@ impl Workbench {
 
     pub(super) fn test_install(
         &mut self,
+        plan: Plan,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<()> {
+        if !self.can_join(&plan) {
+            return self.test_with_restart(plan, w, cx);
+        }
+        let next = plan.candidate(&self.workspace.project.profile()?, &self.gallery.profile)?;
+        let paths = plan.arrivals().map(|(_, path)| path.to_owned()).collect();
+        self.join_packages(paths, w, cx)?;
+        self.await_install(plan, next, Task::ready(()), cx);
+        Ok(())
+    }
+
+    fn test_with_restart(
+        &mut self,
         mut plan: Plan,
         w: &mut Window,
         cx: &mut Context<Self>,
@@ -608,14 +628,29 @@ impl Workbench {
         if !started {
             return Ok(());
         }
-        let timeout = cx.spawn_in(w, async move |this, cx| {
+        let timeout = self.install_timeout(w, cx);
+        self.await_install(plan, next, timeout, cx);
+        Ok(())
+    }
+
+    fn install_timeout(&self, w: &mut Window, cx: &mut Context<Self>) -> Task<()> {
+        cx.spawn_in(w, async move |this, cx| {
             cx.background_executor()
                 .timer(Duration::from_secs(30))
                 .await;
             let _ = this.update_here(cx, |app, w, cx| {
                 app.finish_install(None, w, cx);
             });
-        });
+        })
+    }
+
+    fn await_install(
+        &mut self,
+        plan: Plan,
+        next: installed::profiles::Selection,
+        timeout: Task<()>,
+        cx: &mut Context<Self>,
+    ) {
         self.gallery.installing = Some(if plan.update_count() > 1 {
             format!("extensions for {}", self.gallery.profile.scope())
         } else {
@@ -627,7 +662,6 @@ impl Workbench {
             _timeout: timeout,
         });
         cx.notify();
-        Ok(())
     }
 
     // Return true if we replaced the host. Do not process the old host's event.
@@ -756,18 +790,19 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let path = self.installed_package(id).cloned();
+        let far = path.is_none() && self.turns_there(id);
+        let enabled = self.explicitly_disabled(id);
+        let joins = enabled && path.is_some() && self.takes_extensions();
         if self.disable_extensions
             || self.gallery.installing.is_some()
-            || !self.can_turn_extensions(cx)
+            || !(joins || self.can_turn_extensions(cx))
         {
             return;
         }
-        let path = self.installed_package(id).cloned();
-        let far = path.is_none() && self.turns_there(id);
         if path.is_none() && !self.is_bundled(id) && !far {
             return;
         }
-        let enabled = self.explicitly_disabled(id);
         let action = if enabled { "Enable" } else { "Disable" };
         let what = match (far, enabled) {
             (true, true) => {
@@ -782,8 +817,7 @@ impl Workbench {
             (_, true) => "This extension and any extensions that require it can run as your user.".to_owned(),
             _ => "The package and settings will stay installed. Extensions that require it will also stop loading.".to_owned(),
         };
-        let detail =
-            format!("{what} The extension host will restart and close its panels and terminals.");
+        let detail = format!("{what} {}", if joins { GO_ON } else { RESTARTS });
         let before = path.as_deref().and_then(document::Stamp::read);
         let bundled = id.to_owned();
         let revision = self.folder_changes.revision;
@@ -851,9 +885,10 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<()> {
+        let joins = enabled && bundled.is_empty() && self.takes_extensions();
         if self.disable_extensions
             || self.gallery.installing.is_some()
-            || !self.can_turn_extensions(cx)
+            || !(joins || self.can_turn_extensions(cx))
         {
             return Ok(());
         }
@@ -897,7 +932,9 @@ impl Workbench {
             return Err(error);
         }
         self.gallery.profile = approval;
-        if !self.start_host(w, cx) {
+        if joins {
+            self.turn_on(&ids, next, w, cx);
+        } else if !self.start_host(w, cx) {
             // Synchronous launch failure leaves the old host running.
             installed::enablement::change_all(&dir, &next, &ids, !enabled)?;
             self.gallery.profile.replace(&workspace, &active)?;

@@ -51,11 +51,20 @@ export function settingRegistry(manifests, defaults) {
   for (const key of Object.keys(defaults)) if (!OVERRIDE_PROPERTY_REGEX.test(key) && !scopes.has(key)) scopes.set(key, 'window');
   // VS Code has more settings than the ones that are known here.
   const families = new Set(['codeGPUI', ...[...scopes.keys()].map(key => key.split('.')[0])]);
-  declaredSettings(manifests, new Set(core.map(([key]) => key)), (key, schema, scope) => {
-    scopes.set(key, scope);
-    defaults[key] = schema.default === undefined ? emptyValue(schema.type) : schema.default;
-  });
-  return { usual, scopeOf: key => scopes.get(key), exists: key => scopes.has(key) || families.has(key.split('.')[0]) };
+  const taken = new Set(core.map(([key]) => key));
+  /** Returns the names of the settings that these extensions bring. */
+  function add(manifests) {
+    const added = [];
+    declaredSettings(manifests, taken, (key, schema, scope) => {
+      scopes.set(key, scope);
+      defaults[key] = schema.default === undefined ? emptyValue(schema.type) : schema.default;
+      added.push(key);
+    });
+    for (const key of added) taken.add(key);
+    return added;
+  }
+  add(manifests);
+  return { usual, add, scopeOf: key => scopes.get(key), exists: key => scopes.has(key) || families.has(key.split('.')[0]) };
 }
 
 /** The settings that a file may have. Names that nobody knows stay. */

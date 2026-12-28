@@ -364,7 +364,7 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
   const documentColors = createDocumentColors({ ...context, configuration });
   const grammars = createGrammars(extensions);
   const semanticTokens = createSemanticTokens({ ...context, configuration, grammars });
-  const { scopes: syntaxScopes, kinds: tokenKinds, ...syntaxTokens } = createSyntaxTokens({
+  const { scopes: syntaxScopes, kinds: tokenKinds, renew: renewLanguages, ...syntaxTokens } = createSyntaxTokens({
     request, languages, extensions, grammars, configuration,
     model(uri) {
       if (uri.scheme !== 'file') return texts.get(keyOf(uri)) ?? cellDocument?.(uri);
@@ -1313,6 +1313,11 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
     save, open, completions, inline, signatures, documentSymbols, workspaceSymbols,
     documentColors,
     semanticTokens, unpairedBrackets, inspectTokens, logGrammars: grammars.log,
+    /** The colors of languages that came later. */
+    renewGrammars() {
+      renewLanguages();
+      grammars.renew();
+    },
     folding, codeLenses, syntaxScopes,
     selectionRanges, inlayHints, documentHighlights, documentLinks, snippetCommands, language, cancelLookup, stopLookup, hovers, codeActions, hierarchies, renameSuggestions, linkedEditing, api, runApi,
     cancelQueries() {

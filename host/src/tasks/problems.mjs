@@ -269,5 +269,7 @@ export function createProblemMatchers({ workspace, extensions, diagnostics, isOp
   make.named = allMatchers;
   /** A task can have more to say about a file once it is closed. */
   make.closed = path => closed.fire({ uri: fileUri(path) });
+  /** Those of extensions that came later. */
+  make.add = list => registerMatchers(list, warn, []);
   return make;
 }

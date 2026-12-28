@@ -18,7 +18,17 @@ If the extension needs others, a question lists them before they are downloaded.
 
 The new package replaces the old one only after the extension host has loaded it. If that fails, the old one stays.
 
-Changing extensions restarts the extension host. This closes its pages and its terminals. Save custom editors, and stop tasks, notebook cells and programs that you debug first.
+## When extensions restart
+
+A new extension starts at once, and so does one that you turn on. The others keep running, with their pages and terminals, and your tasks, tests and programs that you debug go on too.
+
+In these cases, all extensions restart. This closes their pages and terminals. Save custom editors, and stop tasks, notebook cells and programs that you debug first.
+
+- You update, disable or uninstall an extension.
+- The new extension adds something that Code GPUI reads only at a start. This is rare. Examples are a language for the app, models, and items in the status bar that its manifest describes. Extensions for the web need this too.
+- The folder is on another computer, is virtual, or is in Restricted Mode, or you use an [extension profile](#share-an-extension-profile).
+
+The question before an installation says which case it is. **Code GPUI** in Output names the reason if a new extension needs the restart.
 
 ## Install from a file
 

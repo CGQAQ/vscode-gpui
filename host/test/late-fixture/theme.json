@@ -1,0 +1,1 @@
+{ "type": "dark", "colors": { "editor.background": "#102030" }, "tokenColors": [{ "scope": "keyword", "settings": { "foreground": "#ff8800" } }] }

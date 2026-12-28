@@ -129,8 +129,8 @@ const targets = new Map([[ConfigurationTarget.USER, 'User Settings'], [Configura
 export function createSettings(workspace, dataDir, defaults, { scopeOf, exists, userFile, userTasks }, report, mode = { trusted: true }) {
   const sharedFile = join(dataDir, 'settings.json');
   const ownFile = userFile || sharedFile;
-  const own = Object.keys(defaults).filter(key => ['application', 'application-machine'].includes(scopeOf(key)));
-  const always = new Set([...applicationKeys, EVERYWHERE, ...own]);
+  const ownKeys = () => Object.keys(defaults).filter(key => ['application', 'application-machine'].includes(scopeOf(key)));
+  const always = new Set([...applicationKeys, EVERYWHERE, ...ownKeys()]);
   let everywhere = always;
   const file = workspace.configuration?.fsPath;
   let folders;
@@ -438,6 +438,17 @@ export function createSettings(workspace, dataDir, defaults, { scopeOf, exists, 
       const old = previous.policy;
       fix(values);
       await publish([[old, values]]);
+    },
+    /** Extensions that came later have settings of their own, and maybe other defaults. */
+    async extend(next) {
+      const before = snapshot(), old = defaults;
+      defaults = next;
+      configuration.defaults = model(next);
+      for (const key of ownKeys()) always.add(key);
+      // What a file with a mistake said before stays.
+      for (const scope of paths.keys()) if (scope !== 'application') try { load(scope, path => readable(path).raw); } catch { /* It was reported before. */ }
+      const after = snapshot();
+      await publish([[old, next], ...[...after.keys()].map(scope => [before.get(scope), after.get(scope)])]);
     },
     userFile: paths.get('userLocal'),
     /** There is a connection to the files of the other computer. */

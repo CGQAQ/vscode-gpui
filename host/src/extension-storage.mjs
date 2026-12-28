@@ -53,6 +53,8 @@ export function createStorage(stateFile, extensions) {
   }
 
   return {
+    /** Extensions that came later. */
+    add(list) { for (const e of list) installed.set(e.identifier.value, e.version); },
     profile: { selections, watched, list: () => storedKeys(stateFile, installed.keys()) },
     /** Calls `changed` with what another window stores. */
     follow(folder, changed) {

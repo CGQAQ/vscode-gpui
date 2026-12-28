@@ -34,6 +34,11 @@ export function createExtensionRuntime({ extensions, ext, send, report, hosts, i
   // Rejected promises are only counted: extensions often leave them behind.
   const quiet = new Set();
 
+  /** Extensions that came later. */
+  function add(list) {
+    for (const extension of list) registry.set(extension.identifier.value.toLowerCase(), extension);
+  }
+
   /** All about the extensions that started, for the page that lists them. */
   function list() {
     send({
@@ -103,7 +108,7 @@ export function createExtensionRuntime({ extensions, ext, send, report, hosts, i
   }
 
   return {
-    startup,
+    add, startup,
     info() {
       watched = true;
       list();

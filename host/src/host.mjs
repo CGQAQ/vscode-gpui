@@ -54,6 +54,7 @@ import { hierarchyCommands } from './hierarchies.mjs';
 import { createMenus } from './menus.mjs';
 import { createPlaceMenus } from './place-menus.mjs';
 import { createSchemas } from './schemas.mjs';
+import { createWaker } from './arrivals.mjs';
 import { createScriptDebugger, needsScriptDebugger } from './script-debugger.mjs';
 import { createThemes } from './themes.mjs';
 import { createWordSegments } from './word-segments.mjs';
@@ -199,7 +200,7 @@ if (!workspaceArg) throw new Error('Expected a workspace path followed by extens
 const workspace = resolve(workspaceArg);
 const mode = readMode(process.env.CODE_GPUI_RESTRICTED);
 delete process.env.CODE_GPUI_RESTRICTED;
-const { info, inactive, builtins, builtinCommands, preferences, settingDefaults, schemaSources, views, containers, remoteHelp, welcome, guides, viewActions, icons, customEditors, init, far, configuration, languages, modes, storage, settings, profileStorage, followStorage, dataDir } = await setup(workspace, roots, report, mode);
+const { add: addManifests, info, inactive, builtins, builtinCommands, preferences, settingDefaults, schemaSources, views, containers, remoteHelp, welcome, guides, viewActions, icons, customEditors, init, far, configuration, languages, modes, storage, settings, profileStorage, followStorage, dataDir } = await setup(workspace, roots, report, mode);
 
 const toMain = new Emitter();
 const toHost = new Emitter();
@@ -234,7 +235,12 @@ const gate = createGate(mode, { ext, send, git: runsGit(mode) });
 // Those whose tasks, debuggers and the like may start.
 const starters = gate.restricted ? [] : init.extensions.allExtensions;
 const decide = shareRules(message => hosts.tell(message));
-const activate = name => ext.ExtHostExtensionService.$activateByEvent(name, 0);
+const waker = createWaker({ ext, log, folders: () => init.workspace.folders.map(({ uri }) => uri),
+  exists: async uri => existsSync(uri.fsPath), checkExists: (...args) => search.methods.$checkExists(...args) });
+const activate = name => {
+  waker.note(name);
+  return ext.ExtHostExtensionService.$activateByEvent(name, 0);
+};
 const runtime = createExtensionRuntime({ extensions: [...init.extensions.allExtensions, ...gitThere.own], ext, send, report, hosts, idle,
   ask: (...args) => ui.services.MainThreadMessageService.$showMessage(...args) });
 const extensionRequests = createExtensionRequests(request);
@@ -1104,9 +1110,11 @@ metered.start();
 // From now on an error in a callback of one extension, such as a program that
 // can't start, doesn't end the others. A closed pipe means that nobody reads.
 process.on('uncaughtException', error => { if (error?.code !== 'EPIPE') log(error?.stack || error); });
-send({ type: 'ready', extensions: info, inactive, builtins, builtinCommands, preferences, settingDefaults, icons, languages: [...languages], modes,
+/** What the window has to know about all extensions. */
+const tellExtensions = more => send({ type: 'ready', extensions: info, inactive, builtins, builtinCommands, preferences, settingDefaults, icons, languages: [...languages], modes,
   comments: syntax.snapshot('comments'), brackets: syntax.snapshot('brackets'),
-  rules: syntax.snapshot('rules'), locale: hostLanguage() });
+  rules: syntax.snapshot('rules'), locale: hostLanguage(), ...more });
+tellExtensions();
 send({ type: 'notebookFiles', patterns: notebooks.patterns() });
 runtime.announce();
 menus.refresh();
@@ -1129,6 +1137,32 @@ if (!inspected) profiler.watch();
 // From here on, an error that an extension does not catch counts for the
 // extension. It does not end the host for all others.
 catchErrors(process, runtime.quiet);
+
+/**
+ * New extensions and those that the user turned on run at once, and the others
+ * go on. The window hears why, if they have to wait for a restart.
+ */
+async function addExtensions({ roots, ids }) {
+  const { reason, added, list, defaults, ...news } = gate.restricted ? { reason: 'Restricted Mode' } : await addManifests(roots, ids);
+  if (reason) return send({ type: 'extensionsRefused', reason });
+  for (const part of [runtime, snippetFiles, accounts, languageModelTools, editorInsets, notebooks, tasks, terminals, debug, themes]) part.add(list);
+  docs.renewGrammars();
+  const commandsOf = added.flatMap(({ info }) => info.commands);
+  declared.push(...commandsOf.map(({ id }) => id));
+  await syntax.add(list);
+  await ext.ExtHostLanguages.$acceptLanguageIds([...languages]);
+  await settings.extend(defaults);
+  await hosts.add(list);
+  tellExtensions({ ...news, late: true });
+  send({ type: 'notebookFiles', patterns: notebooks.patterns() });
+  menus.add(commandsOf);
+  tellEditorTypes();
+  typing.add(list);
+  lookup.publish();
+  walkthroughs.refresh();
+  docs.semanticTokens.refresh();
+  for (const { description, events } of added) dispatch(waker.wake(description, events));
+}
 
 // Activation can change context keys or even switch editors.
 function menuCommand(resolve) {
@@ -1165,6 +1199,9 @@ async function trusted() {
 }
 
 const events = {
+  addExtensions(event) {
+    dispatch(addExtensions(event).catch(error => send({ type: 'extensionsRefused', reason: error.message })));
+  },
   resolveAuthority(event) { dispatch(authority.resolve(event)); },
   there(event) {
     if (!there) return;

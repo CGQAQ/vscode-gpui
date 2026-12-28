@@ -41,10 +41,7 @@ function localModule(extension, file, folder) {
   }
 }
 
-function registry(extensions, folderOf) {
-  const renderers = new Map();
-  const preloads = [];
-  const owners = new Map();
+function registry(extensions, folderOf, { renderers, preloads, owners } = { renderers: new Map(), preloads: [], owners: new Map() }) {
   for (const extension of extensions) {
     const { notebookRenderer, notebookPreload, notebooks } = extension.contributes ?? {};
     if (Array.isArray(notebooks)) for (const entry of notebooks) owners.set(entry?.type, extension.identifier.value);
@@ -95,10 +92,10 @@ export function createRenderers({ extensions, far = new Map(), files, ext, books
     const known = far.get(identifier.value.toLowerCase());
     return known && URI.parse(known.location, true);
   };
-  const { renderers, preloads, owners } = registry(extensions, folderOf);
+  const known = registry(extensions, folderOf), { renderers, preloads, owners } = known;
   const read = createPageFiles(files);
   const preferred = new Map();
-  const environments = new WeakMap();
+  let environments = new WeakMap();
 
   function environment(book) {
     const kernel = kernels.get(book.kernel);
@@ -238,6 +235,15 @@ export function createRenderers({ extensions, far = new Map(), files, ext, books
     return kernels.has(handle) && send(editorId, undefined, message, (slot, { editors }) =>
       slot.scripts && slot.kernel === handle ? [editors.size > 1 ? editorId ?? undefined : undefined] : []);
   }
-  return { matching, attach, clear, file, receive, service, postKernelMessage,
+  /** Renderers of extensions that came later. Returns whether there are any. */
+  function add(list) {
+    const count = renderers.size + preloads.length;
+    registry(list, folderOf, known);
+    if (renderers.size + preloads.length === count) return false;
+    environments = new WeakMap();
+    return true;
+  }
+
+  return { add, matching, attach, clear, file, receive, service, postKernelMessage,
     prefer: (book, { mime, id }) => preferred.set(key(book, mime), id ?? builtin) };
 }

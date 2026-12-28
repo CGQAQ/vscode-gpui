@@ -1,0 +1,1 @@
+{ "scopeName": "source.late", "patterns": [{ "match": "\\broom\\b", "name": "keyword.control.late" }] }

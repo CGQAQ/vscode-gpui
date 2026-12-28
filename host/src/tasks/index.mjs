@@ -706,6 +706,11 @@ export function createTasks({ ext, menus, activate, resolveInputs, workspace, te
   }
 
   return {
+    /** Extensions that came later. */
+    add(list) {
+      definitions.add(list);
+      matchers.add(list);
+    },
     closed: matchers.closed, choose, runsNoneThere: systems.runsNone, runDebugTask, resolveVariables: systems.resolveVariables, computer,
     /** The button in the status bar while a program waits for its task. */
     cancelProgress(id) {

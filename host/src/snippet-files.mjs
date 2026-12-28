@@ -132,7 +132,7 @@ const rank = ({ kind = SnippetSource.Extension }) => kind;
 export function createSnippetFiles(extensions, own, bundled = [], memory) {
   const contributed = [...bundled.map(item => ({ ...item, id: item.source + '/' + item.languages, languages: new Set(item.languages) })),
     ...contributions(extensions).values()];
-  const budget = allowance();
+  let budget = allowance();
   const ownFiles = own && createOwnSnippets(own, file => load(file, allowance()));
 
   // The snippets that fit a file, of all languages or those that `accepts`.
@@ -162,6 +162,11 @@ export function createSnippetFiles(extensions, own, bundled = [], memory) {
     if (!valid(languageId, 128) || !languageId) return [];
     return find(path, languages => matches(languages, languageId), snippet => [{ ...snippet }], { all });
   }
+  /** Those of extensions that came later. */
+  get.add = list => {
+    contributed.push(...contributions(list).values());
+    budget = allowance();
+  };
   get.hide = (id, on) => memory?.hide(id, on);
   get.use = id => memory?.use(id);
   // What a file can start with, once for each language of a snippet.

@@ -44,15 +44,18 @@ export function createTerminals({ menus, configuration, ext, send, dispatch, wor
   const shells = new Map();
   const profileProviders = new Map();
   const profiles = [];
-  for (const { contributes, identifier } of extensions) {
-    const items = contributes?.terminal?.profiles;
-    if (!Array.isArray(items)) continue;
-    for (const profile of items) {
-      if (typeof profile?.id === 'string' && profile.id && typeof profile.title === 'string') {
-        profiles.push({ id: profile.id, label: profile.title, owner: identifier.value });
+  function add(list) {
+    for (const { contributes, identifier } of list) {
+      const items = contributes?.terminal?.profiles;
+      if (!Array.isArray(items)) continue;
+      for (const profile of items) {
+        if (typeof profile?.id === 'string' && profile.id && typeof profile.title === 'string') {
+          profiles.push({ id: profile.id, label: profile.title, owner: identifier.value });
+        }
       }
     }
   }
+  add(extensions);
   const environment = createTerminalEnvironment({ api, workspace, extensions, storage, log, send, far });
   let sequence = 0;
   let active;
@@ -331,7 +334,7 @@ export function createTerminals({ menus, configuration, ext, send, dispatch, wor
   }
 
   return {
-    task,
+    add, task,
     desktopTask: taskTerminals && createTaskTerminals({ allocate, api, close, emit, start, input, reason: Reason,
       showProblems: () => dispatch(execute('workbench.actions.view.problems')),
       folderOf: task => isMulti(workspace) ? taskFolder(task, workspace)?.name : undefined }),

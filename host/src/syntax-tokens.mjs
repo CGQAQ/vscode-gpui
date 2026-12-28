@@ -76,7 +76,7 @@ function syntaxRuns(rows, source) {
 }
 
 export function createSyntaxTokens({ request, languages, extensions = [], model, grammars, configuration }) {
-  const resolve = languageResolver(languages, extensions);
+  let resolve = languageResolver(languages, extensions);
 
   async function compute(source, name, position) {
     if (typeof name !== 'string' || !name || name.length > 256) return;
@@ -99,6 +99,8 @@ export function createSyntaxTokens({ request, languages, extensions = [], model,
   }
 
   return {
+    /** The names of languages again, because there are more extensions. */
+    renew() { resolve = languageResolver(languages, extensions); },
     async scopes(name, source) {
       if (typeof name === 'string' && name && name.length <= 64 && validSource(source)) {
         return grammars.tokenize(resolve(name), source, undefined, undefined, true);

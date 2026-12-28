@@ -32,7 +32,7 @@ impl Workbench {
 
     /// What would get lost if the extensions restarted now.
     pub(super) fn hindrance(&self) -> Option<(&'static str, &'static str)> {
-        if self.gallery.pending_install.is_some() {
+        if self.gallery.pending_install.is_some() || self.gallery.turned_on.is_some() {
             return Some(("info", "Wait for the pending extension install to finish."));
         }
         if self.tasks.busy()
@@ -379,6 +379,7 @@ impl Workbench {
         self.host_task = None;
         self.clear_host(window, cx);
         self.gallery.disabled = disabled;
+        self.gallery.turned_on = None;
         self.gallery.rules.refused = refused;
         self.host = Some(host);
         self.mount(false, window, cx);
@@ -1154,11 +1155,15 @@ impl Workbench {
                 inactive,
                 modes,
                 locale,
+                late,
             } => {
                 if self.finish_install(Some((&extensions, &inactive)), window, cx) {
                     return Ok(());
                 }
-                self.developer.marks.set(developer::startup::READY);
+                self.finish_turning_on();
+                if !late {
+                    self.developer.marks.set(developer::startup::READY);
+                }
                 if let Some(host) = &mut self.host {
                     host.publish_roots(&extensions);
                 }
@@ -1173,24 +1178,26 @@ impl Workbench {
                 self.bracket_pairs = brackets;
                 self.language_rules.set(rules);
                 self.brackets.forget_rules();
-                if self.side_visible(Sidebar::Git)
-                    || self.inner_open(view_locations::Inner::Repositories)
-                {
-                    self.send(json!({"type":"scm", "op":"open"}));
+                let count = extensions.len();
+                if late {
+                    self.log(format!("{count} extension(s) run now."));
+                } else {
+                    if self.side_visible(Sidebar::Git)
+                        || self.inner_open(view_locations::Inner::Repositories)
+                    {
+                        self.send(json!({"type":"scm", "op":"open"}));
+                    }
+                    if self.side_visible(Sidebar::Testing) {
+                        self.test_action("open", None, cx);
+                    }
+                    self.greet_shells(cx);
+                    self.tell_usual_shell(true, cx);
+                    self.log(format!("Extension host started with {count} extension(s)."));
+                    self.tell_pieces();
                 }
-                if self.side_visible(Sidebar::Testing) {
-                    self.test_action("open", None, cx);
-                }
-                self.greet_shells(cx);
-                self.tell_usual_shell(true, cx);
-                self.log(format!(
-                    "Extension host started with {} extension(s).",
-                    extensions.len()
-                ));
                 self.extensions = extensions;
                 self.open_waiting_links(cx);
                 self.tools_get_host();
-                self.tell_pieces();
                 self.builtin_commands = builtin_commands;
                 self.set_contributed_preferences(preferences,cx);
                 if self.settings.defaults != setting_defaults {
@@ -1201,12 +1208,13 @@ impl Workbench {
                     self.filter(cx)
                 }
             }
+            Event::ExtensionsRefused { reason } => self.extensions_refused(&reason, window, cx),
             Event::TestsEnded { code } => self.end_tests(Some(code), cx),
             Event::Stopped if self.develops() && crate::cli::session().develop.tests.is_some() => {
                 self.end_tests(None, cx);
             }
             Event::Stopped => {
-                if self.finish_install(None, window, cx) {
+                if self.finish_install(None, window, cx) || self.restart_for_turned_on(window, cx) {
                     return Ok(());
                 }
                 let incomplete = self.tabs.iter().any(|t| t.binary().is_some_and(|e| e.dirty && !e.backed_up));

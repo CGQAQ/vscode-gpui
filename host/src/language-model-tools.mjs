@@ -62,14 +62,17 @@ export function createLanguageModelTools({ ext, activate, extensions, ui, report
   let context, enabled = false, stopped = false, published = [];
   // Native progress handles are u64. The normal API allocates from zero.
 
-  for (const extension of extensions) {
-    if (extension.isBuiltin) continue;
-    owners.set(extension.identifier.value.toLowerCase(), extension);
-    for (const tool of array(extension.contributes?.languageModelTools)) {
-      const entry = contribution(extension, tool, false);
-      if (entry && !tools.has(entry.data.id)) tools.set(entry.data.id, entry);
+  function add(list) {
+    for (const extension of list) {
+      if (extension.isBuiltin) continue;
+      owners.set(extension.identifier.value.toLowerCase(), extension);
+      for (const tool of array(extension.contributes?.languageModelTools)) {
+        const entry = contribution(extension, tool, false);
+        if (entry && !tools.has(entry.data.id)) tools.set(entry.data.id, entry);
+      }
     }
   }
+  add(extensions);
 
   function publish() {
     if (stopped) return;
@@ -202,7 +205,7 @@ export function createLanguageModelTools({ ext, activate, extensions, ui, report
     },
   };
   return {
-    service, refresh,
+    add, service, refresh,
     shutdown() {
       stopped = true;
       for (const call of calls.values()) call.source.cancel();

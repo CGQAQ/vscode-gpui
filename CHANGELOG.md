@@ -1,5 +1,15 @@
 # Milestones
 
+## 0.818.0
+
+A new extension [starts at once](docs/install-extensions.md#when-extensions-restart), and the others keep running. Until now, each installation restarted all extensions and closed their pages and terminals.
+
+- The same goes for an extension that you turn on again, and for those that need it.
+- You can install and enable extensions while a task, a test or a debugger runs.
+- Its commands, views, settings, languages, themes, snippets, tasks, debuggers and notebooks are there right away. If it waits for something that has already happened, such as an open file of a language, it starts.
+- Other extensions hear about it with `vscode.extensions.onDidChange`, which never fired before.
+- A few kinds of extensions still need the restart, and so do updates and extensions that you disable or uninstall. The question before an installation says so.
+
 ## 0.817.0
 
 You can edit what an extension proposes [in the comparison](docs/comparisons.md#edit-both-sides) before you accept it. Claude Code, for example, shows a change of a file this way and asks what to do.

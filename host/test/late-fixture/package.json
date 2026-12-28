@@ -1,0 +1,29 @@
+{
+  "name": "guest", "displayName": "Guest", "publisher": "late", "version": "1.0.0", "engines": { "vscode": "*" }, "main": "extension.js",
+  "activationEvents": ["onLanguage:late"],
+  "contributes": {
+    "commands": [{ "command": "guest.hello", "title": "Hello", "category": "Guest", "icon": "$(guest-face)", "enablement": "!guest.off" }],
+    "keybindings": [{ "command": "guest.hello", "key": "ctrl+alt+h", "when": "editorTextFocus" }],
+    "menus": { "editor/title": [{ "command": "guest.hello", "group": "navigation", "when": "resourceLangId == late" }],
+      "editor/context": [{ "submenu": "guest.more" }], "guest.more": [{ "command": "guest.hello" }] },
+    "submenus": [{ "id": "guest.more", "label": "More of Guest" }],
+    "icons": { "guest-face": { "description": "A face", "default": "smiley" } },
+    "viewsContainers": { "activitybar": [{ "id": "guests", "title": "Guests", "icon": "$(smiley)" }] },
+    "views": { "guests": [{ "id": "guest.tree", "name": "Rooms" }], "explorer": [{ "id": "guest.files", "name": "Guest Files", "when": "guest.shown" }] },
+    "viewsWelcome": [{ "view": "guest.files", "contents": "No guest yet." }],
+    "configuration": { "title": "Guest", "properties": { "late.size": { "type": "number", "default": 7, "description": "The size." } } },
+    "configurationDefaults": { "[late]": { "editor.tabSize": 3 } },
+    "languages": [{ "id": "late", "extensions": [".late"], "aliases": ["Late"], "configuration": "language.json", "mimetypes": ["text/x-late"] }],
+    "grammars": [{ "language": "late", "scopeName": "source.late", "path": "syntaxes/late.json" }],
+    "snippets": [{ "language": "late", "path": "snippets.json" }],
+    "themes": [{ "id": "Guest Dark", "label": "Guest Dark", "uiTheme": "vs-dark", "path": "theme.json" }],
+    "customEditors": [{ "viewType": "guest.picture", "displayName": "Guest Picture", "selector": [{ "filenamePattern": "*.guest" }] }],
+    "notebooks": [{ "type": "guest-book", "displayName": "Guest Book", "selector": [{ "filenamePattern": "*.guestbook" }] }],
+    "debuggers": [{ "type": "guest", "label": "Guest", "languages": ["late"] }],
+    "breakpoints": [{ "language": "late" }],
+    "taskDefinitions": [{ "type": "guest", "required": ["room"], "properties": { "room": { "type": "string" } } }],
+    "problemMatchers": [{ "name": "guest", "owner": "guest", "fileLocation": "absolute", "pattern": { "regexp": "^(.*):(\\d+): (.*)$", "file": 1, "line": 2, "message": 3 } }],
+    "terminal": { "profiles": [{ "id": "guest.shell", "title": "Guest Shell" }] },
+    "walkthroughs": [{ "id": "tour", "title": "A Tour", "description": "Look around.", "steps": [{ "id": "one", "title": "Say hello", "description": "[Hello](command:guest.hello)", "media": { "markdown": "tour.md" } }] }]
+  }
+}

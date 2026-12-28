@@ -119,7 +119,7 @@ Extensions get the whole module `vscode` of version 1.150.0. Every call that isn
 | Dialogs | On macOS and Linux, they show neither a title nor the kinds of files |
 | Pages with a debugger | [`debugWebviews` and `debugWebWorkerHost`](../docs/extension-development.md#what-is-missing) do nothing |
 | Terminals | The Command Prompt of Windows has no shell integration, as in VS Code. `creationOptions.env` of the user's own terminals is left out |
-| `extensions.onDidChange` | Never fires. The extensions start again instead |
+| `extensions.onDidChange` | Fires for extensions that the user installs or turns on. After an update, or without one of them, [all start again](../docs/install-extensions.md#when-extensions-restart) |
 | Settings | Names with `password`, `token` and the like are not on the Settings page. They work in the file |
 | Icons | `contributes.icons` can have 2,048 icons in all extensions together |
 | Shortcuts | Keys by their place, such as `[KeyA]`, don't work |

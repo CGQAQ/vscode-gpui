@@ -8,12 +8,12 @@ const added = {
 };
 
 export function extensionRows(places, extensions) {
-  const locations = new Map(extensions.map(e => [e.identifier.value.toLowerCase(), e.extensionLocation]));
+  const locationOf = id => extensions.find(e => e.identifier.value.toLowerCase() === id.toLowerCase())?.extensionLocation;
   places.add('extension/context', ({ id, version, link, contributes = [], known }) => id ? {
     values: {
       ...known, extension: id, extensionHasGalleryLink: !!link,
       ...Object.fromEntries(Object.entries(added).map(([name, point]) => [name, contributes.includes(point)])),
     },
-    args: [id, { id, version, location: locations.get(id.toLowerCase()), galleryLink: link }],
+    args: [id, { id, version, location: locationOf(id), galleryLink: link }],
   } : undefined).fix([{}]);
 }

@@ -45,8 +45,8 @@ export function createDebug({ ext, extensions, configuration, docs, computer = h
   const visualizers = debugVisualizers({ api, extensions, menus, request, activate, dispatch, send, report });
   const contributions = extensions.flatMap(item => item.contributes?.debuggers || []);
   // The extension host names them a little later, and a program can start before.
-  const types = new Set(contributions.filter(item => item.type && (item.label || item.program || item.runtime))
-    .map(item => item.type));
+  const typesOf = list => list.filter(item => item.type && (item.label || item.program || item.runtime)).map(item => item.type);
+  const types = new Set(typesOf(contributions));
   /** A debugger can have a condition. */
   const isOn = item => menus.taskEnabled(item.when);
   const factories = new Map();
@@ -77,8 +77,9 @@ export function createDebug({ ext, extensions, configuration, docs, computer = h
     choices, chosen: showLaunch });
   const modes = breakpointModes(publish);
   const scripts = loadedScripts(sessions, publish);
+  const stopping = extensions.flatMap(item => item.contributes?.breakpoints || []);
   const files = windowPoints({
-    contributions: extensions.flatMap(item => item.contributes?.breakpoints || []), debuggers: contributions, menus, breakpoints,
+    contributions: stopping, debuggers: contributions, menus, breakpoints,
     active: () => active, change, sync, group: bp => pointGroup(bp),
     changedSource: path => track(Promise.all([...sessions.values()].map(session => sync(session, path, true)))), resend: () => track(resend()), notify: notifyPoints, publish,
   });
@@ -940,6 +941,16 @@ export function createDebug({ ext, extensions, configuration, docs, computer = h
   commands.set('repl.action.copyAll', () => publish({ kind: 'copyConsole' }));
 
   return {
+    /** Debuggers of extensions that came later. */
+    add(list) {
+      const more = list.flatMap(item => item.contributes?.debuggers || []);
+      contributions.push(...more);
+      for (const type of typesOf(more)) types.add(type);
+      stopping.push(...list.flatMap(item => item.contributes?.breakpoints || []));
+      sources.add(list);
+      files.refreshLanguages();
+      if (more.length) dispatch(showLaunch());
+    },
     action, commands, refreshLanguages: files.refreshLanguages,
     /** The user wrote this configuration into a shortcut, so no question comes. */
     startWritten: ({ config, noDebug }) => launch(config, noDebug, undefined, true),

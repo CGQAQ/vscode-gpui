@@ -17,19 +17,22 @@ export function taskDefinitions(extensions, report) {
     if (!told.has(text)) report(text);
     told.add(text);
   }
-  for (const { identifier, contributes } of extensions) for (const item of many(contributes?.taskDefinitions)) {
-    if (typeof item?.type !== 'string' || !item.type) {
-      tell(identifier.value + ': `contributes.taskDefinitions` has an entry without a `type`.');
-      continue;
+  function add(list) {
+    for (const { identifier, contributes } of list) for (const item of many(contributes?.taskDefinitions)) {
+      if (typeof item?.type !== 'string' || !item.type) {
+        tell(identifier.value + ': `contributes.taskDefinitions` has an entry without a `type`.');
+        continue;
+      }
+      kinds.set(item.type, item);
+      // The parser of tasks.json asks here. Where a kind can run is decided later.
+      TaskDefinitionRegistry.taskTypes[item.type] = {
+        extensionId: identifier.value, taskType: item.type, required: many(item.required), properties: item.properties ?? {},
+      };
     }
-    kinds.set(item.type, item);
-    // The parser of tasks.json asks here. Where a kind can run is decided later.
-    TaskDefinitionRegistry.taskTypes[item.type] = {
-      extensionId: identifier.value, taskType: item.type, required: many(item.required), properties: item.properties ?? {},
-    };
   }
+  add(extensions);
   return {
-    kinds, tell,
+    add, kinds, tell,
     /** The definition with what belongs to it, or nothing if something is missing. */
     complete(definition) {
       const { type } = definition, { properties, required } = kinds.get(type) ?? {};

@@ -80,12 +80,13 @@ export function walkthroughs(entries, { id: owner, root, icon, source, label }) 
 
 /** The walkthroughs that fit the workspace, and which of their conditions are met. */
 export function createWalkthroughs({ entries, enabled, exists, folders, send, activate }) {
-  const watched = new Set(entries.flatMap(({ steps }) => steps.flatMap(({ events }) => events)));
+  const watched = new Set();
   const happened = event => { if (watched.has(event)) send({ type: 'walkthroughProgress', event }); };
   let views = new Set();
   const featured = new Set();
   let published;
   function refresh() {
+    for (const { steps } of entries) for (const { events } of steps) for (const event of events) watched.add(event);
     const items = entries.filter(({ when }) => enabled(when)).map(({ when: _, featuredFor, steps, ...entry }) => ({
       ...entry, featured: featured.has(entry.id),
       steps: steps.filter(({ when }) => enabled(when))

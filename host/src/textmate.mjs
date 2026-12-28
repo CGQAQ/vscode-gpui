@@ -22,35 +22,41 @@ const covered = new Set([...native, 'scss', 'less']);
 
 export function createGrammars(extensions) {
   const entries = [], languages = new Map(), targets = new Set();
-  for (const extension of extensions) {
-    const items = extension.contributes?.grammars;
-    if (!Array.isArray(items) || extension.extensionLocation?.scheme !== 'file') continue;
-    for (const item of items) {
-      if (entries.length >= 512) break;
-      if (!scopeName(item?.scopeName) || typeof item.path !== 'string' || item.path.length > 4096) continue;
-      const { scopeName: scope, language, path } = item;
-      const injectTo = Array.isArray(item.injectTo) ? item.injectTo.slice(0, 32).filter(scopeName) : [];
-      const { tokenTypes, balancedBracketScopes, unbalancedBracketScopes } = item;
-      entries.push({ scopeName: scope, root: extension.extensionLocation.fsPath, path, injectTo,
-        tokenTypes, balancedBracketScopes, unbalancedBracketScopes });
-      for (const target of injectTo) targets.add(target);
-      if (scopeName(language)) languages.set(language, { scope, overlay: false });
+  function collect() {
+    entries.length = 0;
+    languages.clear();
+    targets.clear();
+    for (const extension of extensions) {
+      const items = extension.contributes?.grammars;
+      if (!Array.isArray(items) || extension.extensionLocation?.scheme !== 'file') continue;
+      for (const item of items) {
+        if (entries.length >= 512) break;
+        if (!scopeName(item?.scopeName) || typeof item.path !== 'string' || item.path.length > 4096) continue;
+        const { scopeName: scope, language, path } = item;
+        const injectTo = Array.isArray(item.injectTo) ? item.injectTo.slice(0, 32).filter(scopeName) : [];
+        const { tokenTypes, balancedBracketScopes, unbalancedBracketScopes } = item;
+        entries.push({ scopeName: scope, root: extension.extensionLocation.fsPath, path, injectTo,
+          tokenTypes, balancedBracketScopes, unbalancedBracketScopes });
+        for (const target of injectTo) targets.add(target);
+        if (scopeName(language)) languages.set(language, { scope, overlay: false });
+      }
     }
-  }
-  for (const [language, scope] of TEXTMATE_BUILTINS.languages) {
-    if (!languages.has(language) && !native.has(language)) languages.set(language, { scope, overlay: false });
-  }
-  // A contributed base wins. Register a fallback only for a targeted scope
-  // (including parent scopes, as in Code - OSS TMGrammarFactory).
-  if (targets.size) {
     for (const [language, scope] of TEXTMATE_BUILTINS.languages) {
-      if (languages.has(language)) continue;
-      const parts = scope.split('.');
-      if (parts.some((_, i) => targets.has(parts.slice(0, i + 1).join('.')))) {
-        languages.set(language, { scope, overlay: true });
+      if (!languages.has(language) && !native.has(language)) languages.set(language, { scope, overlay: false });
+    }
+    // A contributed base wins. Register a fallback only for a targeted scope
+    // (including parent scopes, as in Code - OSS TMGrammarFactory).
+    if (targets.size) {
+      for (const [language, scope] of TEXTMATE_BUILTINS.languages) {
+        if (languages.has(language)) continue;
+        const parts = scope.split('.');
+        if (parts.some((_, i) => targets.has(parts.slice(0, i + 1).join('.')))) {
+          languages.set(language, { scope, overlay: true });
+        }
       }
     }
   }
+  collect();
 
   // Only keep a compiled grammar cache, never a document snapshot. Limit
   // concurrent regex programs and terminate a stalled match outside V8.
@@ -73,6 +79,11 @@ export function createGrammars(extensions) {
   function drop() {
     void worker?.terminate();
     worker = undefined;
+  }
+  /** Look at the grammars again, because there are more extensions. */
+  function renew() {
+    collect();
+    drop();
   }
   /** Write down in a file what the grammars look for, or stop with that. */
   function logTo(path) {
@@ -160,7 +171,7 @@ export function createGrammars(extensions) {
       }
     }).catch(() => undefined);
   }
-  return { get enabled() { return !!(languages.size || theme.length); }, setTheme, tokenize, unpaired, inspect, log: logTo };
+  return { get enabled() { return !!(languages.size || theme.length); }, setTheme, tokenize, unpaired, inspect, renew, log: logTo };
 }
 
 // Higher-priority semantic tokens win. Keep both uncovered ends of any

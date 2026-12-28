@@ -849,6 +849,12 @@ impl Plan {
         Ok(paths)
     }
 
+    /// The IDs of the packages that it brings, and where they wait.
+    pub fn arrivals(&self) -> impl Iterator<Item = (&str, &Path)> {
+        let packages = self.packages.iter().map(|package| &package.staged);
+        packages.map(|staged| (&*staged.id, staged.file.path()))
+    }
+
     pub fn commit(self, loaded: impl Fn(&str, &str) -> bool) -> Result<Vec<PathBuf>> {
         self.commit_with(loaded, |file, target| {
             crate::document::replace(file, target).context("Cannot replace the installed VSIX")

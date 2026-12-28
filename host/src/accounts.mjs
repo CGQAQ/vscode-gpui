@@ -20,14 +20,18 @@ export function createAccounts({ ext, activate, request, ui, send, extensions, s
   const auth = ext.ExtHostAuthentication;
   const providers = new Map();
   const declared = new Map();
-  const names = new Map(extensions.map(e => [e.identifier.value.toLowerCase(), e.displayName || e.name]));
-  for (const extension of extensions) {
-    const declarations = extension.contributes?.authentication;
-    if (!Array.isArray(declarations)) continue;
-    for (const item of declarations) {
-      if (typeof item?.id === 'string' && typeof item.label === 'string') declared.set(item.id, item.label);
+  const names = new Map();
+  function add(list) {
+    for (const extension of list) {
+      names.set(extension.identifier.value.toLowerCase(), extension.displayName || extension.name);
+      const declarations = extension.contributes?.authentication;
+      if (!Array.isArray(declarations)) continue;
+      for (const item of declarations) {
+        if (typeof item?.id === 'string' && typeof item.label === 'string') declared.set(item.id, item.label);
+      }
     }
   }
+  add(extensions);
   let pending = Promise.resolve();
 
   function secret(extension, operation) {
@@ -400,7 +404,7 @@ export function createAccounts({ ext, activate, request, ui, send, extensions, s
   ];
   if (declared.size) listed.push([signOutCommand, 'Accounts: Sign Out...', () => signOut()]);
   return {
-    services, mcpSession,
+    add, services, mcpSession,
     contributions: listed.map(([id, title]) => ({ id, title })),
     commands: new Map([
       ...listed.map(([id, , run]) => [id, run]),

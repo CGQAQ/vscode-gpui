@@ -9,7 +9,11 @@ import { resourceOf } from './texts.mjs';
 export function createEditorInsets({ docs, ext, workspace, extensions, request, send }) {
   const api = ext.ExtHostEditorInsets;
   const insets = new Map();
-  const owners = new Map(extensions.map(e => [e.identifier.value.toLowerCase(), e.extensionLocation]));
+  const owners = new Map();
+  function add(list) {
+    for (const e of list) owners.set(e.identifier.value.toLowerCase(), e.extensionLocation);
+  }
+  add(extensions);
 
   function options(entry, value) {
     const requested = value?.localResourceRoots;
@@ -110,7 +114,7 @@ export function createEditorInsets({ docs, ext, workspace, extensions, request, 
     },
   };
   return {
-    service,
+    add, service,
     sync() {
       for (const entry of insets.values()) {
         if (current(entry)) continue;

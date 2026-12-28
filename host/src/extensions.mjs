@@ -33,6 +33,7 @@ import { hasWorkspace, workspaceLayout } from './workspace.mjs';
 import { choose } from './remote/choice.mjs';
 import { GIT, runsGit } from './remote/git.mjs';
 import { restrict } from './restricted.mjs';
+import { waitsForRestart } from './arrivals.mjs';
 
 const many = value => Array.isArray(value) ? value : value ? [value] : [];
 const texts = value => many(value).filter(text => typeof text === 'string');
@@ -275,6 +276,7 @@ export function logLevels(dataDir, asked = process.env.CODE_GPUI_LOG_LEVELS) {
 
 export async function setup(workspace, roots, report, mode) {
   const appLanguage = hostLanguage();
+  let nextRoot = roots.length;
   const builtins = [];
   if (process.env.CODE_GPUI_BUILTIN_TYPESCRIPT === '1') builtins.push(resolve(import.meta.dirname, 'typescript'));
   if (process.env.CODE_GPUI_BUILTIN_JSON === '1') builtins.push(resolve(import.meta.dirname, '../builtin/json'));
@@ -338,24 +340,28 @@ export async function setup(workspace, roots, report, mode) {
     activationEvents['vscode.git'] = local.events;
     candidates.push(local);
   }
-  const blocked = new Map(disabled.map(id => [id, id]));
-  const dependents = new Map();
-  for (const item of candidates) {
-    if (item.description.isBuiltin) continue;
-    for (const dependency of many(item.description.extensionDependencies)) {
-      if (typeof dependency !== 'string') continue;
-      const key = dependency.toLowerCase();
-      if (!dependents.has(key)) dependents.set(key, []);
-      dependents.get(key).push(item.info.id.toLowerCase());
+  function findBlocked(disabled, candidates) {
+    const blocked = new Map(disabled.map(id => [id, id]));
+    const dependents = new Map();
+    for (const item of candidates) {
+      if (item.description.isBuiltin) continue;
+      for (const dependency of many(item.description.extensionDependencies)) {
+        if (typeof dependency !== 'string') continue;
+        const key = dependency.toLowerCase();
+        if (!dependents.has(key)) dependents.set(key, []);
+        dependents.get(key).push(item.info.id.toLowerCase());
+      }
     }
-  }
-  // Map iteration visits new entries as they are appended, including
-  // transitive dependents. A cycle visits each extension at most once.
-  for (const [id, reason] of blocked) {
-    for (const next of dependents.get(id) ?? []) {
-      if (!blocked.has(next)) blocked.set(next, reason);
+    // Map iteration visits new entries as they are appended, including
+    // transitive dependents. A cycle visits each extension at most once.
+    for (const [id, reason] of blocked) {
+      for (const next of dependents.get(id) ?? []) {
+        if (!blocked.has(next)) blocked.set(next, reason);
+      }
     }
+    return blocked;
   }
+  let blocked = findBlocked(disabled, candidates);
   const kept = chosen ? new Map([...chosen].flatMap(([id, { item: _, ...limits }]) => Object.keys(limits).length ? [[id, limits]] : [])) : restrict(candidates, mode);
   const inactive = [];
   const extensions = [];
@@ -385,11 +391,15 @@ export async function setup(workspace, roots, report, mode) {
     }
     extensions.push(item);
   }
-  const icons = collectIcons(extensions);
   const viewActions = new Map();
-  for (const entry of extensions) {
-    for (const [id, { icon, ...names }] of entry.viewActions) viewActions.set(id, { ...names, ...codicon(icon) });
+  function nameActions() {
+    const icons = collectIcons(extensions);
+    for (const entry of extensions) {
+      for (const [id, { icon, ...names }] of entry.viewActions) viewActions.set(id, { ...names, ...codicon(icon) });
+    }
+    return icons;
   }
+  const icons = nameActions();
   const defaults = Object.create(null);
   defaults['workbench.productIconTheme'] = 'Default';
   defaults['workbench.iconTheme'] = 'vs-seti';
@@ -1055,7 +1065,7 @@ export async function setup(workspace, roots, report, mode) {
   }, report, mode);
   const allExtensions = extensions.map(entry => entry.description);
   const far = new Map(extensions.filter(entry => entry.far).map(entry => [entry.info.id.toLowerCase(), entry.far]));
-  const { service: storageService, profile: profileStorage, follow } = createStorage(stateFile, allExtensions);
+  const { service: storageService, profile: profileStorage, follow, add: addStorage } = createStorage(stateFile, allExtensions);
   const views = new Map(extensions.flatMap(entry => [...entry.views]));
   const containers = new Map(extensions.flatMap(entry => [...entry.containers].map(([id, container]) =>
     [id, { ...container, art: artwork(container.icon, entry.rootIndex) }])));
@@ -1063,7 +1073,7 @@ export async function setup(workspace, roots, report, mode) {
   const remote = addRemoteExplorer(views, help);
   if (remote) containers.set(remote[0], { ...remote[1], art: artwork(remote[1].icon) });
   const owners = new Map(extensions.flatMap(entry => Array.from(entry.views.values(), view => [view, entry])));
-  for (const view of views.values()) {
+  function place(view) {
     const container = containers.get(view.container);
     view.containerWhen = container?.when;
     if (container?.location === 'secondarySidebar') view.secondary = true;
@@ -1075,22 +1085,95 @@ export async function setup(workspace, roots, report, mode) {
     if (own && own !== ownContainers.get('test')) view.collapsed = true;
     view.art = artwork(view.icon, owners.get(view)?.rootIndex);
   }
+  views.forEach(place);
   const modes = registerModes(allExtensions, settings.configuration, languages, report);
+  const info = extensions.filter(entry => !entry.description.isBuiltin).map(entry => entry.info);
+  const editorsOf = entry => entry.customEditors.map(editor => ({ ...editor, from: entry.description.isBuiltin ? undefined : entry.info.name }));
+  const customEditors = extensions.flatMap(editorsOf), welcome = extensions.flatMap(entry => entry.welcome), guides = extensions.flatMap(entry => entry.guides);
+  const listed = ({ id, title, art, location }) => ({ id, title, art, location });
+  const containerList = Array.from(containers.values(), listed);
+  const sources = extensions.map(({ description, label }) => ({ description, label }));
+
+  /**
+   * Extensions that come while the others run. Everything that the host has
+   * from their manifests goes into the same lists as at the start. Without
+   * `added` they can only start together with all others. `ids` are those that
+   * were turned off until now.
+   */
+  async function add(roots, ids = []) {
+    if (!mode.trusted || chosen || mode.far) return { reason: 'the folder' };
+    const arrived = [], keyOf = item => item.info.id.toLowerCase();
+    for (const root of roots) arrived.push(await loadExtension(root, appLanguage, packs));
+    const turned = new Set(ids.map(id => id.toLowerCase()));
+    for (const id of turned) {
+      const item = candidates.find(item => keyOf(item) === id);
+      if (!disabled.includes(id) || !item || item.description.isBuiltin) return { reason: id + ' is no installed extension that is off' };
+    }
+    const stillOff = disabled.filter(id => !turned.has(id));
+    const stays = findBlocked(stillOff, [...candidates, ...arrived]);
+    const woken = candidates.filter(item => blocked.has(keyOf(item)) && !stays.has(keyOf(item)) && !kept.get(keyOf(item))?.off);
+    const known = new Set([...candidates, ...both, ...arrived].map(keyOf));
+    if (known.size !== candidates.length + both.length + arrived.length) return { reason: 'another version' };
+    const now = uselessDebuggers([...known].filter(id => !stillOff.includes(id)));
+    if (now.join() !== useless.join()) return { reason: 'another debugger' };
+    const affinity = settings.configuration.userLocal.getValue('extensions.experimental.affinity');
+    const added = [...woken, ...arrived];
+    for (const { description, info } of added) {
+      const reason = stays.has(info.id.toLowerCase()) ? 'a disabled dependency' : waitsForRestart(description, { affinity });
+      if (reason) return { reason: info.id + ' has ' + reason };
+    }
+    disabled = stillOff;
+    blocked = stays;
+    inactive.splice(0, inactive.length, ...inactive.filter(({ id }) => !woken.some(({ info }) => info.id === id))
+      .map(item => ({ ...item, blockedBy: stays.get(item.id.toLowerCase()) })));
+    for (const item of arrived) {
+      item.info.root = nextRoot++;
+      candidates.push(item);
+    }
+    for (const item of added) {
+      item.rootIndex = activeRoot++;
+      activationEvents[item.info.id.toLowerCase()] = item.events;
+      extensions.push(item);
+      allExtensions.push(item.description);
+      info.push(item.info);
+      sources.push({ description: item.description, label: item.label });
+      customEditors.push(...editorsOf(item));
+      welcome.push(...item.welcome);
+      guides.push(...item.guides);
+      for (const lang of many(item.description.contributes?.languages)) languages.add(lang.id);
+    }
+    const icons = nameActions();
+    for (const entry of added) for (const [id, container] of entry.containers) {
+      const own = { ...container, art: artwork(container.icon, entry.rootIndex) };
+      containers.set(id, own);
+      containerList.push(listed(own));
+    }
+    for (const entry of added) for (const [id, view] of entry.views) {
+      owners.set(view, entry);
+      views.set(id, view);
+      place(view);
+    }
+    const list = added.map(({ description }) => description);
+    for (const key of registry.add(list)) everything[key] = defaults[key];
+    const changed = changedDefaults([messageDefaults, ...allExtensions], everything, registry.scopeOf);
+    Object.assign(defaults, changed);
+    addStorage(list);
+    modes.push(...registerModes(list, settings.configuration, languages, report));
+    return { added, list, icons, settingDefaults: changed, preferences: collectSettings(extensions, defaults),
+      defaults: { ...everything, ...changed } };
+  }
 
   return {
+    add,
     // Only user extensions participate in install validation and the session list.
-    inactive, far,
-    info: extensions.filter(entry => !entry.description.isBuiltin).map(entry => entry.info),
+    inactive, far, info,
     builtins: [...extensions.filter(entry => entry.description.isBuiltin), ...off]
       .map(entry => ({ ...entry.info, commands: [], path: entry.description.extensionLocation.fsPath })),
     builtinCommands: [...extensions.filter(entry => entry.description.isBuiltin).flatMap(entry => entry.info.commands), ...remoteCommands(views)],
-    customEditors: extensions.flatMap(entry => entry.customEditors.map(editor => (
-      { ...editor, from: entry.description.isBuiltin ? undefined : entry.info.name }))),
-    views, containers: [...containers.values()].map(({ id, title, art, location }) => ({ id, title, art, location })),
-    remoteHelp: help, welcome: extensions.flatMap(entry => entry.welcome), guides: extensions.flatMap(entry => entry.guides),
+    customEditors, views, containers: containerList, remoteHelp: help, welcome, guides,
     viewActions, icons,
     languages, modes,
-    schemaSources: { extensions: extensions.map(({ description, label }) => ({ description, label })), defaults, languages, home: dataDir },
+    schemaSources: { extensions: sources, defaults, languages, home: dataDir },
     configuration: settings.configuration, settings, settingDefaults, preferences: collectSettings(extensions, defaults),
     storage: storageService, profileStorage, followStorage: changed => follow(global, changed), dataDir,
     init: {
