@@ -1325,6 +1325,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = tracking_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_AFTER_SUGGESTION_PROBE").is_some() {
+        let launch = after_suggestion_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_BESIDE_LIST_PROBE").is_some() {
         let launch = beside_list_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -2705,6 +2709,8 @@ mod proxy_auth_probe;
 #[path = "smoke/system_proxy.rs"]
 mod system_proxy_probe;
 // It looks into its pages as only WebView2 can.
+#[path = "smoke/after_suggestion.rs"]
+mod after_suggestion_probe;
 #[path = "smoke/beside_list.rs"]
 mod beside_list_probe;
 #[cfg(windows)]
@@ -5125,6 +5131,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_TRACKING_PROBE").is_some() {
         tracking_probe::exercise(&view, cx, &root, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_AFTER_SUGGESTION_PROBE").is_some() {
+        after_suggestion_probe::exercise(&view, cx, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_BESIDE_LIST_PROBE").is_some() {

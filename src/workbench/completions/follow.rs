@@ -472,6 +472,7 @@ impl Workbench {
         if frozen && matches!(state, Some(State::Open | State::Frozen)) {
             let menu = self.completion.menu.as_mut().unwrap();
             (menu.state, menu.model) = (State::Frozen, None);
+            self.drop_longer();
             self.clear_ghost(cx);
             cx.notify();
             return;
@@ -490,6 +491,7 @@ impl Workbench {
         {
             // Only a command is owed an answer.
             self.completion.menu = (!auto).then(|| self.empty_menu(State::Empty));
+            self.drop_longer();
             self.clear_ghost(cx);
             cx.notify();
             return;
@@ -509,8 +511,13 @@ impl Workbench {
             .trigger
             .as_ref()
             .and_then(|trigger| trigger.model.as_ref());
-        let first = model.map_or(0, |model| self.remembered_row(model, doc, cx));
+        let first = model.map_or(0, |model| {
+            let grey = self.row_of_grey(model, doc, cx);
+            grey.unwrap_or_else(|| self.remembered_row(model, doc, cx))
+        });
         if !model.is_some_and(|model| self.stays_beside_list(doc, model.incomplete)) {
+            let grey = self.grey_line(doc, cx);
+            self.completion.covered = grey.or(self.completion.covered.take());
             self.cancel_inline(false, cx);
         }
         self.completion.showed = true;
@@ -534,6 +541,7 @@ impl Workbench {
 
     pub(super) fn selection_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.ask_details(window, cx);
+        self.ask_longer(window, cx);
         self.refresh_ghost(window, cx);
         cx.notify();
     }

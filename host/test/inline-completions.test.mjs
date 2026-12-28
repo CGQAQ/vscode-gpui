@@ -67,6 +67,29 @@ test('inline previews are suffixes, explicit and automatic requests report diffe
   await h.stop();
 });
 
+test('an extension learns about the selected suggestion and how much of its text came with it', async t => {
+  const { h, doc, shown, stats } = await setup(t, '  hel\nother', pos(5));
+  const ask = async session => {
+    h.send({ type: 'inlineCompletions', path: doc.path, session, version: doc.version, position: doc.activePosition,
+      automatic: true, selected: { start: 2, text: 'help' } });
+    const { items, change } = await h.next('inlineCompletions');
+    return [items.map(i => i.text), change];
+  };
+  assert.deepEqual(await ask(1), [['p(true)'], undefined]);
+  shown(1, 0);
+  h.send({ type: 'dismissInlineCompletions', session: 1, rejected: false, taken: 1 });
+  const first = await stats();
+  assert.deepEqual(first.selected, [0, 2, 0, 5, 'help']);
+  assert.deepEqual(first.partial, [['help(true)', 'Suggest', 1]]);
+  assert.deepEqual(first.ended, ['Ignored']);
+  // Another suggestion was selected before the first one was accepted.
+  await ask(2);
+  shown(2, 0);
+  h.send({ type: 'dismissInlineCompletions', session: 2, rejected: false });
+  assert.equal((await stats()).partial.length, 1);
+  await h.stop();
+});
+
 test('inline commands retain typed arguments and run only after native acceptance', async t => {
   const { h, doc, items, shown, accept, update, stats } = await setup(t);
   await items(1);

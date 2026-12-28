@@ -43,6 +43,8 @@ Set `editor.quickSuggestions` to `inline` to see only the best suggestion, as gr
 
 With `editor.suggest.preview`, the list stays and the selected suggestion is also shown this way.
 
+While the list is open, an extension can go on after the selected suggestion, and you see both as grey text. **Tab** inserts the suggestion from the list. What comes after it stays grey, and the next **Tab** inserts that too.
+
 Grey text needs one cursor at the end of a line that does not wrap. It continues what you typed, so it does not appear if other letters have to change.
 
 ## Accept changes elsewhere

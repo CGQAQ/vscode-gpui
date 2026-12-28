@@ -302,7 +302,13 @@ impl Workbench {
                 self.accept_focused(true, window, cx);
             }
             "hideSuggestWidget" => {
+                let menu = self.completion.menu();
+                let covers = self.completion.covered.is_some();
+                let grey = covers || menu.is_some_and(|menu| menu.automatic);
                 self.cancel_completion(cx);
+                if grey {
+                    self.follow_with_inline(window, cx);
+                }
             }
             "selectNextSuggestion" => self.step_suggestion(false, window, cx),
             "selectPrevSuggestion" => self.step_suggestion(true, window, cx),

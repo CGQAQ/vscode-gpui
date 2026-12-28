@@ -71,6 +71,17 @@ impl Request {
 }
 
 impl Inline {
+    /// Whether some extension can have a suggestion.
+    pub(super) fn asks(&self) -> bool {
+        self.enabled
+    }
+
+    /// A number for the next question.
+    pub(super) fn number(&mut self) -> u64 {
+        self.sequence += 1;
+        self.sequence
+    }
+
     /// The text changed in another way than by accepting suggestions.
     pub(super) fn end_flow(&mut self) {
         self.in_flow = false;
@@ -282,6 +293,15 @@ impl Workbench {
             self.request_inline(r.automatic, window, cx);
         }
         self.inline.again = again.filter(|_| self.inline.current.is_some());
+        self.renew_longer(window, cx);
+    }
+
+    /// Asks extensions soon, as after typing.
+    pub(super) fn follow_with_inline(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let doc = self.tabs.get(self.active).and_then(Tab::open_text);
+        if let Some((at, version)) = doc.map(|doc| (doc.editor.read(cx).cursor(), doc.version)) {
+            self.schedule_inline(at, version, window, cx);
+        }
     }
 
     pub(super) fn schedule_inline(
@@ -333,8 +353,7 @@ impl Workbench {
             }
             self.inline.in_flow = true;
         }
-        self.inline.sequence += 1;
-        let id = self.inline.sequence;
+        let id = self.inline.number();
         let Some(doc) = self.asking_editor(window, cx) else {
             return;
         };
@@ -372,6 +391,9 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.longer_results(session, &items, window, cx) {
+            return;
+        }
         let Some(r) = self
             .inline
             .current

@@ -1609,6 +1609,11 @@ impl Completion {
     pub fn insert(&self) -> &str {
         self.insert.as_deref().unwrap_or(&self.label)
     }
+
+    /// What it looks like in the text.
+    pub fn text(&self) -> &str {
+        self.plain.as_deref().unwrap_or(self.insert())
+    }
 }
 
 #[derive(Debug, Default, Deserialize)]

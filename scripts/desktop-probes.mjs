@@ -716,6 +716,8 @@ export const probes = [
     'Verified the changes of several files in one tab: reading what is in sight, headers, keys, edits from elsewhere, saving, the settings, thousands of files, its return, and lists and groups of extensions.'],
   ['editor', 'COPYING', 'smoke/copying.rs',
     'Verified copying and cutting lines, pasting for every cursor, columns from keys, mouse and extensions, indentation and formatting of pasted text, also in cells.'],
+  ['editor', 'AFTER_SUGGESTION', 'smoke/after_suggestion.rs',
+    'Verified grey text of an extension that goes on after the selected suggestion, also while typing, after accepting it and without the list.'],
   ['editor', 'BESIDE_LIST', 'smoke/beside_list.rs',
     'Verified grey text of extensions beside the list of suggestions, its keys and its font.'],
   ['editor', 'COLORED_COPY', 'smoke/colored_copy.rs',

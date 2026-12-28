@@ -38,6 +38,14 @@ exports.activate = context => {
       }
       const line = doc.lineAt(position.line).text;
       const before = line.slice(0, position.character);
+      const selected = info.selectedCompletionInfo;
+      if (selected) {
+        const { start, end } = selected.range;
+        stats.selected = [start.line, start.character, end.line, end.character, selected.text];
+        const change = item('other', new Range(1, 0, 1, 5));
+        change.isInlineEdit = true;
+        return [item(selected.text + '(true)', selected.range), change];
+      }
       const point = new Range(position, position);
       if (before === 'mode') return [item(' ' + modelInfo.currentModelId + ' ' + providerOptions[0].currentValueId, point)];
       if (before === 'many') return Array.from({ length: 50 }, (_, i) => item('many' + i));

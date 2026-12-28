@@ -1,5 +1,14 @@
 # Milestones
 
+## 0.822.0
+
+While the list of suggestions is open, [grey text of extensions](docs/suggestions.md#see-suggestions-as-grey-text) goes on after the selected suggestion.
+
+- **Tab** inserts the suggestion, and the rest stays as grey text. Another **Tab** inserts that.
+- A list that opens over grey text starts with the suggestion that fits it.
+- If you close the list with **Esc**, the grey text comes back. After you insert a suggestion, extensions can suggest what comes next. Until now you had to type a letter first.
+- Extensions get the selected suggestion as `selectedCompletionInfo`.
+
 ## 0.821.0
 
 Shortcuts can [name a key by its place](docs/shortcuts.md#name-a-key-by-its-place), such as `ctrl+alt+[KeyQ]`. The key stays the same with every layout of the keyboard.

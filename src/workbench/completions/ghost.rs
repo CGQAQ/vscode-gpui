@@ -11,10 +11,13 @@ pub(super) struct Ghost {
 }
 
 /// What a suggestion adds behind the cursor, if it keeps what is before it.
-fn rest<'a>(item: &'a Completion, leading: &str) -> Option<&'a str> {
+pub(super) fn tail<'a>(item: &'a Completion, leading: &str) -> Option<&'a str> {
     let typed = &leading[byte(leading, item.start)..];
-    let text = item.plain.as_deref().unwrap_or(item.insert());
-    text.strip_prefix(typed).filter(|rest| !rest.is_empty())
+    item.text().strip_prefix(typed)
+}
+
+fn rest<'a>(item: &'a Completion, leading: &str) -> Option<&'a str> {
+    tail(item, leading).filter(|rest| !rest.is_empty())
 }
 
 /// The next suggestion that can be shown this way, `first` included.
@@ -83,13 +86,15 @@ impl Workbench {
         let trigger = self.completion.trigger.as_ref()?;
         let doc = self.suggestion_editor(window, cx)?;
         let open = |menu: &Menu| menu.state == State::Open && !menu.choice;
-        let item = if trigger.quiet {
-            trigger.model.as_ref()?.row(trigger.chosen)?
-        } else if self.completion.menu.as_ref().is_some_and(open)
-            && !self.inline.shown()
-            && self.suggest_flag(doc, "editor.suggest.preview", false)
-        {
-            self.completion.focused()?
+        let (item, longer) = if trigger.quiet {
+            (trigger.model.as_ref()?.row(trigger.chosen)?, None)
+        } else if self.completion.menu.as_ref().is_some_and(open) && !self.inline.shown() {
+            let item = self.completion.focused()?;
+            let longer = self.completion.longer(&item.data);
+            if longer.is_none() && !self.suggest_flag(doc, "editor.suggest.preview", false) {
+                return None;
+            }
+            (item, longer)
         } else {
             return None;
         };
@@ -97,10 +102,11 @@ impl Workbench {
             return None;
         }
         let place = self.typing_place(doc, cx);
+        let own = || rest(&item.data, &place.leading);
         Some(Ghost {
             editor: doc.editor.clone(),
             offset: doc.editor.read(cx).cursor(),
-            text: rest(&item.data, &place.leading)?.to_owned(),
+            text: longer.or_else(own)?.to_owned(),
         })
     }
 

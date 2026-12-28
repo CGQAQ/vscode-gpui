@@ -19,6 +19,7 @@ mod follow;
 mod ghost;
 pub(super) mod keys;
 pub(crate) mod layout;
+mod longer;
 mod memory;
 mod model;
 mod place;
@@ -197,6 +198,9 @@ pub(super) struct Completions {
     trigger: Option<Trigger>,
     menu: Option<Menu>,
     ghost: Option<ghost::Ghost>,
+    longer: Option<longer::Longer>,
+    /// The line with grey text of an extension whose place the list took.
+    covered: Option<String>,
     /// A question that waits for a moment without typing.
     delay: Option<Task<()>>,
     /// The question that waits for the grey text at the cursor.
@@ -429,9 +433,11 @@ impl Workbench {
 
     pub(super) fn complete(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let doc = self.suggestion_editor(window, cx);
+        let grey = doc.and_then(|doc| self.grey_line(doc, cx));
         if !doc.is_some_and(|doc| self.stays_beside_list(doc, true)) {
             self.cancel_inline(false, cx);
         }
+        self.completion.covered = grey;
         if self.show_snippet_choices(window, cx) {
             return;
         }
@@ -475,7 +481,7 @@ impl Workbench {
             (_, true) => Some("requested"),
             _ => None,
         };
-        let plain = ask.quiet || preview;
+        let plain = ask.quiet || preview || self.inline.asks();
         self.send(
             json!({"type":"complete","session":session,"path":path,"version":seen.version,
             "anchor":anchor,"position":position,"trigger":trigger,"character":ask.character,
@@ -550,6 +556,8 @@ impl Workbench {
         let Some(menu) = self.completion.menu.take() else {
             return false;
         };
+        self.drop_longer();
+        self.completion.covered = None;
         self.completion.details.clear();
         self.completion.last_details = None;
         self.completion.panel.focused = false;
@@ -572,6 +580,7 @@ impl Workbench {
             self.send(json!({"type":"dismissCompletion","session":session}));
         }
         self.completion.tab.fallback = None;
+        self.completion.covered = None;
         active || waiting
     }
 

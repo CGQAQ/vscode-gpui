@@ -249,6 +249,13 @@ export function createInlineCompletions({ ext, docs, active, activate, providers
         requestUuid: randomUUID(), requestIssuedDateTime: now, earliestShownDateTime: shows,
         includeInlineEdits: true, includeInlineCompletions: only !== 'edits',
       };
+      // The list of suggestions is open.
+      if (event.selected) {
+        const { start, text } = event.selected;
+        context.selectedSuggestionInfo = {
+          text, range: { startLineNumber: lineNumber, startColumn: start + 1, endLineNumber: lineNumber, endColumn: column },
+        };
+      }
       const uri = resourceOf(path);
       const lists = await Promise.all(handles.map(async handle => {
         try {
@@ -272,7 +279,7 @@ export function createInlineCompletions({ ext, docs, active, activate, providers
         if (!list || !registry.has(list.handle)) continue;
         for (const item of list.items.slice(0, 256)) {
           const isEdit = item.isInlineEdit || item.uri || item.jumpToPosition;
-          if (isEdit) change = { handle: list.handle, item };
+          if (isEdit && !event.selected) change = { handle: list.handle, item };
           if (isEdit || !ghost || only === 'edits') continue;
           let entry;
           try { entry = candidate(item, state, positions, defaultRange, snippetContext); }
@@ -337,7 +344,7 @@ export function createInlineCompletions({ ext, docs, active, activate, providers
     const entry = selected(session, index);
     if (!entry || entry === current.shown) return;
     current.shown = entry;
-    void colors(current, entry, index);
+    if (!current.event.selected) void colors(current, entry, index);
     const { handle, item: { pid, idx } } = entry;
     if (events.has(handle) && !entry.wasShown) features.$handleInlineCompletionDidShow(handle, pid, idx, entry.full).catch(console.warn);
   }
@@ -475,8 +482,15 @@ export function createInlineCompletions({ ext, docs, active, activate, providers
     /** Whether suggestions at the cursor can come for a document. */
     serves: doc => providers(registry, doc).length > 0 &&
       documentSettings(configuration, { path: doc.path, languageId: doc.languageId }).getValue('editor.inlineSuggest.enabled') !== false,
-    dismiss({ session, rejected }) {
-      if (current?.event.session === session) cancel(rejected);
+    /** `taken` is how much of the text came with a suggestion of the list. */
+    dismiss({ session, rejected, taken }) {
+      if (current?.event.session !== session) return;
+      const { shown } = current;
+      if (taken && shown?.item && events.has(shown.handle)) {
+        const { handle, item: { pid, idx } } = shown, kind = PartialAcceptTriggerKind.Suggest;
+        features.$handleInlineCompletionPartialAccept(handle, pid, idx, taken, { kind, acceptedLength: taken }).catch(console.warn);
+      }
+      cancel(rejected);
     },
     invalidate() {
       if (current && !current.applying && !fresh(current)) cancel();

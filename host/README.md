@@ -114,8 +114,8 @@ Extensions get the whole module `vscode` of version 1.150.0. Every call that isn
 | Folders on other computers | Extensions run [on the side that their manifest says](../docs/remote.md#extensions-on-the-other-computer). Those over there can't use language models, and only they get the API of Git |
 | Virtual workspaces | [Folders of a `FileSystemProvider`](../docs/virtual-folders.md) have no Git, no shells and no forwarded ports |
 | Editors on the screen | `window.visibleTextEditors` also has the output, peeks and both sides of comparisons. There, `TextEditor.options` changes nothing. The small comparison below a changed line and the merge editor aren't in it |
-| Comments | Commenting ranges are not asked for cells and for the original side of comparisons |
-| Gray suggestions | `InlineCompletionContext.selectedCompletionInfo` is always undefined, because this text hides while the list of suggestions is open |
+| Comments | Commenting ranges are not asked for the cells of a notebook. A comparison in one column has comments for the modified text only, as in VS Code |
+| Gray suggestions | While the list of suggestions is open, this text only shows if the selected suggestion keeps the letters that are there |
 | Pages | A hidden page always keeps its content, also without `retainContextWhenHidden`. `portMapping` only works with the same port on both sides on macOS. Linux has no pages |
 | Dialogs | On macOS and Linux, they show neither a title nor the kinds of files |
 | Pages with a debugger | [`debugWebviews` and `debugWebWorkerHost`](../docs/extension-development.md#what-is-missing) do nothing |

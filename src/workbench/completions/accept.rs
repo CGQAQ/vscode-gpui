@@ -93,6 +93,7 @@ impl Workbench {
             .then(|| self.clipboard_text(cx))
             .flatten();
         let id = item.data.id;
+        self.accept_longer(&item.data);
         self.remember_row(&model, ix, cx);
         self.end_session(false, cx);
         let session = self.completion.number();
@@ -142,7 +143,12 @@ impl Workbench {
         let done = fits
             && self.insert_suggestion_at(edit.text, carets, edit.tabstops, &edit.spans, window, cx);
         if done {
+            let is_last = accepting.others.is_none();
             self.keep_others(accepting.others, cx);
+            // Extensions can go on after it.
+            if is_last {
+                self.follow_with_inline(window, cx);
+            }
         }
         Self::replay(accepting.held, window, cx);
         done
