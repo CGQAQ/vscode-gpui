@@ -117,6 +117,8 @@ export const probes = [
     'Verified one tour through files, extensions, webviews, debugging, tasks, notebooks, languages and tests.'],
   ['layout', 'FRAME', 'smoke/frame.rs',
     'Verified the menu bar by pointer and key, its compact, toggled and hidden forms, window titles, zoom and full screen.'],
+  ['layout', 'APP_ZOOM', 'smoke/app_zoom.rs',
+    'Verified the zoom of the app: sizes, clicks, pages, a second window and what is saved.'],
   ['layout', 'WINDOWS', 'windows/probe.rs',
     'Verified windows without a folder, opening and closing folders in place, reload, exit with a question, and restored windows with their text and size.'],
   ['layout', 'START_OPTIONS', 'windows/probe/starting.rs',
@@ -1168,7 +1170,7 @@ export const probes = [
 
 // Linux has no view for web pages, and these open one.
 const pages = new Set([
-  'BROWSER', 'CUSTOM_NAVIGATION', 'CUSTOM_RESTORE', 'DIAGRAMS', 'EXTENSION_EDITORS', 'EXTENSION_PAGES', 'FORMULAS', 'INSET', 'MARKDOWN_PREVIEW', 'MODAL_EDITOR',
+  'APP_ZOOM', 'BROWSER', 'CUSTOM_NAVIGATION', 'CUSTOM_RESTORE', 'DIAGRAMS', 'EXTENSION_EDITORS', 'EXTENSION_PAGES', 'FORMULAS', 'INSET', 'MARKDOWN_PREVIEW', 'MODAL_EDITOR',
   'MOVE_VIEWS', 'MOVED_PAGES', 'PAGE_ADDRESS', 'PAGE_DIFFS', 'PAGE_RIGHTS', 'PAGE_WINDOWS', 'PANEL_ICON', 'PART_HELPS', 'PDF', 'PLAYERS', 'PLAYER_DIFFS', 'SAVE', 'SECONDARY', 'SPLIT',
   'VIEW_COLUMNS', 'VIEW_CONTAINERS', 'WEBVIEW_RESTORE', 'WORKBENCH',
 ]);

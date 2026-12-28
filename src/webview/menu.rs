@@ -1,6 +1,8 @@
 //! The context menu of a page comes from the workbench, so it needs to know
 //! where the page is, and does for it what the menu of the browser did.
 use super::*;
+#[cfg(target_os = "macos")]
+use crate::webview::zoom as zoom_of;
 use gpui::{Pixels, Point, canvas, div, prelude::*};
 
 /// Without this, a page keeps the menu of the browser.
@@ -9,8 +11,22 @@ pub(super) const START: &str = "window.__gpuiMenu?.()";
 impl Panel {
     pub(super) fn placed(&self, native: AnyElement) -> AnyElement {
         let origin = self.origin.clone();
+        #[cfg(target_os = "macos")]
+        let (browser, zoom) = (self.browser.clone(), self.zoom.clone());
         let place = canvas(
-            move |bounds, _, _| origin.set(bounds.origin),
+            move |bounds, _window, _| {
+                origin.set(bounds.origin);
+                // WebKit doesn't know that the window is larger than usual.
+                #[cfg(target_os = "macos")]
+                {
+                    let wanted = zoom_of(_window);
+                    if zoom.replace(wanted) != wanted
+                        && let Err(error) = browser.zoom(wanted)
+                    {
+                        eprintln!("Webview zoom failed: {error}");
+                    }
+                }
+            },
             |_, (), _, _| {},
         );
         (div().relative().size_full())

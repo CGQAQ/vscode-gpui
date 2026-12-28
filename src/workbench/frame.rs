@@ -6,7 +6,6 @@ pub(super) mod border;
 pub(super) mod cocoa;
 pub(super) mod mark;
 pub(super) mod on_top;
-#[cfg(windows)]
 mod scale;
 pub(super) mod screen;
 pub(super) mod title;
@@ -46,8 +45,10 @@ fn valid(level: f64) -> f64 {
 #[derive(Default)]
 pub(super) struct Fit {
     /// The scale that a pending change will give the window.
-    #[cfg(windows)]
     pending: Option<f32>,
+    /// The zoom that the buttons of the window were last placed for.
+    #[cfg(target_os = "macos")]
+    lights: Option<f32>,
 }
 
 impl Fit {
@@ -55,38 +56,45 @@ impl Fit {
     /// display, which sets a scale of its own.
     pub(super) fn sync<V: 'static>(
         &mut self,
-        _level: f64,
-        _w: &Window,
-        _cx: &mut Context<V>,
-        _own: fn(&mut V) -> &mut Self,
+        level: f64,
+        w: &Window,
+        cx: &mut Context<V>,
+        own: fn(&mut V) -> &mut Self,
     ) {
-        #[cfg(windows)]
-        {
-            let Some(display) = crate::webview::display_scale(_w) else {
-                return;
-            };
-            let wanted = display * factor(_level) as f32;
-            // The message carries whole dots per inch.
-            let wanted = (wanted * 96.).round() / 96.;
-            if (_w.scale_factor() - wanted).abs() < 0.001 {
-                self.pending = None;
-                return;
-            }
-            if self.pending == Some(wanted) {
-                return;
-            }
-            self.pending = Some(wanted);
-            let Some(change) = scale::change(_w, wanted) else {
-                return;
-            };
-            _cx.spawn(async move |this, cx| {
-                change();
-                let _ = this.update(cx, |view, cx| {
-                    _own(view).pending = None;
-                    cx.notify();
-                });
-            })
-            .detach();
+        let Some(wanted) = scale::wanted(w, factor(level) as f32) else {
+            return;
+        };
+        if (w.scale_factor() - wanted).abs() < 0.001 {
+            self.pending = None;
+            #[cfg(target_os = "macos")]
+            self.place_lights(w, cx);
+            return;
+        }
+        if self.pending == Some(wanted) {
+            return;
+        }
+        self.pending = Some(wanted);
+        let Some(change) = scale::change(w, wanted) else {
+            return;
+        };
+        cx.spawn(async move |this, cx| {
+            change();
+            let _ = this.update(cx, |view, cx| {
+                own(view).pending = None;
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// The buttons of the window keep their size, and stay in the middle of a
+    /// title bar that grows.
+    #[cfg(target_os = "macos")]
+    fn place_lights(&mut self, w: &Window, cx: &App) {
+        let zoom = crate::webview::zoom(w) as f32;
+        let before = self.lights.replace(zoom);
+        if before.unwrap_or(1.) != zoom && !bar::native(cx) {
+            w.set_traffic_light_position(bar::lights(zoom));
         }
     }
 }
@@ -242,10 +250,6 @@ impl Workbench {
     }
 
     fn change_zoom(&mut self, id: &str, cx: &mut Context<Self>) -> anyhow::Result<()> {
-        anyhow::ensure!(
-            cfg!(windows),
-            "This system does not let the app scale its window. Change the editor font size instead."
-        );
         let alone = self.settings.get("window.zoomPerWindow", "") != false;
         let level = match id {
             ZOOM_IN => (self.frame.zoom() + 1.).round(),

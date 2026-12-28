@@ -69,13 +69,7 @@ impl Page {
 
 /// How much larger the window is than usual.
 pub(super) fn of_window(w: &Window) -> f64 {
-    #[cfg(windows)]
-    return crate::webview::zoom(w);
-    #[cfg(not(windows))]
-    {
-        let _ = w;
-        1.
-    }
+    crate::webview::zoom(w)
 }
 
 impl Workbench {

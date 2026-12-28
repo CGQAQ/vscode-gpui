@@ -45,7 +45,7 @@ impl Workbench {
         let size = w.viewport_size();
         let titled = self.window_title_shown(w);
         let status = self.window_status_shown(id);
-        let top = if titled { frame::bar::HEIGHT } else { 0. };
+        let top = if titled { frame::bar::height(w) } else { 0. };
         let below = if status { 22. } else { 0. };
         let peer = self.auxiliary.peer_mut(id)?;
         let height = f32::from(size.height) - top - below;

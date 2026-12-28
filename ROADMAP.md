@@ -1,6 +1,6 @@
 # Code GPUI roadmap
 
-**Current release** [0.829.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.830.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 This page says [what works and what is missing](#what-works-today), and [what nobody has seen working yet](#behavior-still-to-verify).
 
@@ -58,6 +58,7 @@ What comes first is at the top.
 
 ## Recent milestones
 
+- [x] **0.830** · On macOS and Linux, you can [zoom the whole window](docs/window.md#zoom-the-window), as on Windows.
 - [x] **0.829** · On macOS, you can [keep a window on top](docs/window.md#keep-a-window-on-top) of those of other apps.
 - [x] **0.828** · On macOS, [HTML files open in browser tabs](docs/browser.md#files), and pages have [developer tools](docs/browser.md#developer-tools).
 - [x] **0.827** · Extensions that follow the elements of a page in a [browser tab](docs/browser.md) hear of every change.
@@ -685,7 +686,7 @@ The [desktop checks](scripts/desktop-probes.mjs) in ten areas. **185/185 passed 
 
 | Area | macOS 0.337.0 | Windows 0.795.0 | Not covered by the checks | Try it by hand |
 | --- | ---: | ---: | --- | --- |
-| [Layout and windows](src/workbench/view.rs) | 20/20 | 66/66 | Zoom works on Windows only. Copies of the app that were started by themselves don't know the windows of each other. | Move an unsaved half of a split editor and a view of an extension. Look at the cursor, the terminal, and the places after a restart. |
+| [Layout and windows](src/workbench/view.rs) | 20/20 | 66/66 | Copies of the app that were started by themselves don't know the windows of each other. | Move an unsaved half of a split editor and a view of an extension. Look at the cursor, the terminal, and the places after a restart. |
 | [Editor and navigation](src/workbench) | 27/27 | 167/167 | Input methods. A click on the last letter of a line always puts the cursor behind it. | Edit folded and wrapped code. Go to a match and repair the problem there. |
 | [Explorer and search](src/workbench/explorer.rs) | 13/13 | 23/23 | Undo in Explorer after the window was closed. It forgets its steps then. | Give two files in different folders the same name. Stop a search, and replace only some of the matches. |
 | [Git](src/workbench/source_control.rs) | 13/13 | 36/36 | Servers, over SSH and HTTPS. | Use two copies of a repository. Resolve or stop a merge, and look whether your other changes are still there. |

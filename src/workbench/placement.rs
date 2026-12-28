@@ -47,7 +47,6 @@ impl Placement {
             frame
         };
         // A zoomed window measures itself in larger units than its display.
-        #[cfg(windows)]
         let frame = {
             let zoom = crate::webview::zoom(w) as f32;
             Bounds::new(frame.origin * zoom, frame.size.map(|side| side * zoom))
@@ -105,7 +104,6 @@ impl Placement {
     pub(super) fn in_corner(w: &Window, [width, height]: [f32; 2], cx: &App) -> Self {
         let near = Self::capture(w, cx);
         let bounds = w.bounds();
-        #[cfg(windows)]
         let bounds = {
             let zoom = crate::webview::zoom(w) as f32;
             Bounds::new(bounds.origin * zoom, bounds.size.map(|side| side * zoom))

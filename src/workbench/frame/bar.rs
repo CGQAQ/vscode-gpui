@@ -17,6 +17,24 @@ pub(in crate::workbench) const MENU_HIDE_FULL: &str =
     "toggle.window.customTitleBarVisibility.windowed";
 
 pub(in crate::workbench) const HEIGHT: f32 = 35.;
+/// What a small title bar on macOS keeps, for the buttons of the window.
+const LEAST: f32 = 28.;
+
+/// How high the drawn title bar of a window is.
+pub(in crate::workbench) fn height(w: &Window) -> f32 {
+    match cfg!(target_os = "macos") {
+        true => HEIGHT.max(LEAST / crate::webview::zoom(w) as f32),
+        false => HEIGHT,
+    }
+}
+
+/// Where macOS shows the buttons of a window with this zoom. They don't grow.
+#[cfg(any(target_os = "macos", test))]
+pub(in crate::workbench) fn lights(zoom: f32) -> gpui::Point<gpui::Pixels> {
+    const BUTTON: f32 = 13.;
+    let bar = (HEIGHT * zoom).max(LEAST);
+    gpui::point(gpui::px(14.), gpui::px(((bar - BUTTON) / 2.).round()))
+}
 
 /// All windows of the app keep what the setting said when it started.
 static NATIVE: OnceLock<bool> = OnceLock::new();
@@ -233,7 +251,7 @@ impl Workbench {
         self.menu_bar.aside = bar.is_hidden() && !bar.full_screen && place == ActivityBar::Side;
         let shown = bar.is_shown() && !(self.menu_bar.aside && bar.is_hidden());
         self.frame.full_screen = bar.full_screen;
-        self.frame.top = if shown { HEIGHT } else { 0. };
+        self.frame.top = if shown { height(w) } else { 0. };
         shown
     }
 
@@ -295,6 +313,14 @@ impl Workbench {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_buttons_of_a_window_stay_in_the_middle_of_its_title_bar() {
+        let down = |zoom| f32::from(lights(zoom).y);
+        assert_eq!((down(1.), down(1.44), down(2.)), (11., 19., 29.));
+        // The bar is never lower than they are.
+        assert_eq!((down(0.83), down(0.3)), (8., 8.));
+    }
 
     #[test]
     fn the_drawn_title_bar_goes_away_only_where_something_else_does_its_work() {

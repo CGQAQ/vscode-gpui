@@ -238,7 +238,15 @@ impl Links {
 
 /// The app, which passes on what the system wants to open later.
 pub(crate) fn application(sender: async_channel::Sender<Vec<String>>) -> gpui::Application {
-    let app = gpui_kit::application();
+    let system = gpui_kit::platform::current_platform(false);
+    #[cfg(all(windows, feature = "smoke"))]
+    let system = match crate::zoomed::is_on() {
+        true => crate::zoomed::platform(system),
+        false => system,
+    };
+    #[cfg(not(windows))]
+    let system = crate::zoomed::platform(system);
+    let app = gpui::Application::with_platform(system);
     app.on_open_urls(move |urls| {
         let _ = sender.try_send(urls);
     });

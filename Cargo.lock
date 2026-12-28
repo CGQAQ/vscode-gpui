@@ -1116,7 +1116,7 @@ dependencies = [
 
 [[package]]
 name = "code-gpui"
-version = "0.829.0"
+version = "0.830.0"
 dependencies = [
  "anyhow",
  "ashpd",
@@ -1125,6 +1125,7 @@ dependencies = [
  "block2 0.6.2",
  "dunce",
  "encoding_rs",
+ "futures-channel",
  "futures-util",
  "globset",
  "gpui-kit",
@@ -1161,6 +1162,7 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "similar",
+ "smallvec",
  "svgtypes",
  "tempfile",
  "tree-sitter",
@@ -1172,6 +1174,7 @@ dependencies = [
  "webview2-com",
  "winapi-util",
  "windows 0.61.3",
+ "windows 0.62.2",
  "windows-core 0.61.2",
  "wry",
  "zip",

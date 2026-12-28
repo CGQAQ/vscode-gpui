@@ -503,11 +503,11 @@ With `auto`, the default, your system decides. On macOS and Linux that is only s
 
 ## Zoom the window
 
-**View: Zoom In** (Ctrl+=) and **View: Zoom Out** (Ctrl+-) resize everything in the window by 20% per step, including extension pages. The status bar shows the level while it differs from `window.zoomLevel`. Click it to reset.
+**View: Zoom In** (Ctrl+=, or Cmd+= on macOS) and **View: Zoom Out** (Ctrl+- or Cmd+-) resize everything in the window by 20% per step, including extension pages. The status bar shows the level while it differs from `window.zoomLevel`. Click it to reset.
 
 Each window has its own zoom, which returns when you reopen the workspace. Turn off `window.zoomPerWindow` to change `window.zoomLevel` for all windows instead. A separate editor window follows the window it came from.
 
-Zoom works on Windows only. On macOS and Linux, **Increase Editor Font Size** makes just the code larger.
+The menus and dialogs of your system keep their size, and so do the three buttons of a window on macOS. **Increase Editor Font Size** makes just the code larger.
 
 ## Fill the screen
 
@@ -569,7 +569,6 @@ Turn off `workbench.navigationControl.enabled` or `workbench.layoutControl.enabl
 
 ## Not available yet
 
-- Zoom on macOS and Linux.
 - Native menus on Windows and Linux together with the title bar of the app.
 - One list of windows for several running copies.
 - Windows that stay on top on Linux.

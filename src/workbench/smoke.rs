@@ -2283,6 +2283,9 @@ pub(crate) fn run(cx: &mut App) {
     if std::env::var_os("CODE_GPUI_FRAME_PROBE").is_some() {
         frame_probe::prepare(&root);
     }
+    if std::env::var_os("CODE_GPUI_APP_ZOOM_PROBE").is_some() {
+        app_zoom_probe::prepare(&root);
+    }
     if std::env::var_os("CODE_GPUI_PLACES_PROBE").is_some() {
         places_probe::prepare(&root);
         modal::install(cx);
@@ -2692,6 +2695,8 @@ mod accounts_probe;
 mod action_list_probe;
 #[path = "smoke/api_tests.rs"]
 mod api_tests;
+#[path = "smoke/app_zoom.rs"]
+mod app_zoom_probe;
 #[path = "smoke/arrange.rs"]
 mod arrange_probe;
 #[path = "smoke/auto_indent.rs"]
@@ -5614,6 +5619,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_FRAME_PROBE").is_some() {
         frame_probe::run(&view, cx, &root, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_APP_ZOOM_PROBE").is_some() {
+        app_zoom_probe::run(&view, cx, &root, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_PLACES_PROBE").is_some() {

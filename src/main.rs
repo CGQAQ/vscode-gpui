@@ -28,6 +28,8 @@ mod webview;
 mod window_picture;
 mod workbench;
 mod workspace;
+#[cfg(any(not(windows), feature = "smoke"))]
+mod zoomed;
 
 use anyhow::Result;
 use cli::Launch;

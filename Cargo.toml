@@ -1,6 +1,6 @@
 [package]
 name = "code-gpui"
-version = "0.829.0"
+version = "0.830.0"
 edition = "2024"
 license = "BSD-3-Clause"
 repository = "https://github.com/CGQAQ/vscode-gpui"
@@ -13,6 +13,7 @@ base64 = "0.23"
 image = { version = "0.25", default-features = false, features = ["png","jpeg","gif","webp","bmp","ico"] }
 async-channel = "2"
 encoding_rs = "0.8"
+futures-channel = "0.3"
 futures-util = { version = "0.3", optional = true, default-features = false, features = ["std"] }
 gpui = { package = "gpui-pre", version = "=0.3.16" }
 gpui-kit = { version = "0.13.0", features = ["tree-sitter-rust", "tree-sitter-typescript", "tree-sitter-tsx", "tree-sitter-javascript", "tree-sitter-python", "tree-sitter-html", "tree-sitter-css", "tree-sitter-toml", "tree-sitter-markdown", "tree-sitter-bash", "tree-sitter-c", "tree-sitter-cpp", "tree-sitter-go", "tree-sitter-yaml"] }
@@ -26,6 +27,7 @@ miniz_oxide = "0.9"
 ignore = "0.4"
 globset = "0.4"
 percent-encoding = "2"
+raw-window-handle = "0.6"
 regex = "1"
 # Already part of the build through regex. Tells what a pattern can match.
 regex-syntax = "0.8"
@@ -44,6 +46,7 @@ serde_json = { version = "1", features = ["preserve_order"] }
 semver = "1"
 sha2 = "0.10"
 similar = "2"
+smallvec = "1"
 url = "2"
 unicode-segmentation = "1"
 ring = "0.17"
@@ -64,7 +67,6 @@ gpui_apple = { package = "gpui-pre-apple", version = "=0.3.16" }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 ashpd = { version = "0.13", default-features = false, features = ["async-io", "file_chooser", "raw_handle", "wayland"] }
-raw-window-handle = "0.6"
 
 [target.'cfg(any(target_os = "macos", windows))'.dependencies]
 wry = { version = "0.55", default-features = false, features = ["protocol"] }
@@ -112,9 +114,11 @@ windows = { version = "0.61", features = [
 ] }
 # What the classes of `windows` are made of.
 windows-core = "0.61"
+# The version that GPUI has, for the checks.
+gpui-windows = { package = "windows", version = "0.62", optional = true }
 
 [profile.dev]
 debug = 0
 
 [features]
-smoke = ["gpui-kit/test-support", "dep:futures-util"]
+smoke = ["gpui-kit/test-support", "dep:futures-util", "dep:gpui-windows"]

@@ -85,6 +85,9 @@ pub struct Panel {
     scripts: bool,
     finder: find::Finder,
     origin: Rc<Cell<gpui::Point<gpui::Pixels>>>,
+    /// How large the page was last told to be, compared to the usual size.
+    #[cfg(target_os = "macos")]
+    zoom: Rc<Cell<f64>>,
     _theme: gpui::Subscription,
 }
 
@@ -556,6 +559,8 @@ impl Panel {
             scripts: enable_scripts,
             finder: Default::default(),
             origin: Default::default(),
+            #[cfg(target_os = "macos")]
+            zoom: Rc::new(Cell::new(1.)),
         };
         panel.set_html(html)?;
         Ok(panel)

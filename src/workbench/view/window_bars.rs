@@ -68,13 +68,14 @@ impl Workbench {
                 }))
         };
         row()
-            .h(px(frame::bar::HEIGHT))
+            .h(px(frame::bar::height(w)))
             .flex_shrink_0()
             .border_b_1()
             .border_color(theme::line(cx, "titleBar.border"))
             .bg(rgb(title_color("Background", w, cx)))
             // The editor keeps the keyboard.
             .on_any_mouse_down(|_, w, _| w.prevent_default())
+            .children(self.lights_room(w))
             .children(self.app_icon(w, cx))
             .child(self.parts.links.titled(w, || content(cx)))
             .children(self.window_buttons(w, cx))

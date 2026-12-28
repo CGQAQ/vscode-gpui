@@ -183,20 +183,30 @@ impl NativeMenu {
     pub fn show(self, position: Point<Pixels>, window: &mut Window, cx: &mut App) {
         match popup_menu::draws(window, cx) {
             true => popup_menu::open(self.0, position, window, cx),
-            false => native(self.0).show(position, window, cx),
+            false => {
+                // AppKit measures without the zoom of the window.
+                #[cfg(target_os = "macos")]
+                let position = position * crate::webview::zoom(window) as f32;
+                native(self.0).show(position, window, cx);
+            }
         }
     }
 
     /// For the menu that a text asks for. The text shows what this returns,
-    /// which is nothing if the app draws the menu.
+    /// which is nothing if the app draws the menu or has to find its place.
     pub fn in_text(self, window: &mut Window, cx: &mut App) -> Native {
-        if !popup_menu::draws(window, cx) {
+        if !popup_menu::draws(window, cx) && !finds_place(window) {
             return native(self.0);
         }
         let position = window.mouse_position();
         window.defer(cx, move |window, cx| self.show(position, window, cx));
         Native::new()
     }
+}
+
+/// Whether a menu of the system would be in the wrong place of a zoomed window.
+fn finds_place(window: &Window) -> bool {
+    cfg!(target_os = "macos") && crate::webview::zoom(window) != 1.
 }
 
 /// The menu of a text that has nothing of its own in it.
@@ -210,7 +220,7 @@ pub(crate) fn text_menu<M: InputModeKind>(
         };
         let state = state.read(cx);
         let text = state.context_menu_capabilities();
-        if popup_menu::draws(window, cx) {
+        if popup_menu::draws(window, cx) || finds_place(window) {
             return NativeMenu::new().text(text).in_text(window, cx);
         }
         let word = state.context_menu_misspelling(cx);

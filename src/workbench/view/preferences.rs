@@ -1373,7 +1373,7 @@ const SETTINGS: &[Setting] = &[
     Setting {
         key: "window.zoomPerWindow",
         title: "Window · Zoom Per Window",
-        help: "Zoom In and Zoom Out change one window. Turn this off to change every window. Only Windows can scale a window.",
+        help: "Zoom In and Zoom Out change one window. Turn this off to change every window.",
         values: &["true", "false"],
     },
     Setting {

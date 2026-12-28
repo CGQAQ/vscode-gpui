@@ -23,10 +23,7 @@ pub(super) fn corner(w: &Window) -> (Point<Pixels>, f32) {
     let bounds = w.bounds();
     let title = bounds.size.height - w.viewport_size().height;
     let origin = bounds.origin + gpui::point(px(0.), title.max(px(0.)));
-    #[cfg(windows)]
     let zoom = crate::webview::zoom(w) as f32;
-    #[cfg(not(windows))]
-    let zoom = 1.;
     (origin * zoom, zoom)
 }
 

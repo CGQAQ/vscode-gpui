@@ -1,5 +1,15 @@
 # Milestones
 
+## 0.830.0
+
+On macOS and Linux, you can [zoom the whole window](docs/window.md#zoom-the-window), as on Windows.
+
+- **View: Zoom In** (Cmd+= or Ctrl+=) and **View: Zoom Out** (Cmd+- or Ctrl+-) resize everything in the window by 20% per step. **View: Reset Zoom** goes back.
+- `window.zoomLevel` sets the zoom of all windows. With `window.zoomPerWindow`, each window keeps its own.
+- On macOS, the title bar keeps room for the buttons of the window, so that nothing slides below them.
+
+We could not try this on a Mac or on Linux yet. A check on Windows uses the same zoom.
+
 ## 0.829.0
 
 On macOS, you can [keep a window on top](docs/window.md#keep-a-window-on-top) of those of other apps.

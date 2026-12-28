@@ -158,6 +158,13 @@ pub use windows::{cleanup_profiles, display_scale, handle, zoom};
 #[allow(unused_imports)]
 pub use panel::{Panel, Search, far_address, file_address};
 
+/// How much larger this window draws than its display asks for.
+#[cfg(not(windows))]
+#[allow(dead_code)] // The standalone example never zooms.
+pub fn zoom(window: &gpui::Window) -> f64 {
+    crate::zoomed::of(window).into()
+}
+
 /// What a menu does with the selection of a page.
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[allow(dead_code)] // The standalone example has no menus.

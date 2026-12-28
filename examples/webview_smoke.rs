@@ -19,6 +19,10 @@ mod theme {
 #[cfg(any(target_os = "macos", windows))]
 #[path = "../src/webview.rs"]
 mod webview;
+#[cfg(target_os = "macos")]
+#[allow(dead_code)]
+#[path = "../src/zoomed.rs"]
+mod zoomed;
 
 #[cfg(any(target_os = "macos", windows))]
 fn main() {

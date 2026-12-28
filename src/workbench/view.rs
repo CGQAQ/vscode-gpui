@@ -505,11 +505,12 @@ impl Workbench {
         // must not be inside the one that drags the window.
         Some(
             row()
-                .h(px(frame::bar::HEIGHT))
+                .h(px(frame::bar::height(window)))
                 .flex_shrink_0()
                 .border_b_1()
                 .border_color(theme::line(cx, "titleBar.border"))
                 .bg(rgb(title))
+                .children(self.lights_room(window))
                 .children(self.app_icon(window, cx))
                 .child((self.parts.links).titled(window, || self.title_content(menus, window, cx)))
                 .children(self.window_buttons(window, cx)),
