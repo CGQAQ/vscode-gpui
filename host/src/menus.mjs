@@ -174,6 +174,7 @@ export function createMenus({ contributedCommands, init, workspace = init.worksp
       panel: panel?.id, webviewId: panel?.viewType, custom: panel?.path, customLanguage: panel?.languageId,
       book: book?.uri.toString(), file: untitled ? undefined : doc?.path, editorLanguage: doc?.languageId, diffUri: book || panel ? undefined : activeDiff()?.modified,
       virtualUri: untitled ? doc.path : doc?.uri?.toString(), writable: doc?.readonly ? false : untitled || doc?.writable, notebook: notebookKey(book),
+      types: tab?.kind === 'diff' && !!tab.view,
     };
   };
   const changed = state => !last || Object.keys(state).some(key => state[key] !== last[key]);
@@ -184,8 +185,9 @@ export function createMenus({ contributedCommands, init, workspace = init.worksp
     const book = activeNotebook();
     const state = active(book);
     const sameBook = book && last?.notebook === state.notebook;
-    const { file, editorLanguage, diffUri, virtualUri, writable, list, merge } = state;
-    const readonly = !!diffUri || !!virtualUri && !writable || writable === false;
+    const { file, editorLanguage, diffUri, virtualUri, writable, list, merge, types } = state;
+    // People can type in a comparison that has an editor inside.
+    const readonly = !!diffUri && !types || !!virtualUri && !writable || writable === false;
     const diff = diffUri ? URI.parse(diffUri, true) : undefined;
     const provider = book?.uri ?? diff ?? (virtualUri ? URI.parse(virtualUri, true) : undefined);
     const editorPath = book?.uri.fsPath ?? provider?.path ?? file;
@@ -402,8 +404,9 @@ export function createMenus({ contributedCommands, init, workspace = init.worksp
     send({
       type: 'menus', rules: answers.length ? Object.fromEntries(answers) : undefined, notebook, groups, lines: menus.has(lineMenu), shares: shareProviderCount > 0,
       bar: Object.fromEntries(Object.entries(barMenus).map(([key, name]) => [key, build(name)])), fills: buttonMenus.filter(name => menus.has(name)),
-      places: placed.map(place => ({ key: place.key, items: placeItems(place) })), panel: state.panel, tab: menus.has('editor/title/context'), openEditors: menus.has('openEditors/context'), explorer: menus.has('explorer/context'), path: provider || page || state.custom ? undefined : path, virtualUri,
-      diffUri: list ?? diffUri, palette, editor: build('editor/context'), remote: remoteEntries(build(remoteMenu), commands, viewActions), title: currentTitle, modal: currentModal, create: build('file/newFile'),
+      places: placed.map(place => ({ key: place.key, items: placeItems(place) })), panel: state.panel, tab: menus.has('editor/title/context'), openEditors: menus.has('openEditors/context'), explorer: menus.has('explorer/context'), path: provider || page || state.custom ? undefined : path,
+      // A comparison stands for the text in its editor.
+      virtualUri: list ?? diffUri ? undefined : virtualUri, diffUri: list ?? diffUri, palette, editor: build('editor/context'), remote: remoteEntries(build(remoteMenu), commands, viewActions), title: currentTitle, modal: currentModal, create: build('file/newFile'),
       bindings: bindings.map(binding => {
         const { id, when, removes } = binding, condition = shortcutCondition(removes ? { when } : binding);
         return { ...binding, when: typeof when === 'string' ? when : undefined,

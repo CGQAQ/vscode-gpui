@@ -158,6 +158,14 @@ impl Workbench {
             item["dirty"] = self.has_changes(ix).into();
             item["path"] = json!(path);
             item["view"] = own.tab_id().into();
+            // An extension's text stays inside while the user types in the
+            // other side.
+            let texts = self.groups.inside(ix).map(|ix| &self.tabs[ix]);
+            let texts = texts.filter(|tab| matches!(tab, Tab::Virtual(_)));
+            let texts = texts.map(Tab::tab_snapshot).collect::<Vec<_>>();
+            if !texts.is_empty() {
+                item["inside"] = texts.into();
+            }
             // Its text can be the original.
             if let Tab::Diff(diff, _) = &self.tabs[ix] {
                 item["typesOriginal"] = (diff.is_live() && !diff.types_modified()).into();

@@ -262,6 +262,7 @@ impl Workbench {
             modified_encoding,
             before,
             after,
+            editor: lent,
             placement,
         } = request;
         let rules = self.diff_options(&modified).rules;
@@ -280,7 +281,9 @@ impl Workbench {
                         .as_deref()
                         .and_then(document::TextEncoding::parse)
                         .unwrap_or_default();
-                    this.show_diff(editor, placement, window, cx);
+                    editor.lent.replace(lent);
+                    let ix = this.show_diff(editor, placement, window, cx);
+                    this.settle_lent(ix, window, cx);
                     this.reply(request_id, true, Value::Null);
                 }
             });

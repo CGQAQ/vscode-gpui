@@ -640,6 +640,9 @@ pub struct Diff {
     pub modified_encoding: Option<String>,
     pub before: String,
     pub after: String,
+    /// The text on the right for an editor, if it is of an extension and
+    /// people can change it.
+    pub editor: Option<Box<VirtualDocument>>,
     #[serde(flatten)]
     pub placement: Placement,
 }

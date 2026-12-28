@@ -27,7 +27,7 @@ impl DiffEditor {
     pub(in crate::workbench) fn writable(&self) -> bool {
         self.merge_labels.is_none()
             && !matches!(self.git, Some((_, true)))
-            && self.local_document().is_some()
+            && (self.local_document().is_some() || self.is_supplied())
     }
 
     /// The address of a side.
@@ -160,6 +160,7 @@ impl DiffEditor {
             unsaved: false,
             cells: None,
             as_text: false,
+            lent: Default::default(),
             known: [None, None],
             subjects: [None, None],
             texts: None,
@@ -207,6 +208,9 @@ impl Workbench {
         if !diff.reverts() {
             return self.message("info", "This comparison cannot change a file.", cx);
         }
+        if diff.is_supplied() {
+            return self.revert_supplied(version, change, w, cx);
+        }
         let (Some(path), Some(text)) = (diff.modified_path(), diff.without(change)) else {
             return;
         };
@@ -249,6 +253,37 @@ impl Workbench {
                 }
                 self.refresh_comparison(version, text, cx);
             }
+        }
+    }
+
+    /// The text of an extension has its editor in the comparison.
+    fn revert_supplied(
+        &mut self,
+        version: u64,
+        change: usize,
+        w: &mut gpui::Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(diff) = self.comparison(version) else {
+            return;
+        };
+        let ix = self.supplied_index(&diff.modified);
+        let (Some(ix), Some(text)) = (ix, diff.without(change)) else {
+            return;
+        };
+        let is_shown = |doc: &document::Document| same(&doc.text, &diff.state.new.text);
+        match text {
+            Ok(text) if self.tabs[ix].text().is_some_and(is_shown) => {
+                self.edit_for_extension(ix, &text, &[], None, w, cx);
+                self.virtual_changed(ix, None, w, cx);
+            }
+            // The comparison follows the editor in a moment.
+            Ok(_) => {}
+            Err(error) => self.message(
+                "warn",
+                format!("Could not revert the change. {error:#}"),
+                cx,
+            ),
         }
     }
 

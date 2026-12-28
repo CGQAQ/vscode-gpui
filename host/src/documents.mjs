@@ -604,6 +604,13 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
         view.typed = tab.typesOriginal ? 0 : 1;
         comparisons.set(id, view);
         if (!view.editable) return id;
+        const text = tab.inside?.find(({ id }) => id === tab.view);
+        if (text) {
+          const own = 'virtual:' + text.uri;
+          virtualTabs.set(own, tab.view);
+          editable.set(own, id);
+          return own;
+        }
         const editor = editorOf(tab.path, tab.view);
         editable.set(editor, id);
         return editor;

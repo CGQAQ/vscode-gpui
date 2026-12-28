@@ -144,6 +144,8 @@ pub(super) struct DiffEditor {
     pub cells: Option<Box<notebook::compare::Cells>>,
     /// Whether the user wants the text instead.
     pub as_text: bool,
+    /// The text of an extension until it has its editor in here.
+    pub lent: RefCell<Option<Box<crate::host::VirtualDocument>>>,
     /// What the extension host knows the sides by, if it has the same texts.
     known: [Option<crate::host::ComparedText>; 2],
     /// What discussions call the sides, once the host has told it. It stays
@@ -344,6 +346,7 @@ impl DiffEditor {
             unsaved: false,
             cells: None,
             as_text: false,
+            lent: Default::default(),
             known: [None, None],
             subjects: [None, None],
             texts: None,

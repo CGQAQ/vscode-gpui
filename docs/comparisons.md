@@ -76,6 +76,8 @@ When the modified side is a text file on your computer, you can type there. If y
 - The class or function around the text stays at the top, as in other editors. This does not work while unchanged lines are hidden. Set `editor.stickyScroll.enabled` to `false` to turn it off.
 - A comparison of files or with Git opens again after a restart, with its unsaved changes.
 
+An extension can put a file of its own on the right, such as the change that an assistant proposes. If the extension takes changes, you can type there, too, and take back single changes with the arrow beside them. The extension gets your text when you save, and usually also when you accept the proposal. If you open such a file in a tab of its own, you edit it there, and the comparison only shows it.
+
 The original can only be read if it is not the file as it is now: a text from Git, the saved version of a file, or an entry of the timeline. It can also only be read in one column. Notebooks can only be read on both sides. In [a list of several files](#see-the-changes-of-several-files-in-one-tab) you can type in the modified side.
 
 ## Ask about the code

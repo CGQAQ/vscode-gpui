@@ -101,7 +101,8 @@ impl Workbench {
         // Its comparison comes back around a changed file.
         let own = self.groups.text_tab(ix);
         let compares = matches!(self.tabs.get(ix)?, Tab::Diff(..));
-        let inner = own != ix && !discard && compares && self.unsaved_inside(own);
+        let supplied = matches!(self.tabs.get(own), Some(Tab::Virtual(_)));
+        let inner = own != ix && !discard && compares && !supplied && self.unsaved_inside(own);
         let shown = if inner { own } else { ix };
         let tab = self.tabs.get(shown)?;
         if discard && tab.is_dirty_window() {

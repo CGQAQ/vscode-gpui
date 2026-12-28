@@ -85,7 +85,10 @@ pub(in crate::workbench) fn place(uri: &str) -> Option<PathBuf> {
 
 impl DiffEditor {
     pub(super) fn can_swap(&self) -> bool {
-        self.writable() && self.git.is_none() && file_uri(&self.original).is_some()
+        self.writable()
+            && !self.is_supplied()
+            && self.git.is_none()
+            && file_uri(&self.original).is_some()
     }
 
     /// The same texts with the sides exchanged.

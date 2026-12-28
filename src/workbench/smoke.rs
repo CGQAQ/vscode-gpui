@@ -539,6 +539,11 @@ pub(crate) fn run(cx: &mut App) {
         let launch = comparison_editing_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_PROPOSALS_PROBE").is_some() {
+        answers::install(cx);
+        let launch = proposals_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_SIDE_COMMENTS_PROBE").is_some() {
         let launch = side_comments_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -3003,6 +3008,8 @@ mod placed_cursors_probe;
 mod pointing_probe;
 #[path = "smoke/policies.rs"]
 mod policies_probe;
+#[path = "smoke/proposals.rs"]
+mod proposals_probe;
 #[path = "smoke/search_kept.rs"]
 mod search_kept_probe;
 #[path = "smoke/search_text_large.rs"]
@@ -4282,6 +4289,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_COMPARISON_EDITING_PROBE").is_some() {
         comparison_editing_probe::exercise(handle, &view, cx, &root, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_PROPOSALS_PROBE").is_some() {
+        proposals_probe::exercise(&view, cx, &root, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_SIDE_COMMENTS_PROBE").is_some() {

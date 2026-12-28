@@ -39,6 +39,8 @@ pub(in crate::workbench) struct Right {
     pub(super) editor: Entity<EditorState>,
     /// Whose text it has.
     pub(super) side: Side,
+    /// Whether an extension keeps the file.
+    supplied: bool,
     words: TextDecorationCollection,
     /// Where only the other side has text.
     lost: RefCell<Rc<[usize]>>,
@@ -166,7 +168,12 @@ fn differ(a: Place, b: Place) -> bool {
 }
 
 impl Right {
-    fn new(editor: Entity<EditorState>, side: Side, w: &mut Window, cx: &mut App) -> Self {
+    fn new(
+        editor: Entity<EditorState>,
+        (side, supplied): (Side, bool),
+        w: &mut Window,
+        cx: &mut App,
+    ) -> Self {
         let words = editor.update(cx, |state, cx| {
             // Hidden lines are folded away.
             state.set_folding(true, w, cx);
@@ -175,6 +182,7 @@ impl Right {
         Self {
             editor,
             side,
+            supplied,
             words,
             lost: RefCell::new(Rc::from([])),
             spacers: Default::default(),
@@ -576,6 +584,12 @@ impl DiffEditor {
         self.right.as_ref().filter(|right| right.side == side)
     }
 
+    /// Whether an extension keeps the modified file, and its text has an
+    /// editor here.
+    pub(super) fn is_supplied(&self) -> bool {
+        self.right_on(Side::New).is_some_and(|right| right.supplied)
+    }
+
     /// Whether the modified text has an editor.
     pub(in crate::workbench) fn types_modified(&self) -> bool {
         self.right_on(Side::New).is_some()
@@ -957,6 +971,9 @@ impl Workbench {
         if diff.state.stuck[side.index()].get() {
             return None;
         }
+        if side == Side::New && self.has_supplied(diff) {
+            return Some(PathBuf::from(&diff.modified));
+        }
         let writable = match side {
             // One column has no place for its editor, and neither has a list.
             Side::Old => {
@@ -973,6 +990,75 @@ impl Workbench {
         }
         let is_text = |ix: usize| matches!(self.tabs[ix], Tab::Doc(_));
         self.index(&path).is_none_or(is_text).then_some(path)
+    }
+
+    /// Whether the right side is a text of an extension that has its editor in
+    /// here, or gets it. Such a text has only one editor.
+    fn has_supplied(&self, diff: &DiffEditor) -> bool {
+        match self.supplied_index(&diff.modified) {
+            Some(ix) => {
+                let around = &self.tabs[self.groups.outer(ix)];
+                matches!(around, Tab::Diff(around, _) if around.version == diff.version)
+            }
+            None => diff.lent.borrow().is_some(),
+        }
+    }
+
+    pub(super) fn supplied_index(&self, uri: &str) -> Option<usize> {
+        let is_it = |tab: &Tab| matches!(tab, Tab::Virtual(doc) if doc.uri == uri);
+        self.tabs.iter().position(is_it)
+    }
+
+    /// The editor goes into a comparison in the background at once, since the
+    /// extension can change its text from now on.
+    pub(in crate::workbench) fn settle_lent(
+        &mut self,
+        ix: usize,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(seat) = self.seat(ix) {
+            self.sync_right(seat, w, cx);
+        }
+        if let Some(diff) = self.seated(ix) {
+            diff.lent.take();
+        }
+    }
+
+    /// The text of an extension leaves the comparison that it is in, if any.
+    /// Returns its place among the tabs.
+    pub(in crate::workbench) fn take_supplied_out(
+        &mut self,
+        inner: usize,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> usize {
+        let outer = self.groups.outer(inner);
+        if outer != inner && matches!(self.tabs[outer], Tab::Diff(..)) {
+            let seat = self.seat(outer);
+            self.groups.take_outside(inner);
+            if let Some(seat) = seat {
+                self.renew_sides(seat, w, cx);
+            }
+        }
+        inner
+    }
+
+    /// The path of the editor inside of a comparison, or its address.
+    fn key_inside(&self, inner: usize) -> Option<&Path> {
+        let tab = &self.tabs[inner];
+        tab.path().or_else(|| match tab {
+            Tab::Virtual(doc) => Some(Path::new(&doc.uri)),
+            _ => None,
+        })
+    }
+
+    /// The text of the editor inside of a comparison.
+    fn text_inside(&self, inner: usize) -> Option<&Document> {
+        match &self.tabs[inner] {
+            Tab::Virtual(doc) => Some(doc),
+            _ => self.tabs[self.model_index(inner)?].doc(),
+        }
     }
 
     /// Where the user goes with this tab: into the editor of a comparison,
@@ -1134,7 +1220,7 @@ impl Workbench {
         let typed = self.seated(ix).and_then(|diff| self.typed_in(diff));
         let path = typed.as_ref().map(|(_, path)| path.as_path());
         if let Some(inner) = self.groups.inner(ix)
-            && (path.is_none() || self.tabs[inner].path() != path)
+            && (path.is_none() || self.key_inside(inner) != path)
         {
             match typed.clone().filter(|_| self.turns(ix, inner)) {
                 Some(to) => self.turn_right(seat, to, w, cx),
@@ -1160,9 +1246,11 @@ impl Workbench {
         let Some(Tab::Diff(diff, _)) = self.tabs.get(ix) else {
             return false;
         };
-        let path = self.tabs[inner].path();
-        let is_mine = |side| diff.side_path(side).as_deref() == path;
-        path.is_some() && diff.original_writable() && Side::BOTH.into_iter().any(is_mine)
+        let key = self.key_inside(inner);
+        let is_mine = |side| diff.side_path(side).as_deref() == key;
+        let is_supplied = key == Some(Path::new(&diff.modified));
+        let is_one = is_supplied || Side::BOTH.into_iter().any(is_mine);
+        key.is_some() && diff.original_writable() && is_one
     }
 
     /// The user goes to the other side. The editor that they leave stays
@@ -1187,7 +1275,7 @@ impl Workbench {
             diff.state.side.set(side);
         }
         let mut inside = self.groups.inside(ix);
-        let known = inside.find(|&own| self.tabs[own].path() == Some(&*path));
+        let known = inside.find(|&own| self.key_inside(own) == Some(&*path));
         drop(inside);
         match known {
             Some(own) => {
@@ -1245,9 +1333,11 @@ impl Workbench {
         let Some(diff) = self.seated(ix) else {
             return;
         };
-        let own = match self.index(&path) {
-            Some(open) => self.add_linked_view(open, w, cx),
-            None => {
+        let lent = diff.lent.take().filter(|_| side == Side::New);
+        let own = match (lent, self.index(&path)) {
+            (Some(text), _) => self.add_provider_tab(*text, w, cx),
+            (None, Some(open)) => self.add_linked_view(open, w, cx),
+            (None, None) => {
                 // It has to be the text that is on the screen already.
                 let known = match side {
                     Side::Old => self.comparison_encoding(&path),
@@ -1360,7 +1450,8 @@ impl Workbench {
                 if let Some(last) = last {
                     last.leave(w, cx);
                 }
-                let right = Rc::new(Right::new(editor, side, w, cx));
+                let supplied = matches!(self.tabs[inner], Tab::Virtual(_));
+                let right = Rc::new(Right::new(editor, (side, supplied), w, cx));
                 right.trails.set(stays);
                 self.rights.0.insert(seat, right.clone());
                 right
@@ -1374,7 +1465,7 @@ impl Workbench {
             right.leads.set(true);
         }
         let is_front = self.active == inner;
-        let Some(doc) = self.model_index(inner).and_then(|ix| self.tabs[ix].doc()) else {
+        let Some(doc) = self.text_inside(inner) else {
             return;
         };
         let Some(diff) = self.seated(ix) else {
@@ -1477,8 +1568,7 @@ impl Workbench {
                         let inner = ix.and_then(|ix| app.groups.inner(ix));
                         let inner =
                             inner.filter(|&ix| app.tabs[ix].editor() == Some(&right.editor));
-                        let doc = inner.and_then(|ix| app.model_index(ix));
-                        let doc = doc.and_then(|ix| app.tabs[ix].doc());
+                        let doc = inner.and_then(|ix| app.text_inside(ix));
                         // The next frame starts again if the text went on.
                         if doc.is_some_and(|doc| (doc.version, !doc.dirty()) == now) {
                             app.right_compared(seat, now, model, &right);
@@ -1669,7 +1759,8 @@ fn same_text(last: &State, next: &State, side: Side) -> bool {
 /// The text as Git and the disk have it, if it is saved. All line ends of a
 /// comparison count the same.
 fn current_text(doc: &Document) -> &str {
-    if doc.dirty() {
+    // An extension keeps its files itself.
+    if doc.dirty() || doc.path.is_none() {
         return &doc.text;
     }
     let text: &str = &doc.saved.original;

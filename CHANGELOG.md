@@ -1,5 +1,17 @@
 # Milestones
 
+## 0.817.0
+
+You can edit what an extension proposes [in the comparison](docs/comparisons.md#edit-both-sides) before you accept it. Claude Code, for example, shows a change of a file this way and asks what to do.
+
+- Type on the right, use Undo, or take back a single change with the arrow beside it. The tab has a dot until you save or accept.
+- Accept the proposal, and Claude Code writes your version of it. Until now, that side could only be read.
+- The buttons to accept and reject stay in the title while you type.
+- It works for every extension that puts a file of its own, writable file system on the right.
+- Conditions of extensions like `!editorReadonly` are true in a comparison that you can edit.
+
+A test with the real Claude Code extension on Windows edited a proposal and accepted it, and the file had the edited text. A small server on the same computer stood in for Claude.
+
 ## 0.816.0
 
 **Restart** works every time while a page that you [debug](docs/debugging-pages.md) is paused.

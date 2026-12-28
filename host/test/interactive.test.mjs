@@ -76,16 +76,17 @@ test('an extension opens an interactive window with a kernel, a place and a name
   h.result(again);
   assert.equal((await h.message()).notebook, NOTEBOOK);
 
-  // Others get the next numbers, also at the same time.
+  // Others get the next numbers, also at the same time. Either can be first.
   run('open', 0);
   run('open', 0);
-  for (const number of [2, 3]) {
+  const others = [];
+  while (others.length < 2) {
     const other = await h.next('notebook');
-    assert.equal(other.event.untitledUri, `untitled:/Interactive-${number}.interactive`);
-    assert.equal(other.event.title, 'Interactive-' + number);
+    others.push([other.event.untitledUri, other.event.title]);
     h.result(other, null, false);
     await h.next('error');
   }
+  assert.deepEqual(others.sort(), [2, 3].map(number => [`untitled:/Interactive-${number}.interactive`, 'Interactive-' + number]));
 
   send('close');
   const { seen: rest } = await state();

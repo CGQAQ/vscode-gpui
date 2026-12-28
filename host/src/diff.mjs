@@ -82,6 +82,11 @@ export function createDiff({ docs, request, configuration, editors = [] }) {
     return Buffer.from(data).toString('base64');
   }
 
+  /** Runs `use` with the text of the right side for an editor, if people can change it there. */
+  function lend(uri, use) {
+    return uri.scheme === 'file' || uri.scheme === 'untitled' || uri.scheme === 'debug' || fileKey(uri) ? use() : docs.virtual.lend(uri, use);
+  }
+
   // `viewType` is the editor that the user chose instead of the usual one.
   async function show([left, right, title, options], valid = () => true, { viewType: chosen, insteadOf } = {}) {
     const original = URI.revive(left);
@@ -98,27 +103,34 @@ export function createDiff({ docs, request, configuration, editors = [] }) {
     if (!contents && pictures) {
       const [before, after] = await Promise.all([original, modified].map(image));
       contents = { type: 'imageDiff', before, after };
-    } else if (!contents) {
+    }
+    if (contents) return deliver(contents);
+    return lend(modified, async editor => {
       try {
-        const [before, { text: after, encoding: modifiedEncoding }] = await Promise.all([source(original), readSource(modified)]);
-        contents = { type: 'diff', before, after, modifiedEncoding };
+        const [before, { text: after, encoding: modifiedEncoding }] = await Promise.all([source(original),
+          editor ? text(editor.text, undefined, editor.encoding) : readSource(modified)]);
+        contents = { type: 'diff', before, after, modifiedEncoding, editor };
       } catch (error) {
         contents = error.binary && custom(true);
         if (!contents) throw error;
       }
+      return deliver(contents);
+    });
+
+    async function deliver(contents) {
+      if (!valid()) return;
+      const message = {
+        ...contents, original: original.toString(), modified: modified.toString(),
+        title: title || [original, modified].map(uri => basename(uri.path) || uri.scheme).join(' ↔ '),
+        column: targetColumn(Array.isArray(options) ? options[0] : options?.position),
+        preserveFocus: !!(Array.isArray(options) ? options[1] : options)?.preserveFocus,
+        insteadOf,
+      };
+      if (contents.type === 'diff') pending.add(message);
+      try {
+        if (!(await request(message)).ok) throw new Error('Could not open the diff editor');
+      } finally { pending.delete(message); }
     }
-    if (!valid()) return;
-    const message = {
-      ...contents, original: original.toString(), modified: modified.toString(),
-      title: title || [original, modified].map(uri => basename(uri.path) || uri.scheme).join(' ↔ '),
-      column: targetColumn(Array.isArray(options) ? options[0] : options?.position),
-      preserveFocus: !!(Array.isArray(options) ? options[1] : options)?.preserveFocus,
-      insteadOf,
-    };
-    if (contents.type === 'diff') pending.add(message);
-    try {
-      if (!(await request(message)).ok) throw new Error('Could not open the diff editor');
-    } finally { pending.delete(message); }
   }
 
   // The native tab snapshot precedes the command reply. Reuse the exact
@@ -146,7 +158,9 @@ export function createDiff({ docs, request, configuration, editors = [] }) {
     const current = event.tabs[event.active];
     active = current?.kind === 'diff' ? current : undefined;
     await docs.syncEditors(event);
-    await docs.virtual.syncTabs(retained, new Set(event.tabs.filter(tab => tab.kind === 'virtual').flatMap(({ uri, waiting = [] }) => [uri, ...waiting])));
+    // The editor of such a text can be inside of a comparison.
+    const texts = event.tabs.flatMap(tab => [tab, ...tab.inside ?? []]).filter(tab => tab.kind === 'virtual');
+    await docs.virtual.syncTabs(retained, new Set(texts.flatMap(({ uri, waiting = [] }) => [uri, ...waiting])));
   }
 
   return { show, source, read: readSource, sync, active: () => active };

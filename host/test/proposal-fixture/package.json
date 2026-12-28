@@ -1,0 +1,20 @@
+{
+  "publisher": "test",
+  "name": "proposal-fixture",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.100.0" },
+  "main": "extension.js",
+  "activationEvents": ["*", "onCommand:proposal.show"],
+  "contributes": {
+    "commands": [
+      { "command": "proposal.accept", "title": "Accept Proposal", "icon": "$(check)" },
+      { "command": "proposal.reject", "title": "Reject Proposal", "icon": "$(discard)" }
+    ],
+    "menus": {
+      "editor/title": [
+        { "command": "proposal.accept", "group": "navigation@1", "when": "proposal.shown && resourceScheme == _test_proposal" },
+        { "command": "proposal.reject", "group": "navigation@2", "when": "proposal.shown && resourceScheme == _test_proposal && !editorReadonly" }
+      ]
+    }
+  }
+}

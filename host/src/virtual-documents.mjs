@@ -583,6 +583,31 @@ export function createVirtualDocuments({ ext, activate, change, modelChanges, se
       const handle = handleFor(uri.scheme);
       return handle === undefined || !!(files.capabilities.get(handle) & Caps.Readonly);
     },
+    /** Runs `use` with the text of a file for the editor of a comparison, if somebody can write there. */
+    async lend(uri, use) {
+      await ensureProvider(uri);
+      const handle = handleFor(uri.scheme), known = documents.get(uri.toString());
+      if (handle === undefined || lookup(providers, uri.scheme) !== undefined || files.capabilities.get(handle) & Caps.Readonly) return use();
+      let key;
+      try {
+        if (known?.file && !known.diffOnly) await refresh(known);
+        key = (await open(uri)).toString();
+      } catch {
+        // The comparison itself says what is wrong with the text.
+        return use();
+      }
+      const doc = documents.get(key);
+      if (key !== uri.toString() || !doc?.file || !doc.writable) return use();
+      if (!known) doc.managed = true;
+      doc.pending++;
+      try {
+        while (doc.applying) await doc.applying;
+        return await use({ ...snapshot(doc), encoding: doc.file.encoding });
+      } finally {
+        doc.pending--;
+        if (doc.managed && !doc.pending && !doc.retained) await release(key, doc);
+      }
+    },
     /** The user agreed to lose what these editors have, until the returned function runs. */
     discard(uri) {
       const lost = below(uri);

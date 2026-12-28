@@ -300,49 +300,51 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let host::VirtualDocument {
-            crlf,
-            draft,
-            draft_history,
-            debug_session,
-            debug_context,
-            request_id,
-            writable,
-            label:
-                host::VirtualLabel {
-                    model,
-                    uri,
-                    title,
-                    resource_label,
-                    description,
-                },
-            language_id,
-            text,
-            version,
-            anchor,
-            active_position,
-            mut placement,
-        } = event;
-        if let Some(owner) = &debug_session
-            && (writable
-                || !self
-                    .debug
-                    .accepts_source(owner, debug_context.as_deref(), &uri)
+        let (request_id, model) = (event.request_id, event.label.model);
+        let (anchor, active_position) = (event.anchor, event.active_position);
+        let mut placement = event.placement.clone();
+        if let Some(owner) = &event.debug_session
+            && (event.writable
+                || !self.debug.accepts_source(
+                    owner,
+                    event.debug_context.as_deref(),
+                    &event.label.uri,
+                )
                 // Instructions stay on the screen instead of their source.
-                || debug_context.is_some() && self.in_disassembly())
+                || event.debug_context.is_some() && self.in_disassembly())
         {
             if let Some(id) = request_id {
                 self.reply(id, false, Value::Null);
             }
             return;
         }
-        let crlf = crlf.unwrap_or_else(|| text.contains("\r\n"));
-        let text: SharedString = text.replace("\r\n", "\n").into();
+        let uri = &event.label.uri;
         let existing = self
             .tabs
             .iter()
-            .position(|tab| matches!(tab, Tab::Virtual(doc) if doc.uri == uri));
+            .position(|tab| matches!(tab, Tab::Virtual(doc) if doc.uri == *uri));
+        // It gets a tab of its own. The comparison that had it only shows it
+        // from now on.
+        let existing = existing.map(|ix| self.take_supplied_out(ix, window, cx));
         let ix = if let Some(ix) = existing {
+            let host::VirtualDocument {
+                crlf,
+                draft,
+                debug_session,
+                label:
+                    host::VirtualLabel {
+                        title,
+                        resource_label,
+                        description,
+                        ..
+                    },
+                language_id,
+                text,
+                version,
+                ..
+            } = event;
+            let crlf = crlf.unwrap_or_else(|| text.contains("\r\n"));
+            let text: SharedString = text.replace("\r\n", "\n").into();
             let Tab::Virtual(doc) = &mut self.tabs[ix] else {
                 unreachable!()
             };
@@ -393,45 +395,7 @@ impl Workbench {
             if request_id.is_none() && model != NATIVE {
                 return;
             }
-            let mut history = document::EolHistory::default();
-            let editor = self.new_text_editor(text.clone(), &language_id, window, cx);
-            editor.update(cx, |state, cx| {
-                if draft.is_some()
-                    && let Some(seed) = draft_history
-                {
-                    history = edit_sequence::restore_draft(seed, state, &text, crlf, window, cx);
-                }
-                state.set_readonly(!writable, cx);
-            });
-            let saved = document::FileContents {
-                text,
-                crlf,
-                ..Default::default()
-            };
-            let mut document =
-                self.new_text(None, title.clone(), &language_id, saved, editor, window, cx);
-            document.eol_history = history;
-            document.mode = Some(language_id);
-            let label = host::VirtualLabel {
-                model,
-                uri,
-                title,
-                resource_label,
-                description,
-            };
-            let mut tab = ProviderTab::new(label, version, document);
-            tab.draft = draft;
-            tab.writable = writable;
-            if let Some(session) = debug_session {
-                let icons = self.settings.has_icon_column(None, &tab.language);
-                let markers = self.debug.source_markers(&tab.uri, icons, cx);
-                tab.debug_lines.set_provider(markers, cx);
-                tab.debug_session = Some(session);
-            }
-            self.tabs.push(Tab::Virtual(Box::new(tab)));
-            self.sync_diagnostics(cx);
-            self.send_indentation(self.tabs.len() - 1);
-            self.tabs.len() - 1
+            self.add_provider_tab(event, window, cx)
         };
         if matches!(&self.tabs[ix], Tab::Virtual(doc) if doc.draft.is_some())
             || self.settings.at(None, "workbench.editor.enablePreview", "") == false
@@ -449,6 +413,61 @@ impl Workbench {
         if let Some(id) = request_id {
             self.reply(id, true, Value::Null);
         }
+    }
+
+    /// A tab for a text of an extension, which has no place yet.
+    pub(super) fn add_provider_tab(
+        &mut self,
+        event: host::VirtualDocument,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> usize {
+        let host::VirtualDocument {
+            crlf,
+            draft,
+            draft_history,
+            debug_session,
+            writable,
+            label,
+            language_id,
+            text,
+            version,
+            ..
+        } = event;
+        let crlf = crlf.unwrap_or_else(|| text.contains("\r\n"));
+        let text: SharedString = text.replace("\r\n", "\n").into();
+        let mut history = document::EolHistory::default();
+        let editor = self.new_text_editor(text.clone(), &language_id, window, cx);
+        editor.update(cx, |state, cx| {
+            if draft.is_some()
+                && let Some(seed) = draft_history
+            {
+                history = edit_sequence::restore_draft(seed, state, &text, crlf, window, cx);
+            }
+            state.set_readonly(!writable, cx);
+        });
+        let saved = document::FileContents {
+            text,
+            crlf,
+            ..Default::default()
+        };
+        let title = label.title.clone();
+        let mut document = self.new_text(None, title, &language_id, saved, editor, window, cx);
+        document.eol_history = history;
+        document.mode = Some(language_id);
+        let mut tab = ProviderTab::new(label, version, document);
+        tab.draft = draft;
+        tab.writable = writable;
+        if let Some(session) = debug_session {
+            let icons = self.settings.has_icon_column(None, &tab.language);
+            let markers = self.debug.source_markers(&tab.uri, icons, cx);
+            tab.debug_lines.set_provider(markers, cx);
+            tab.debug_session = Some(session);
+        }
+        self.tabs.push(Tab::Virtual(Box::new(tab)));
+        self.sync_diagnostics(cx);
+        self.send_indentation(self.tabs.len() - 1);
+        self.tabs.len() - 1
     }
 }
 
