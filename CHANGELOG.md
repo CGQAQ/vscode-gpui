@@ -1,5 +1,13 @@
 # Milestones
 
+## 0.874.0
+
+[Pages of extensions](docs/extension-ui.md#what-pages-store) keep what they store.
+
+- Until now each page began with nothing. What it kept in the browser's storage, for example your choice of colors in a drawing program, was gone when you closed it.
+- Pages of the same editor or view can talk to each other now. So both sides of [compared previews of Markdown](docs/markdown.md#compare-previews) scroll together.
+- All of them share one browser, so a second page needs less memory and opens sooner.
+
 ## 0.873.0
 
 [Previews of Markdown](docs/markdown.md#compare-previews) mark what has changed when you compare two versions of a file.

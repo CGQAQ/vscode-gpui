@@ -162,9 +162,10 @@ impl Drop for Page {
 /// Where a page keeps what it stores.
 enum Place {
     /// In a context of its own, perhaps without any network.
-    Own {
-        offline: bool,
-    },
+    Own { offline: bool },
+    /// Together with other pages of an extension.
+    Pages(Store),
+    /// Together with other tabs.
     Shared(Store),
 }
 
@@ -204,6 +205,7 @@ async fn make(engine: &Rc<Engine>, place: Place, (width, height): (u32, u32)) ->
             let context = made["browserContextId"].as_str();
             (Some(context.unwrap_or_default().to_owned()), None)
         }
+        Place::Pages(store) => (store.context(engine).await?, None),
         Place::Shared(store) => {
             let version = engine.ask(None, "Browser.getVersion", json!({})).await?;
             let agent = tab::usual_agent(&version, &engine.browser);
@@ -329,7 +331,7 @@ impl Page {
         if let Some(session) = session {
             let made = Made {
                 context,
-                is_own: matches!(self.role, Role::Extension(_)),
+                is_own: matches!(&self.role, Role::Extension(parts) if parts.storage.is_none()),
                 target,
                 session,
                 agent: None,
@@ -369,7 +371,11 @@ impl Page {
         let (home, place) = match &self.role {
             Role::Extension(parts) => {
                 let offline = parts.offline;
-                (program::Home::Pages, Place::Own { offline })
+                let place = match &parts.storage {
+                    Some(storage) => Place::Pages(storage.drawn()),
+                    None => Place::Own { offline },
+                };
+                (program::Home::Pages, place)
             }
             Role::Tab(tab) => (tab.store.home(), Place::Shared(tab.store.clone())),
         };

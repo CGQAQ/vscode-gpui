@@ -51,6 +51,15 @@ Right-click a page to cut, copy or paste. Extensions can add their own entries f
 
 An extension can also show a file in an editor of its own. If it can do that, **Go to Symbol in Editor**, **Go to Line** and the breadcrumbs work there too.
 
+### What pages store
+
+Pages of the same kind share what they store, such as all pages of one editor of an extension. They find it again after a restart, and can send messages to each other. Pages of other extensions never see it. All of this is in `~/.code-gpui/pages`. Quit Code GPUI and delete this folder to start afresh.
+
+It is not kept everywhere:
+
+- On macOS 13 it lasts until you quit Code GPUI.
+- On Linux it goes away with the last page of the app.
+
 ### Pages on Linux
 
 On Linux, a browser on your computer draws the pages: Chromium, Google Chrome, Microsoft Edge, Brave, Vivaldi, or another one made of Chromium. Firefox can't do it. This also counts for [browser tabs](browser.md#on-linux), the Markdown preview, outputs of notebooks, PDF files, sound and videos.

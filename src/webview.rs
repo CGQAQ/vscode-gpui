@@ -52,6 +52,25 @@ pub struct Access {
     pub folders: Vec<String>,
     /// Ports of this computer as the page names them, and those that it gets.
     pub ports: Vec<(u16, u16)>,
+    /// What the page is. Those that are the same share what they store.
+    pub storage: Option<String>,
+    /// Where that is. Without it, everything goes away with the page.
+    #[serde(skip)]
+    pub place: Option<PathBuf>,
+}
+
+impl Access {
+    /// Keep what the page stores in this folder, next to that of other ones.
+    #[allow(dead_code)] // The standalone example stores nothing.
+    pub fn stored_in(mut self, folder: Option<PathBuf>) -> Self {
+        use sha2::{Digest, Sha256};
+        self.place = self.storage.as_ref().zip(folder).map(|(name, folder)| {
+            let digest = Sha256::digest(name.as_bytes());
+            let name = digest[..12].iter().map(|byte| format!("{byte:02x}"));
+            folder.join(name.collect::<String>())
+        });
+        self
+    }
 }
 
 /// What a page of the app itself gets. It never has the internet.

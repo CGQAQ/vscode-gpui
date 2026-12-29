@@ -57,6 +57,8 @@ pub(super) type Hear = Box<dyn Fn(&str, &str)>;
 pub(super) struct Parts {
     pub enable_scripts: bool,
     pub offline: bool,
+    /// Where the page stores something, if that outlives it.
+    pub storage: Option<Rc<Storage>>,
     /// Run before those of the page.
     pub scripts: Vec<String>,
     /// Whether the page may go to an address.
@@ -337,6 +339,7 @@ impl Panel {
             enable_forms,
             roots,
             ports,
+            place,
             ..
         } = access;
         let roots: Arc<[PathBuf]> = roots
@@ -506,6 +509,7 @@ impl Panel {
         let parts = Parts {
             enable_scripts,
             offline: is_offline,
+            storage: place.as_deref().map(Storage::of_pages),
             scripts,
             goes: Box::new(goes),
             opens: Box::new(opens),

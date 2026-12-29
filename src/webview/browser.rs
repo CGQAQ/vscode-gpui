@@ -160,7 +160,50 @@ fn number(folder: &Path) -> [u8; 16] {
     number
 }
 
+thread_local! {
+    /// The places of all pages of extensions since the start.
+    static OF_PAGES: std::cell::RefCell<Vec<(PathBuf, std::rc::Rc<Storage>)>> = const {
+        std::cell::RefCell::new(vec![])
+    };
+}
+
 impl Storage {
+    /// The place that all pages of a kind share. Pages that a browser draws
+    /// forget it with the last of them.
+    pub(super) fn of_pages(folder: &Path) -> std::rc::Rc<Self> {
+        OF_PAGES.with_borrow_mut(|places| {
+            if let Some((_, place)) = places.iter().find(|(known, _)| known == folder) {
+                return place.clone();
+            }
+            #[cfg_attr(not(drawn_pages), allow(unused_mut))]
+            let mut place = Self::folder(folder.to_owned());
+            #[cfg(drawn_pages)]
+            {
+                place.drawn = super::drawn::Store::new(None);
+            }
+            let place = std::rc::Rc::new(place);
+            places.push((folder.to_owned(), place.clone()));
+            place
+        })
+    }
+
+    #[cfg(windows)]
+    pub(super) fn context(&self) -> wry::WebContext {
+        wry::WebContext::new(Some(self.folder.clone()))
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(super) fn configuration(
+        &self,
+    ) -> Result<objc2::rc::Retained<objc2_web_kit::WKWebViewConfiguration>> {
+        self.store.empty()
+    }
+
+    #[cfg(drawn_pages)]
+    pub(super) fn drawn(&self) -> super::drawn::Store {
+        self.drawn.clone()
+    }
+
     pub fn private(cx: &App) -> Result<Self> {
         #[cfg(windows)]
         let (folder, open) = windows::private_folder(cx)?;

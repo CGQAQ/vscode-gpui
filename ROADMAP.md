@@ -1,6 +1,6 @@
 # Code GPUI roadmap
 
-**Current release** [0.873.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.874.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 This page says [what works and what is missing](#what-works-today), and [what nobody has seen working yet](#behavior-still-to-verify).
 
@@ -58,6 +58,7 @@ What comes first is at the top.
 
 ## Recent milestones
 
+- [x] **0.874** · [Pages of extensions keep what they store](docs/extension-ui.md#what-pages-store), and pages of the same kind can talk to each other.
 - [x] **0.873** · [Compared previews of Markdown](docs/markdown.md#compare-previews) mark what has changed, in one page or in two.
 - [x] **0.872** · On macOS, [pages of extensions](docs/extension-ui.md) can show other pages inside of them, such as **Simple Browser** does.
 - [x] **0.871** · [Hints, headings, states and notes in your language](docs/display-language.md#what-changes), so that hardly any text of VS Code is left in English.

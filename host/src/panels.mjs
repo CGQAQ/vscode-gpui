@@ -73,7 +73,7 @@ export function createPanels({ ext, send, workspace, storage, log, files, output
       serializer: serializers.get(panel.viewType) === panel.owner ? panel.owner : undefined,
       restoredFrom: panel.restoredFrom,
       ...panel.placement,
-      html, enableScripts: scripts, enableForms: options.enableForms ?? scripts,
+      html, storage: panel.storage, enableScripts: scripts, enableForms: options.enableForms ?? scripts,
       roots: roots.filter(isLocalResource).map(filePath),
       folders: roots.filter(isProvidedResource).map(root => URI.revive(root).toString()),
       ports: (options.portMapping ?? []).map(({ webviewPort, extensionHostPort }) => [webviewPort, extensionHostPort])
@@ -90,6 +90,10 @@ export function createPanels({ ext, send, workspace, storage, log, files, output
   }
 
   function create(id, panel, provider) {
+    // Pages of one kind share what they store, as those with the same origin
+    // do in Code - OSS.
+    const owner = panel.owner ?? provider?.toLowerCase();
+    if (owner) panel.storage = JSON.stringify([owner, panel.viewId ?? panel.viewType]);
     panels.set(id, panel);
     // An immediate assignment to webview.html can populate the first frame.
     // From another extension host it takes a moment.

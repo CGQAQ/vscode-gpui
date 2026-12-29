@@ -54,8 +54,8 @@ impl Store {
     fn open(&self, main: MainThreadMarker) -> &WKWebsiteDataStore {
         self.open.get_or_init(|| {
             let system = NSProcessInfo::processInfo().operatingSystemVersion();
-            // Before macOS 14 there is only one place that lasts, and pages of
-            // extensions use it. There the tabs share one until the app quits.
+            // Before macOS 14 there is only one place that lasts. There, pages
+            // share theirs until the app quits.
             let number = self.number.filter(|_| system.majorVersion >= 14);
             // SAFETY: This is the UI thread, and the system knows both calls.
             unsafe {
@@ -70,16 +70,25 @@ impl Store {
         })
     }
 
-    /// What a new tab with this storage starts with.
-    pub fn configuration(&self) -> Result<Retained<WKWebViewConfiguration>> {
+    /// What a page with this storage starts with.
+    pub fn empty(&self) -> Result<Retained<WKWebViewConfiguration>> {
         let main = MainThreadMarker::new().context("Expected the UI thread")?;
         // SAFETY: This is the UI thread, and nothing uses the new object yet.
         unsafe {
             let configuration = WKWebViewConfiguration::new(main);
             configuration.setWebsiteDataStore(self.open(main));
-            configuration.setApplicationNameForUserAgent(Some(&NSString::from_str(&agent())));
             Ok(configuration)
         }
+    }
+
+    /// The same for a new tab, which has a name for the sites.
+    pub fn configuration(&self) -> Result<Retained<WKWebViewConfiguration>> {
+        let configuration = self.empty()?;
+        // SAFETY: This is the UI thread, and nothing uses the object yet.
+        unsafe {
+            configuration.setApplicationNameForUserAgent(Some(&NSString::from_str(&agent())));
+        }
+        Ok(configuration)
     }
 
     /// Delete cookies, files and everything else that sites keep.

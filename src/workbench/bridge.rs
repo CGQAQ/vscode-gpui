@@ -2041,6 +2041,7 @@ impl Workbench {
                 find,
                 state,
             } => {
+                let access = access.stored_in(browsers::pages());
                 let tab = self.panel_index(&id);
                 let side = self.views.iter().position(|v| v.id == id);
                 let state = if let Some(ix) = tab {

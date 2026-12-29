@@ -45,8 +45,9 @@ pub(super) enum View {
 #[cfg(native_pages)]
 pub(super) struct Native {
     pub browser: Rc<WebView>,
+    /// The folder of a page alone goes away with it.
     #[cfg(windows)]
-    _profile: async_channel::Sender<()>,
+    _profile: Option<async_channel::Sender<()>>,
     #[cfg(target_os = "macos")]
     _ways: Vec<Rc<ports::ways::Way>>,
 }
@@ -57,6 +58,7 @@ impl Native {
         let Parts {
             enable_scripts,
             offline: _offline,
+            storage,
             scripts,
             goes,
             opens,
@@ -64,7 +66,10 @@ impl Native {
             hear,
         } = parts;
         #[cfg(windows)]
-        let (mut context, profile) = windows::profile(_cx)?;
+        let (mut context, profile) = match &storage {
+            Some(storage) => (storage.context(), None),
+            None => windows::profile(_cx).map(|(context, open)| (context, Some(open)))?,
+        };
         #[cfg(windows)]
         let builder = {
             use wry::WebViewBuilderExtWindows;
@@ -79,9 +84,17 @@ impl Native {
             }
         };
         #[cfg(target_os = "macos")]
-        let builder = WebViewBuilder::new();
+        let builder = {
+            use wry::WebViewBuilderExtMacos;
+            let builder = WebViewBuilder::new();
+            match &storage {
+                Some(storage) => builder.with_webview_configuration(storage.configuration()?),
+                None => builder,
+            }
+        };
         let mut builder = builder
-            .with_incognito(true)
+            .with_incognito(storage.is_none())
+            .with_general_autofill_enabled(false)
             .with_background_color((31, 31, 31, 255))
             .with_new_window_req_handler(move |url, _| {
                 opens(url);

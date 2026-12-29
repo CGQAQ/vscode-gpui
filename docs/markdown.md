@@ -18,7 +18,7 @@ Scroll the editor and the preview scrolls with it, and the other way round. A ba
 
 ### Compare previews
 
-To see the changes of a file in its finished page, open the comparison of the file, run **Reopen Editor With…** and choose **Markdown Preview**. What was added or changed has a color, and in two pages also what was removed. Set `diffEditor.renderSideBySide` to `false` to see only the page of the new version.
+To see the changes of a file in its finished page, open the comparison of the file, run **Reopen Editor With…** and choose **Markdown Preview**. What was added or changed has a color, and in two pages also what was removed. Both pages scroll together. Set `diffEditor.renderSideBySide` to `false` to see only the page of the new version.
 
 To compare all Markdown files like this, name the preview in your settings:
 

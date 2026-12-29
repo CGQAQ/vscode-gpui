@@ -45,6 +45,11 @@ const MOST_VISITS: &str = "workbench.browser.maxHistoryEntries";
 /// The end of a longer title is not on the tab.
 const LABEL: usize = 30;
 
+/// Where pages of extensions keep what they store.
+pub(super) fn pages() -> Option<PathBuf> {
+    store::dir().map(|dir| dir.join("pages"))
+}
+
 /// What all browser tabs of a window share.
 #[derive(Default)]
 pub(super) struct State {
