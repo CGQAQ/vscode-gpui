@@ -10,11 +10,11 @@ pub(in crate::workbench) enum Fix {
 
 impl Fix {
     pub fn title(self) -> &'static str {
-        match self {
+        crate::workbench::locale::say(match self {
             Self::Clear => "Clear whitespace characters",
             Self::Wrap(_) => "Hard wrap line",
             Self::WrapAll => "Hard wrap all lines",
-        }
+        })
     }
 }
 

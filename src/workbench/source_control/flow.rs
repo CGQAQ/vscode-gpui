@@ -1,6 +1,7 @@
 //! One Git command from its first question to what the window shows in the
 //! end. Git and the questions take a while, so it all runs beside the window.
 use super::*;
+use crate::workbench::locale::phrase;
 use gpui::{AsyncWindowContext, WeakEntity};
 use repository::tool::{Failure, Reason, Tool};
 use std::sync::{Arc, atomic::AtomicBool};
@@ -120,7 +121,14 @@ impl Flow {
             selection,
             ..Default::default()
         });
-        state.check = check;
+        state.check = check.map(|check| {
+            Box::new(move |text: &str| {
+                check(text).map(|mut found| {
+                    found.message = phrase(&found.message).into_owned();
+                    found
+                })
+            }) as quick_input::Check
+        });
         let value = self
             .ask_above(None, placeholder, value, None, state)
             .await?;
@@ -152,12 +160,14 @@ impl Flow {
         items: Option<Vec<host::PickItem>>,
         mut state: quick_input::State,
     ) -> Step<Value> {
+        let said = |text: String| phrase(&text).into_owned();
         let (answer, receiver) = async_channel::bounded(1);
         state.answer = Some(answer);
+        state.options.prompt = state.options.prompt.take().map(said);
         let picker = Picker::Extension {
             request_id: 0,
-            title,
-            placeholder: Some(placeholder),
+            title: title.map(said),
+            placeholder: Some(said(placeholder)),
             items,
             checked: None,
             input: Box::new(state),
@@ -206,7 +216,7 @@ impl Flow {
     /// An empty list says why there is nothing to choose.
     pub async fn nothing<T>(&mut self, placeholder: &str, text: String) -> Step<T> {
         let row = host::PickItem {
-            label: text,
+            label: phrase(&text).into_owned(),
             glyph: Some(icons::INFO),
             ..Default::default()
         };

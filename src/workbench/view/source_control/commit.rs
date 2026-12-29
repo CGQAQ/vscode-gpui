@@ -72,7 +72,7 @@ impl Workbench {
                     col()
                         .flex_1()
                         .min_w_0()
-                        .child(gpui::text!(note.text))
+                        .child(gpui::text!(translated(note.text)))
                         .child(row().flex_wrap().gap_x(px(10.)).children(links)),
                 ),
         )
@@ -87,8 +87,8 @@ impl Workbench {
             Next::Publish => (
                 "git.publish",
                 CLOUD_UPLOAD,
-                "Publish Branch".to_owned(),
-                format!("Publish Branch \"{branch}\""),
+                say("Publish Branch").to_owned(),
+                phrase(&format!("Publish Branch \"{branch}\"")).into_owned(),
             ),
             Next::Sync => ("git.sync", SYNC, tracking.button_title(), tracking.tip()),
         };
@@ -140,8 +140,8 @@ impl Workbench {
         } else {
             match self.usual_after() {
                 After::Nothing => say("Commit"),
-                After::Push => "Commit & Push",
-                After::Sync => "Commit & Sync",
+                After::Push => say("Commit & Push"),
+                After::Sync => say("Commit & Sync"),
             }
         };
         let tip = if goes_on {

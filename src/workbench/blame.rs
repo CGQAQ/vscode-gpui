@@ -62,11 +62,11 @@ fn label(template: &str, result: &Blame, hash_length: usize, now: i64) -> String
         ..
     } = result
     else {
-        return if matches!(result, Blame::Uncommitted { staged: true }) {
-            "Not Committed Yet (Staged)"
-        } else {
-            "Not Committed Yet"
-        }
+        let staged = matches!(result, Blame::Uncommitted { staged: true });
+        return locale::say(match staged {
+            true => "Not Committed Yet (Staged)",
+            false => "Not Committed Yet",
+        })
         .into();
     };
     let since = ages::of_git(now, *timestamp, true);
@@ -153,7 +153,7 @@ impl LineBlame {
                     name(path)
                 )
             }
-            _ => "Git Blame Information".into(),
+            _ => locale::say("Git Blame Information").into(),
         };
     }
 }

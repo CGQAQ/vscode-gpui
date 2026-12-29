@@ -116,7 +116,7 @@ impl Node {
     fn own(text: &str, command: &str) -> Self {
         Self {
             parts: vec![StatusPart::Text {
-                text: text.to_owned(),
+                text: locale::phrase(text).into_owned(),
             }],
             href: (!command.is_empty()).then(|| format!("command:{command}")),
             ..Default::default()

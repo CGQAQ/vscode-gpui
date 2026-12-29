@@ -112,14 +112,24 @@ mod system {
 /// Uses the words of a language. Without a pack for it they are English.
 fn speak(locale: &str, packs: &[packs::Pack], cx: &mut App) -> anyhow::Result<()> {
     let pack = packs::best(packs, locale).filter(|_| locale != ENGLISH);
-    let texts = pack.map(|pack| pack.contents()).transpose()?;
+    let texts = pack.map(|pack| {
+        let mut texts = pack.contents()?;
+        for module in words::modules() {
+            pack.add(&mut texts, module);
+        }
+        anyhow::Ok(texts)
+    });
+    let texts = texts.transpose()?;
     let words = texts.as_ref().map(|texts| {
         let titles = COMMANDS.iter().map(|(_, title, _)| *title);
         words::Words::new(texts, titles)
     });
     words::speak(words);
-    let git = pack.map(|pack| pack.of_git()).unwrap_or_default();
-    settings::speak(texts.as_ref().map(|texts| (texts, &git)));
+    settings::speak(
+        texts
+            .as_ref()
+            .map(|texts| (texts, &texts[settings::GIT_TEXTS])),
+    );
     let spoken = pack.map(|pack| (pack.locale.clone(), pack.file()));
     *CURRENT.lock().unwrap_or_else(|error| error.into_inner()) = spoken;
     main_menu::publish(cx);

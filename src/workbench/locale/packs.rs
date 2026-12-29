@@ -19,9 +19,10 @@ pub struct Pack {
     /// The extension with it.
     pub id: String,
     package: PathBuf,
-    /// The file with the texts of the app, and the one with those for Git.
+    /// The file with the texts of the app.
     texts: String,
-    git: Option<String>,
+    /// Those for the extensions that are a part of VS Code, by their names.
+    parts: Vec<(String, String)>,
 }
 
 /// `de_AT.UTF-8` and `de-AT` are the same language.
@@ -83,7 +84,12 @@ fn read(package: &Path) -> Result<Vec<Pack>> {
             id: id.clone(),
             package: package.to_owned(),
             texts: file("vscode")?,
-            git: file(super::settings::GIT),
+            parts: (parts.iter())
+                .filter_map(|part| {
+                    let id = part["id"].as_str()?.strip_prefix("vscode.")?;
+                    Some((id.to_owned(), inside(part["path"].as_str()?)?.to_owned()))
+                })
+                .collect(),
             locale,
         })
     });
@@ -135,11 +141,18 @@ impl Pack {
         Ok(contents)
     }
 
-    /// What the Git extension of VS Code has in its manifest, by name.
-    pub fn of_git(&self) -> Value {
-        let file = self.git.as_ref();
-        let contents = file.and_then(|file| self.read(file).ok());
-        contents.map_or(Value::Null, |mut contents| contents["package"].take())
+    /// Adds what an extension of VS Code has in its manifest and in its code.
+    /// `module` is a name such as `vscode.git/bundle`.
+    pub fn add(&self, contents: &mut Value, module: &str) {
+        let Some((name, part)) = (module.strip_prefix("vscode.")).and_then(|m| m.split_once('/'))
+        else {
+            return;
+        };
+        let file = self.parts.iter().find(|(id, _)| id == name);
+        // Many packs only have the texts of some extensions.
+        if let Some(mut texts) = file.and_then(|(_, file)| self.read(file).ok()) {
+            contents[module] = texts[part].take();
+        }
     }
 
     fn read(&self, file: &str) -> Result<Value> {
@@ -180,7 +193,11 @@ mod tests {
     #[test]
     fn packs_of_a_package_are_found_and_read() {
         let root = tempfile::tempdir().unwrap();
-        let texts = json!([{ "id": "vscode", "path": "./texts/main.i18n.json" }]);
+        let texts = json!([
+            { "id": "vscode", "path": "./texts/main.i18n.json" },
+            { "id": "vscode.git", "path": "./texts/git.json" },
+            { "id": "vscode.npm", "path": "./texts/missing.json" },
+        ]);
         let paths = [
             pack(
                 &root.path().join("one"),
@@ -198,12 +215,30 @@ mod tests {
             ),
             root.path().join("missing"),
         ];
+        let git = json!({ "contents": {
+            "package": { "command.clone": "Klonen" }, "bundle": { "Pull": "Holen" },
+        } });
+        std::fs::write(root.path().join("one/texts/git.json"), git.to_string()).unwrap();
         let packs = find(paths.iter());
         let names: Vec<_> = packs.iter().map(|pack| pack.name.as_str()).collect();
         assert_eq!(names, ["Deutsch", "French"]);
         assert_eq!(packs[0].id, "test.words");
         assert_eq!(best(&packs, "de-at"), Some(&packs[0]));
         assert_eq!(best(&packs, "it"), None);
-        assert_eq!(packs[0].contents().unwrap()["vs/menu"]["file"], "Datei");
+        let mut contents = packs[0].contents().unwrap();
+        for module in [
+            "vscode.git/package",
+            "vscode.git/bundle",
+            "vscode.npm/package",
+            "vs/x",
+        ] {
+            packs[0].add(&mut contents, module);
+        }
+        let all = json!({
+            "vs/menu": { "file": "Datei" },
+            "vscode.git/package": { "command.clone": "Klonen" },
+            "vscode.git/bundle": { "Pull": "Holen" },
+        });
+        assert_eq!(contents, all);
     }
 }

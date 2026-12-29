@@ -39,7 +39,7 @@ impl Group {
     pub fn title(self) -> &'static str {
         match self {
             Self::Branches => say("Branches"),
-            Self::Stashes => "Stashes",
+            Self::Stashes => say("Stashes"),
             Self::Tags => say("Tags"),
             Self::Worktrees => say("Worktrees"),
         }

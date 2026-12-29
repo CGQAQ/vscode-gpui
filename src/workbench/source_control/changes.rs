@@ -210,8 +210,9 @@ impl Changes {
 
 /// How VS Code calls the state of a file.
 pub(in crate::workbench) fn word(change: &Change) -> &'static str {
+    let say = crate::workbench::locale::say;
     if change.conflict {
-        return match change.status.as_str() {
+        return say(match change.status.as_str() {
             "DD" => "Conflict: Both Deleted",
             "AU" => "Conflict: Added By Us",
             "UD" => "Conflict: Deleted By Them",
@@ -219,9 +220,9 @@ pub(in crate::workbench) fn word(change: &Change) -> &'static str {
             "DU" => "Conflict: Deleted By Us",
             "AA" => "Conflict: Both Added",
             _ => "Conflict: Both Modified",
-        };
+        });
     }
-    match (change.status.as_str(), change.staged) {
+    say(match (change.status.as_str(), change.staged) {
         ("M", true) => "Index Modified",
         ("A", true) => "Index Added",
         ("D", true) => "Index Deleted",
@@ -233,7 +234,7 @@ pub(in crate::workbench) fn word(change: &Change) -> &'static str {
         ("A", _) => "Intent to Add",
         ("T", _) => "Type Changed",
         _ => "Modified",
-    }
+    })
 }
 
 fn lines(settings: &settings::Settings) -> (usize, usize) {

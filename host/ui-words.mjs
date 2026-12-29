@@ -1,7 +1,7 @@
 // The names that Code OSS gives to the texts which this app has in the same
 // words. A language pack only knows these names. Run `npm run words --prefix
 // host` after changing texts of the app or the pinned release.
-import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import typescript from 'typescript';
 import { source } from './code-oss.mjs';
@@ -42,6 +42,36 @@ export function named(text) {
         const key = string(first) ?? string(own?.initializer);
         if (key) found.push([key, string(second)]);
       }
+    }
+    typescript.forEachChild(node, visit);
+  };
+  visit(tree);
+  return found;
+}
+
+/**
+ * Every text of an extension of Code OSS with its key. An extension has no
+ * names for its texts: the key is the text, followed by its comments.
+ */
+export function bundled(text) {
+  const found = [];
+  const tree = typescript.createSourceFile('a.ts', text, typescript.ScriptTarget.Latest, true);
+  const string = node => node && typescript.isStringLiteralLike(node) ? node.text : undefined;
+  const add = (message, comment, first) => {
+    if (message === undefined) return;
+    const key = comment ? message + '/' + comment : message;
+    found.push([key, message]);
+    // The app draws the icon in front of the text itself.
+    if (message.startsWith('{0} ') && first && /icon|\$\(/i.test(first.getText())) found.push([key, message.slice(4)]);
+  };
+  const visit = node => {
+    if (typescript.isCallExpression(node) && /(^|\.)l10n\.t$/.test(node.expression.getText())) {
+      const [first, second] = node.arguments;
+      if (first && typescript.isObjectLiteralExpression(first)) {
+        const part = name => first.properties.find(property => property.name?.text === name)?.initializer;
+        const comment = part('comment'), args = part('args');
+        add(string(part('message')), string(comment) ?? comment?.elements?.map(string).join(''), args?.elements?.[0]);
+      } else add(string(first), undefined, second);
     }
     typescript.forEachChild(node, visit);
   };
@@ -110,8 +140,39 @@ export function match(texts, known) {
   return new Map([...words].sort(([a], [b]) => a < b ? -1 : 1));
 }
 
+/** The lines of a text for an empty view. One with a link only is a button. */
+export function parts(text) {
+  const lines = text.split('\n');
+  if (lines.length < 2 || !text.includes('](command:')) return [];
+  return lines.map((line, at) => [at, /^\[([^\]]+)\]\([^)]+\)$/.exec(line)?.[1] ?? line]).filter(([, line]) => line && !line.includes(']('));
+}
+
+/** Adds the texts of the extensions that are a part of Code OSS. */
+function extend(known, folder) {
+  const add = (module, key, value) => {
+    const english = plain(value);
+    if (!known.has(english)) known.set(english, []);
+    const names = known.get(english);
+    if (!names.some(name => name[0] === module && name[1] === key)) names.push([module, key]);
+  };
+  for (const { name } of readdirSync(folder, { withFileTypes: true }).filter(entry => entry.isDirectory()).sort((a, b) => a.name < b.name ? -1 : 1)) {
+    const manifest = join(folder, name, 'package.nls.json'), source = join(folder, name, 'src');
+    if (existsSync(manifest)) {
+      for (const [key, value] of Object.entries(JSON.parse(readFileSync(manifest, 'utf8')))) {
+        const text = value.message ?? value;
+        add(`vscode.${name}/package`, key, text);
+        for (const [at, line] of parts(text)) add(`vscode.${name}/package`, key + '\n' + at, line);
+      }
+    }
+    if (!existsSync(source)) continue;
+    for (const path of files(source, path => path.endsWith('.ts') && !/[\\/]test[\\/]/.test(path))) {
+      for (const [key, value] of bundled(readFileSync(path, 'utf8'))) add(`vscode.${name}/bundle`, key, value);
+    }
+  }
+}
+
 /** The names in Code OSS for the texts of the window and for those of the host. */
-export function read(folder) {
+export function read(folder, extensions) {
   const known = new Map();
   for (const path of files(folder, path => path.endsWith('.ts') && !/[\\/]test[\\/]/.test(path))) {
     const text = readFileSync(path, 'utf8');
@@ -129,7 +190,9 @@ export function read(folder) {
   const texts = files(app, path => path.endsWith('.rs') && !smoke.test(path))
     .flatMap(path => quoted(readFileSync(path, 'utf8')))
     .concat(titled(readFileSync(join(app, 'workbench/menus/table.txt'), 'utf8')), own.flatMap(commands));
-  return { window: match(texts, known), host: match(own.flatMap(said), known) };
+  const words = { host: match(own.flatMap(said), known) };
+  extend(known, extensions);
+  return { ...words, window: match(texts, known) };
 }
 
 // Their sentences would be wrong here: they name another program or a service
@@ -190,7 +253,7 @@ export function written(words) {
 
 if (process.argv[1] === import.meta.filename) {
   // `npm run build` has unpacked the sources.
-  const words = read(join(import.meta.dirname, source, 'src/vs'));
+  const words = read(join(import.meta.dirname, source, 'src/vs'), join(import.meta.dirname, source, 'extensions'));
   writeFileSync(target, written(words.window));
   writeFileSync(hostTarget, written(words.host));
   const json = path => JSON.parse(readFileSync(path, 'utf8')), schemas = join(import.meta.dirname, 'dist/schemas');

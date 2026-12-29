@@ -1,5 +1,13 @@
 # Milestones
 
+## 0.882.0
+
+Source Control speaks the [language of your pack](docs/display-language.md), too.
+
+- Git's commands, questions, messages, the states of files and the groups of changes appear in the language of a pack. Before, only its settings did.
+- Buttons in messages of Code GPUI change with the language as well.
+- So do the texts that Code GPUI shares with other extensions of VS Code, such as those for merge conflicts.
+
 ## 0.881.0
 
 Debug the [pages of your extension](docs/extension-development.md#debug-its-pages), too.

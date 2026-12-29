@@ -1,6 +1,6 @@
 # Code GPUI roadmap
 
-**Current release** [0.881.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.882.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 This page says [what works and what is missing](#what-works-today), and [what nobody has seen working yet](#behavior-still-to-verify).
 
@@ -58,6 +58,7 @@ What comes first is at the top.
 
 ## Recent milestones
 
+- [x] **0.882** · Git's texts in the [language of a pack](docs/display-language.md).
 - [x] **0.881** · Debug the [pages of an extension](docs/extension-development.md#debug-its-pages) that you develop.
 - [x] **0.880** · Debug tests of extensions that use the [test CLI](docs/extension-development.md#tests-with-the-test-cli).
 - [x] **0.879** · Debug pages in [browser tabs](docs/debugging-pages.md#a-browser-tab).

@@ -10,6 +10,8 @@ use std::{
 
 const NAMES: &str = include_str!("words.json");
 const NAME: &str = "Code GPUI";
+static TABLE: LazyLock<Value> =
+    LazyLock::new(|| serde_json::from_str(NAMES).expect("names of texts"));
 
 #[derive(Default)]
 pub struct Words {
@@ -72,8 +74,33 @@ pub fn menu(text: &str) -> Cow<'_, str> {
     }
 }
 
+/// The texts of extensions of VS Code that the app writes too.
+pub fn modules() -> impl Iterator<Item = &'static str> {
+    let modules = TABLE["modules"].as_array().into_iter().flatten();
+    let modules = modules.filter_map(Value::as_str);
+    modules.filter(|name| name.starts_with("vscode."))
+}
+
 fn leaked(text: String) -> &'static str {
     Box::leak(text.into_boxed_str())
+}
+
+/// What a pack has under a name. That can be more than the text of the app.
+fn find<'a>(texts: &'a Value, name: &str, text: &str) -> Option<&'a str> {
+    // One line of what an empty view says. A link in a line of its own is a button.
+    if let Some((name, line)) = name.split_once('\n') {
+        let line = texts[name].as_str()?.split('\n').nth(line.parse().ok()?)?;
+        let link = line
+            .strip_prefix('[')
+            .and_then(|line| line.split_once("]("));
+        return Some(link.map_or(line, |(label, _)| label));
+    }
+    let foreign = texts[name].as_str()?;
+    // The app draws the icon in front of such a text itself.
+    match name.starts_with("{0} ") && !text.contains("{0}") {
+        true => foreign.strip_prefix("{0}").map(str::trim_start),
+        false => Some(foreign),
+    }
 }
 
 /// Takes out the marks for the letters of menus: `&&File` and `文件(&&F)`.
@@ -123,8 +150,6 @@ fn names<'a>(text: &'a str, parts: &[&str]) -> Option<Vec<&'a str>> {
 impl Words {
     /// `contents` has the texts of a pack by module and name.
     pub fn new(contents: &Value, titles: impl Iterator<Item = &'static str>) -> Self {
-        static TABLE: LazyLock<Value> =
-            LazyLock::new(|| serde_json::from_str(NAMES).expect("names of texts"));
         Self::read(&TABLE, contents, titles)
     }
 
@@ -138,7 +163,7 @@ impl Words {
         for (text, names) in table["words"].as_object().into_iter().flatten() {
             let found = names.as_array().into_iter().flatten().filter_map(|name| {
                 let module = modules[name[0].as_u64()? as usize].as_str()?;
-                contents[module][name[1].as_str()?].as_str()
+                find(&contents[module], name[1].as_str()?, text)
             });
             // Most of the names of a text mean the same.
             let found: Vec<_> = found.map(unmarked).collect();
@@ -241,7 +266,7 @@ mod tests {
 
     fn words() -> Words {
         let table = json!({
-            "modules": ["vs/menu", "vs/files"],
+            "modules": ["vs/menu", "vs/files", "vscode.git/package", "vscode.git/bundle"],
             "words": {
                 "File": [[0, "file"]],
                 "Go": [[0, "go"]],
@@ -254,6 +279,11 @@ mod tests {
                 "Rename {0} to {1}": [[1, "rename"]],
                 "Rename {0}": [[1, "renameOne"]],
                 "By {1} for {0}": [[1, "by"]],
+                "There is nothing.": [[2, "empty\n0"]],
+                "Clone": [[2, "empty\n1"]],
+                "Ask": [[2, "empty\n2"]],
+                "Fetch all": [[3, "{0} Fetch all"]],
+                "Pull": [[3, "Pull/A verb"]],
             }
         });
         let contents = json!({
@@ -272,7 +302,9 @@ mod tests {
                 "rename": "Aus {0} wird {1}",
                 "renameOne": "{0} umbenennen",
                 "by": "Für {0} von {1}",
-            }
+            },
+            "vscode.git/package": { "empty": "Hier ist nichts.\n[Klonen](command:git.clone)" },
+            "vscode.git/bundle": { "{0} Fetch all": "{0} Alles holen", "Pull/A verb": "Ziehen" },
         });
         let table = Box::leak(Box::new(table));
         let titles = ["View: Close Panel", "Tasks: Close Panel", "View: Else"];
@@ -293,6 +325,22 @@ mod tests {
         assert_eq!(words.say("Open"), "Öffnen");
         assert_eq!(words.say("Unknown"), "Unknown");
         assert_eq!(words.say("My own words"), "My own words");
+    }
+
+    #[test]
+    fn extensions_of_vs_code_name_their_texts_in_other_ways() {
+        let words = words();
+        for (text, foreign) in [
+            ("There is nothing.", "Hier ist nichts."),
+            ("Clone", "Klonen"),
+            ("Ask", "Ask"),
+            ("Fetch all", "Alles holen"),
+            ("Pull", "Ziehen"),
+        ] {
+            assert_eq!(words.say(text), foreign);
+        }
+        let git: Vec<_> = modules().filter(|name| name.contains(".git/")).collect();
+        assert_eq!(git, ["vscode.git/bundle", "vscode.git/package"]);
     }
 
     #[test]

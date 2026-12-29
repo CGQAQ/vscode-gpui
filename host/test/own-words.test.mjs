@@ -8,7 +8,7 @@ import { useWords } from '../build-words.mjs';
 import { source } from '../code-oss.mjs';
 import { changeTexts, translator } from '../src/schema-texts.mjs';
 import { speaker } from '../src/words.mjs';
-import { commands, described, said } from '../ui-words.mjs';
+import { bundled, commands, described, parts, said } from '../ui-words.mjs';
 import { launch, project } from './helpers.mjs';
 
 const table = {
@@ -44,6 +44,16 @@ test('the table is made from what the host says', () => {
     ['Deny', 'Plain', 'Rename {0} to {1}']);
   assert.deepEqual(commands("[id, 'Accounts: Manage Accounts', run], 'plain text', 'Test: Select Default Profile'"),
     ['Accounts: Manage Accounts', 'Test: Select Default Profile']);
+});
+
+test('texts of the extensions of Code OSS are their own names', () => {
+  assert.deepEqual(bundled(`vscode.l10n.t('Pull'); l10n.t('Pull {0}', name); l10n.t('{0} Fetch all', '$(cloud-download)'); l10n.t('{0} files', count);
+    l10n.t({ message: 'Yes', comment: 'A button' }); l10n.t({ message: '{0} by {1}', args: [icon, who], comment: ['One. ', 'Two.'] }); other.t('No');`), [
+    ['Pull', 'Pull'], ['Pull {0}', 'Pull {0}'], ['{0} Fetch all', '{0} Fetch all'], ['{0} Fetch all', 'Fetch all'], ['{0} files', '{0} files'],
+    ['Yes/A button', 'Yes'], ['{0} by {1}/One. Two.', '{0} by {1}'], ['{0} by {1}/One. Two.', 'by {1}'],
+  ]);
+  assert.deepEqual(parts('Nothing.\n[Clone](command:git.clone)\nMore [here](https://a.test).'), [[0, 'Nothing.'], [1, 'Clone']]);
+  assert.deepEqual(parts('One.\nTwo.'), []);
 });
 
 const declared = {

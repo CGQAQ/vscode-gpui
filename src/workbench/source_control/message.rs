@@ -19,11 +19,11 @@ fn placeholder(branch: &str) -> String {
     } else {
         "Ctrl+Enter"
     };
-    if branch.is_empty() {
-        format!("Message ({key} to commit)")
-    } else {
-        format!("Message ({key} to commit on \"{branch}\")")
-    }
+    let text = match branch.is_empty() {
+        true => format!("Message ({key} to commit)"),
+        false => format!("Message ({key} to commit on \"{branch}\")"),
+    };
+    crate::workbench::locale::phrase(&text).into_owned()
 }
 
 impl CommitBox {

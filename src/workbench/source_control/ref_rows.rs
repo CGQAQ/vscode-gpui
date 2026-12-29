@@ -1,5 +1,6 @@
 //! Branches, tags, stashes and remotes as rows of a list to choose from.
 use super::*;
+use crate::workbench::locale::{phrase, say};
 use host::PickItem;
 use repository::{
     refs::{Kind, Ref, Stash},
@@ -47,8 +48,8 @@ impl Look {
         } else {
             match item.kind {
                 Kind::Branch => short.to_owned(),
-                Kind::Remote => format!("Remote branch at {short}"),
-                Kind::Tag => format!("Tag at {short}"),
+                Kind::Remote => phrase(&format!("Remote branch at {short}")).into_owned(),
+                Kind::Tag => phrase(&format!("Tag at {short}")).into_owned(),
             }
         };
         joined(&[counts.unwrap_or_default(), rest])
@@ -110,7 +111,7 @@ impl Look {
 pub(super) fn command(handle: usize, label: &str, glyph: char) -> PickItem {
     PickItem {
         handle,
-        label: label.into(),
+        label: say(label).into(),
         glyph: Some(icons::drawn(glyph)),
         always_show: true,
         ..Default::default()

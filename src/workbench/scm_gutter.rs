@@ -469,7 +469,7 @@ impl Workbench {
                 {
                     let (original, lines) = found.unzip();
                     s.original = original;
-                    s.label = "Git Local Changes (Working Tree)".into();
+                    s.label = locale::say("Git Local Changes (Working Tree)").into();
                     s.replace(lines.unwrap_or_default(), cx);
                     cx.notify();
                 }

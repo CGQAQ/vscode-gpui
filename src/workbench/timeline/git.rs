@@ -17,7 +17,7 @@ pub(in crate::workbench) struct Open {
 impl Open {
     pub fn title(&self) -> &'static str {
         match self.change.staged {
-            true => "Staged Changes",
+            true => say("Staged Changes"),
             false => say("Uncommitted Changes"),
         }
     }

@@ -11,12 +11,12 @@ pub(in crate::workbench) const UNTRACKED: usize = 3;
 pub(super) const ORDER: [usize; 4] = [MERGE, STAGED, CHANGES, UNTRACKED];
 
 pub(super) fn title(group: usize) -> &'static str {
-    match group {
+    say(match group {
         STAGED => "Staged Changes",
         MERGE => "Merge Changes",
         UNTRACKED => "Untracked Changes",
-        _ => say("Changes"),
-    }
+        _ => "Changes",
+    })
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

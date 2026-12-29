@@ -26,6 +26,7 @@ A pack knows the texts of VS Code. A text of Code GPUI changes if VS Code has th
 | --- | --- |
 | Menus | The menu bar and context menus |
 | Command Palette | The names of commands, the hint in the box and the names of groups |
+| Source Control | What Git asks and reports, the states of files, the buttons for a commit, and the names of groups |
 | Views | Names in the activity bar, headers, tabs of the panel, buttons and their hints, and what a view says when it is empty |
 | Editor | The start page, names and buttons of pages such as those of extensions, profiles and comparisons, notes about a file or a line, and the status bar |
 | Text fields | What a field says before you type, and what is wrong with a text |

@@ -89,10 +89,10 @@ impl Workbench {
         let mut all = state.providers.clone();
         if state.path().is_some() {
             if !self.repositories.all.is_empty() {
-                all.push((GIT.into(), "Git History".into()));
+                all.push((GIT.into(), say("Git History").into()));
             }
             if self.history_available(local_history::FIND) {
-                all.push((LOCAL.into(), "Local History".into()));
+                all.push((LOCAL.into(), say("Local History").into()));
             }
         }
         all.sort_by_key(|(_, title)| title.to_lowercase());

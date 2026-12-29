@@ -1,6 +1,7 @@
 //! The messages of a window. New ones show up for some seconds, a list keeps
 //! all of them until they are cleared, and the user decides who may disturb.
 use super::*;
+use crate::workbench::locale::phrase;
 use gpui::{ClipboardItem, Keystroke, OperatingSystem, ScrollHandle};
 use std::{cell::RefCell, collections::BTreeSet, time::Instant};
 
@@ -314,6 +315,12 @@ impl Workbench {
         {
             let source = source.clone();
             self.change_quiet(move |quiet| quiet.meet(&source), cx);
+        }
+        // Extensions have words of their own.
+        if notice.source.is_none() {
+            for button in &mut notice.buttons {
+                button.label = phrase(&button.label).into_owned();
+            }
         }
         notice.silent |= self.keeps_quiet(&notice);
         if !notice.silent {

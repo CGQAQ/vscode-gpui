@@ -9,7 +9,9 @@ use std::{
 
 const NAMES: &str = include_str!("settings.json");
 /// The extension that has the settings for Git in VS Code.
-pub const GIT: &str = "vscode.git";
+const GIT: &str = "vscode.git";
+/// What the settings of Git have in its manifest.
+pub const GIT_TEXTS: &str = "vscode.git/package";
 
 struct Described {
     help: Option<String>,
