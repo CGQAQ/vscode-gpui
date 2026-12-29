@@ -16,7 +16,7 @@ function adapter({ configuration, name }) {
     handleMessage(message) {
       const { command, arguments: args } = message;
       const respond = body => send({ type: 'response', request_seq: message.seq, command, success: true, body });
-      if (['disconnect', 'restart', 'terminateThreads', 'launch', 'attach', 'setBreakpoints'].includes(command)) {
+      if (['disconnect', 'terminate', 'restart', 'terminateThreads', 'launch', 'attach', 'setBreakpoints'].includes(command)) {
         const { restart, terminateDebuggee, suspendDebuggee, threadIds, arguments: again, breakpoints } = args;
         const lines = args.lines ?? breakpoints?.map(bp => bp.line);
         const cell = args.source?.path?.startsWith('vscode-notebook-cell:') ? args.source.path : undefined;
@@ -44,6 +44,12 @@ function adapter({ configuration, name }) {
         case 'restart':
           respond({});
           return stop(1);
+        // It cleans up first, or it never ends by itself.
+        case 'terminate':
+          if (configuration.refuses) return send({ type: 'response', request_seq: message.seq, command, success: false, message: 'Not now' });
+          respond({});
+          event('output', { output: name + ' cleans up' });
+          return configuration.stays || setTimeout(() => event('terminated'), configuration.takes ?? 0);
         case 'terminateThreads':
           respond({});
           threads = threads.filter(({ id }) => !args.threadIds.includes(id));

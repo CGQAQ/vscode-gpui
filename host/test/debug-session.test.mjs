@@ -63,6 +63,79 @@ test('a debugger without a restart of its own ends the program and starts it aga
   await f.h.stop();
 });
 
+const asks = { supportsTerminateRequest: true };
+
+test('Stop asks the program to end, and once more ends it', async t => {
+  const f = await fixture(t, [{ name: 'App', can: asks, takes: 100 }, { name: 'Busy', can: asks, stays: true }, { name: 'Sure', can: asks, refuses: true },
+    { name: 'Far', can: asks, request: 'attach' }]);
+  const run = async (name, ...actions) => {
+    f.send('start', { browses: true });
+    await f.h.take(name);
+    await f.state('running');
+    await f.seen();
+    for (const action of actions) {
+      f.send(action);
+      if (action !== actions.at(-1)) await f.update('output', ({ text }) => text.includes('cleans up'));
+    }
+  };
+  await run('App', 'stop');
+  await f.update('output', ({ text }) => text.includes('App cleans up'));
+  await f.state('idle');
+  assert.deepEqual((await f.seen()).seen, [['App terminate', { restart: false }], ['App disconnect', { terminateDebuggee: false }]]);
+  await run('Busy', 'stop', 'stop');
+  await f.state('idle');
+  assert.deepEqual((await f.seen()).seen, [['Busy terminate', { restart: false }], ['Busy disconnect', { terminateDebuggee: true }]]);
+  // One that goes on without the debugger is not asked, and neither is one that somebody else has started.
+  await run('Far', 'stop');
+  await f.state('idle');
+  assert.deepEqual((await f.seen()).seen, [['Far disconnect', { terminateDebuggee: false }]]);
+  // It says why, and stays.
+  await run('Sure', 'stop');
+  assert.equal((await f.h.next('error')).text, 'Not now');
+  f.send('stop');
+  await f.state('idle');
+  assert.deepEqual((await f.seen()).seen, [['Sure terminate', { restart: false }], ['Sure disconnect', { terminateDebuggee: true }]]);
+  await f.h.stop(/Error: Not now/);
+});
+
+test('a program cleans up before it starts again, but not for long', async t => {
+  const f = await fixture(t, [{ name: 'App', can: asks }, { name: 'Busy', can: asks, stays: true }]);
+  for (const name of ['App', 'Busy']) {
+    f.send('start', { browses: true });
+    await f.h.take(name);
+    await f.state('running');
+    await f.seen();
+    f.send('restart');
+    await f.update('restarted');
+    await f.state('running');
+    const { live, seen } = await f.seen();
+    const leaves = name === 'App' ? { terminateDebuggee: false } : { restart: true, terminateDebuggee: false };
+    assert.deepEqual([live, seen], [1, [[name + ' terminate', { restart: true }], [name + ' disconnect', leaves], [name + ' launch', {}]]]);
+    f.send('stop');
+    if (name === 'Busy') f.send('stop');
+    await f.state('idle');
+  }
+  await f.h.stop();
+});
+
+test('with stopAll, all programs of a compound clean up, and then each one ends alone', async t => {
+  const rows = ['Front', 'Back'].map(name => ({ name, can: asks, stays: true }));
+  const f = await fixture(t, rows, { compounds: [{ name: 'Both', configurations: ['Front', 'Back'], stopAll: true }] });
+  await f.start(2);
+  await f.update('sessions', ({ sessions }) => sessions.length === 2 && sessions.every(s => s.status === 'running'));
+  await f.seen();
+  const cleaning = new Set();
+  f.send('stop');
+  while (cleaning.size < 2) cleaning.add((await f.update('output', ({ text }) => text.includes('cleans up'))).text);
+  assert.deepEqual((await f.seen()).seen.map(([name]) => name).sort(), ['Back terminate', 'Front terminate']);
+  f.send('stop');
+  await f.update('sessions', ({ sessions }) => sessions.length === 1);
+  assert.equal((await f.seen()).seen.length, 1);
+  f.send('stop');
+  await f.state('idle');
+  await f.h.stop();
+});
+
 test('a program can stop in the cell of a notebook, which has an address', async t => {
   const cell = 'vscode-notebook-cell:/c%3A/my%20plan.ipynb#W2sZmlsZQ%3D%3D';
   const frame = path => ({ id: 1, name: 'cell', line: 2, column: 1, source: { name: 'made up', path } });

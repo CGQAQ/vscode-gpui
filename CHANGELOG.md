@@ -1,5 +1,14 @@
 # Milestones
 
+## 0.861.0
+
+A debugged program can [clean up before it ends](docs/debugging.md#stop).
+
+- **Stop** asks the program to end if the debugger can do that. The program can close its connections or save its work, and stays in the toolbar until it is done. **Stop** once more ends it at once. Until now every program ended at once.
+- **Restart** gives the program a moment for that too.
+- With `stopAll` in a compound, only **Stop** ends all of its programs, as in VS Code. If one program ends by itself, the others go on.
+- A debugger has two seconds for its own end, not half a second.
+
 ## 0.860.0
 
 A dialog says why [a program doesn't start](docs/debugging.md#when-a-program-doesnt-start), with buttons that help.

@@ -260,11 +260,15 @@ test('a named extension request can resolve unique cross-folder members after ap
   await h.stop();
 });
 
-test('an adapter ending on its own triggers stopAll', async t => {
-  const { h, choose, until, inspect } = await fixture(t, { stopAll: true }, [
-    config('Front'), { ...config('Back'), terminateImmediately: true },
+test('stopAll is for the user, not for a program that ends by itself', async t => {
+  const configurations = ['Front', 'Back', 'Other'];
+  const { h, action, choose, until, inspect } = await fixture(t, { stopAll: true, configurations }, [
+    config('Front'), { ...config('Back'), terminateImmediately: true }, config('Other'),
   ]);
   await choose();
+  await until('sessions', u => u.sessions.length === 2 && u.sessions.every(s => s.status === 'running'));
+  assert.deepEqual((await inspect()).map(s => s.name), ['Front', 'Other']);
+  action('stop');
   await until('state', u => u.status === 'idle');
   assert.deepEqual(await inspect(), []);
   await h.stop();

@@ -90,7 +90,7 @@ export function createDebug({ ext, extensions, configuration, docs, computer = h
   let active, counter = 0, firstSession = true;
   const restarting = restarts({
     sessions, groups, reviews, pick, begin, publish, saveEditors, changed: settle, isActive: session => active === session,
-    endSessions: (session, how) => stopSessions([session], { how }), rearm(session) {
+    endSessions: (session, how) => stopSessions([session], { how, gently: true }), rearm(session) {
       files.rearm(session, breakpoints.keys());
       return resend(session);
     },
@@ -452,17 +452,25 @@ export function createDebug({ ext, extensions, configuration, docs, computer = h
     return result;
   }
 
-  function stopSessions(targets, { disconnected, how } = {}) {
+  /** `gently`: the programs may clean up first, if they can hear that they should end. */
+  function stopSessions(targets, { disconnected, how, gently = false } = {}) {
     const chosen = new Set(targets), stopping = new Set(chosen);
     for (const session of stopping) {
       reviews.cancel(session.id);
       if (!how?.restart) reviews.cancel(session);
       const group = groups.get(session);
-      if (group?.stopAll && !how?.restart) for (const member of group.members) stopping.add(member);
-      for (const child of dependents(session)) stopping.add(child);
+      // The end of one is the end of all, but only once. The next time counts for one.
+      if (group?.stopAll && !group.isEnding && !how?.restart) {
+        group.isEnding = true;
+        for (const member of group.members) stopping.add(member);
+      }
+      // Those of a program that hears it end together with it.
+      if (!(gently && session.hears)) for (const child of dependents(session)) stopping.add(child);
     }
-    return Promise.all([...stopping].map(session =>
-      session.stop(session !== disconnected, chosen.has(session) ? how : undefined)));
+    return Promise.all([...stopping].map(session => {
+      const own = chosen.has(session) ? how : undefined;
+      return gently ? session.end(own) : session.stop(session !== disconnected, own);
+    }));
   }
 
   /** Whether the toolbar treats sub-sessions like other ones. */
@@ -492,13 +500,13 @@ export function createDebug({ ext, extensions, configuration, docs, computer = h
   }
   testRuns.onEnd(run => {
     const left = [...sessions.values()].filter(session => groups.get(session)?.testRun === run);
-    if (left.length) dispatch(stopSessions(left));
+    if (left.length) dispatch(stopSessions(left, { gently: true }));
   });
 
   function stop(id, { wholeGroup = false, how } = {}) {
     if (!id) {
       reviews.cancel();
-      return stopSessions([...sessions.values()].filter(session => !leaveToRun(session)));
+      return stopSessions([...sessions.values()].filter(session => !leaveToRun(session)), { gently: true });
     }
     const between = restarting.find(id);
     if (between) return reviews.cancel(between);
@@ -506,7 +514,7 @@ export function createDebug({ ext, extensions, configuration, docs, computer = h
     if (!session) return;
     const owner = manager(session);
     const chosen = wholeGroup ? [...groups.get(owner).members] : [owner];
-    return stopSessions(how ? chosen : chosen.filter(session => !leaveToRun(session)), { how });
+    return stopSessions(how ? chosen : chosen.filter(session => !leaveToRun(session)), { how, gently: true });
   }
 
   /** Without a running program this starts one, as in Code - OSS. */
@@ -544,8 +552,7 @@ export function createDebug({ ext, extensions, configuration, docs, computer = h
     }
     const restarts = restarting.has(session);
     if (restarts) groups.set(session, group);
-    const siblings = group.stopAll && !restarts ? [...group.members] : [];
-    const cascade = [...siblings, ...dependents(session)].filter(other => !other.stopping);
+    const cascade = dependents(session).filter(other => !other.stopping);
     if (cascade.length) dispatch(stopSessions(cascade));
     if (!group.members.size && !group.restarting.size) dispatch(reviews.finish(group));
     if (active === session) active = undefined;

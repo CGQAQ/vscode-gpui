@@ -17,6 +17,10 @@ import { failureOf } from './refusals.mjs';
 import { pickDebugTarget } from './step-target.mjs';
 
 const PAGE_SIZE = 50;
+/** A program may take its time to end. */
+const NO_LIMIT = 2 ** 31 - 1;
+/** So long a program that starts again has for its last words. */
+const LAST_WORDS = 300;
 const MAX_FRAMES = 1000;
 /** After these a frame shows even if the debugger says that it does not matter. */
 const PLANNED = ['breakpoint', 'step', 'function breakpoint'];
@@ -29,6 +33,9 @@ export class Session {
   #epoch = 0;
   #stopping = false;
   #stopped;
+  /** Somebody has asked the program to end. */
+  #asked = false;
+  #ended = Promise.withResolvers();
   #started = false;
   status = 'starting';
   results = new Map();
@@ -359,7 +366,8 @@ export class Session {
         return this.#stopAt(body);
       case 'continued': return this.#continued(body);
       case 'exited': this.publish({ kind: 'output', text: 'Process exited with code ' + body.exitCode }); break;
-      case 'terminated': return this.stop();
+      // The adapter knows best what is left of the program.
+      case 'terminated': return this.stop(true, { leave: true });
       case 'loadedSource': return this.loaded.changed(body);
       case 'thread': {
         this.#threads.changed(body);
@@ -1216,7 +1224,27 @@ export class Session {
     if (this.endsThreads && id != null) return this.request('terminateThreads', { threadIds: [id] });
   }
 
+  /** Whether the program can hear that it should end. */
+  get hears() { return this.#launchSent && !this.attached && this.#capabilities.supportsTerminateRequest === true; }
+
+  /**
+   * End the program. If it can hear that, it is asked and can clean up. When
+   * somebody wants its end once more, it has to end.
+   */
+  async end(how = {}) {
+    if (how.leave || !this.hears || this.#asked || this.#stopping) return this.stop(true, how);
+    this.#asked = true;
+    await this.request('terminate', { restart: how.restart === true }, NO_LIMIT).catch(error => {
+      if (!this.#stopping) throw error;
+    });
+    if (!how.restart) return;
+    await raceTimeout(this.#ended.promise, LAST_WORDS);
+    return this.stop(true, { ...how, leave: true });
+  }
+
+  /** End the session. What is left of the program goes too, unless it can stay. */
   stop(disconnect = true, options) {
+    this.#ended.resolve();
     return this.#stopped ??= this.#shutdown(disconnect, options);
   }
 
@@ -1234,7 +1262,7 @@ export class Session {
       if (restore) await raceTimeout(restore, 500);
       const args = { restart, terminateDebuggee: !this.attached && !leave };
       if (suspend) args.suspendDebuggee = true;
-      await this.request('disconnect', args, 500).catch(() => {});
+      await this.request('disconnect', args, 2000).catch(() => {});
     }
     for (const finish of this.#pending.values()) finish(new Error('Debug session ended'));
     try {

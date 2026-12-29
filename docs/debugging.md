@@ -310,15 +310,19 @@ To use another terminal, set `terminal.external.windowsExec`, `terminal.external
 
 Some debuggers have a session for each part of a program. The debug toolbar only shows the session that the others belong to, and its **Stop** ends all of them. Set `debug.showSubSessionsInToolBar` to `true` to choose every session there, and to stop one alone. The list in Run and Debug always has every session.
 
+### Stop
+
+Press Shift+F5 or click the square in the toolbar. If your debugger can do that, it asks the program to end, so the program can save its work or close its connections first. It goes on in the toolbar until it is done. Press Shift+F5 once more to end it at once.
+
 ### Several programs
 
 While one program runs, click **+** in the toolbar or run **Debug: Select and Start Debugging…** to start another one. A compound starts several together. If the same configuration runs already, a question comes first. Set `suppressMultipleSessionWarning` in the configuration to skip it.
 
-Choose the program in the list of the toolbar or with **Debug: Select Debug Session…**. Variables, the call stack and the console then belong to it. **Shift+F5** stops this one, and with `stopAll` in a compound all of its programs. **Debug: Stop Launch Group** ends what started together, and **Debug: Stop All Sessions** ends everything.
+Choose the program in the list of the toolbar or with **Debug: Select Debug Session…**. Variables, the call stack and the console then belong to it. **Shift+F5** stops this one, and with `stopAll` in a compound all of its programs. A program that ends by itself leaves the others alone. **Debug: Stop Launch Group** ends what started together, and **Debug: Stop All Sessions** ends everything.
 
 ### Restart
 
-Press Ctrl+Shift+F5 or click the round arrow in the toolbar. The program ends and starts again with its tasks. If you changed its configuration in `launch.json`, the new one runs. The Debug Console is empty again and keeps what you were typing. Other programs of the same compound go on.
+Press Ctrl+Shift+F5 or click the round arrow in the toolbar. The program ends, with a moment to clean up, and starts again with its tasks. If you changed its configuration in `launch.json`, the new one runs. The Debug Console is empty again and keeps what you were typing. Other programs of the same compound go on.
 
 ### Leave a program running
 
