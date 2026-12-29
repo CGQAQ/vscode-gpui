@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:net';
 import { join, resolve } from 'node:path';
 import { merged } from '../src/debug/hits.mjs';
 import { launch, project } from './helpers.mjs';
@@ -179,6 +180,87 @@ test('a restart takes a changed launch.json', async t => {
   f.send('restart');
   await f.state('paused');
   assert.deepEqual((await f.seen()).seen, [['App restart', { value: 2 }]]);
+  await f.h.stop();
+});
+
+test('a debugger can ask for a new session, with its data and without tasks', async t => {
+  const task = label => process_(label, '');
+  const own = { preLaunchTask: 'Build', postDebugTask: 'Clean', preRestartTask: 'First', postRestartTask: 'Last' };
+  const f = await fixture(t, [{ name: 'App', value: 1, ...own }, { name: 'Own', can: { supportsRestartRequest: true }, ...own }],
+    { tasks: ['Build', 'Clean', 'First', 'Last'].map(task) });
+  const phases = async (...wanted) => {
+    for (const phase of wanted) {
+      const review = await f.h.next('taskConfirm');
+      assert.equal(review.source.split(' · ')[0], phase);
+      f.h.result(review, true);
+    }
+  };
+  const all = ['preRestartTask', 'postDebugTask', 'preLaunchTask', 'postRestartTask'];
+  await f.start();
+  await phases('preLaunchTask');
+  await f.state('running');
+  await f.seen();
+  f.h.send({ type: 'command', id: 'session.end', args: [{ restart: { port: 7 } }] });
+  await f.update('restarted');
+  await f.state('running');
+  assert.deepEqual((await f.seen()).seen, [
+    ['App disconnect', { restart: true, terminateDebuggee: false }], ['App launch', { value: 1, data: { port: 7 } }],
+  ]);
+  // The next one is like the first, and has all tasks.
+  f.send('restart');
+  await phases(...all);
+  await f.state('running');
+  assert.deepEqual((await f.seen()).seen.at(-1), ['App launch', { value: 1 }]);
+  f.h.send({ type: 'command', id: 'session.end', args: [{}] });
+  await phases('postDebugTask');
+  await f.state('idle');
+  // This one starts again by itself.
+  f.send('start', { browses: true });
+  await f.h.take('Own');
+  await phases('preLaunchTask');
+  await f.state('running');
+  await f.seen();
+  f.h.send({ type: 'command', id: 'session.end', args: [{ restart: true }] });
+  await f.state('paused');
+  assert.deepEqual((await f.seen()).seen, [['Own restart', { data: true }]]);
+  f.send('restart');
+  await phases(...all);
+  await f.state('paused');
+  assert.deepEqual((await f.seen()).seen, [['Own restart', {}]]);
+  await f.h.stop();
+});
+
+test('an adapter that somebody has started alone waits at a port', async t => {
+  const heard = [];
+  const server = createServer(socket => {
+    let text = '';
+    socket.setEncoding('utf8').on('error', () => {}).on('data', data => {
+      text += data;
+      for (let found; found = /^Content-Length: (\d+)\r\n\r\n/.exec(text);) {
+        const end = found[0].length + Number(found[1]);
+        if (text.length < end) return;
+        const { seq, command } = JSON.parse(text.slice(found[0].length, end));
+        text = text.slice(end);
+        heard.push(command);
+        const say = message => {
+          const body = JSON.stringify(message);
+          socket.write('Content-Length: ' + body.length + '\r\n\r\n' + body);
+        };
+        say({ seq: heard.length, type: 'response', request_seq: seq, command, success: true, body: command === 'threads' ? { threads: [] } : {} });
+        if (command === 'launch') say({ seq: 100, type: 'event', event: 'initialized' });
+      }
+    });
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => server.close());
+  const f = await fixture(t, [{ name: 'App', debugServer: server.address().port }]);
+  await f.start();
+  await f.state('running');
+  assert.deepEqual(heard.slice(0, 2), ['initialize', 'launch']);
+  assert.deepEqual((await f.seen()).live, 0);
+  f.send('stop');
+  await f.state('idle');
+  assert.equal(heard.at(-1), 'disconnect');
   await f.h.stop();
 });
 

@@ -114,7 +114,7 @@ export class Session {
   /** The epoch from which on the console evaluates at the same place. */
   #place = 0;
 
-  constructor({ api, send, computer, menus, visualizers, terminals, generated, handle, config, folderUri, scope, publish, focused, claim, setInlineFrame, startChild, complain, showsLazy, configure, syncSource, changing, breakpointEvent, pointHit, revealSource, registerModes, createLoadedSources, createExceptions, ended }) {
+  constructor({ api, send, computer, menus, visualizers, terminals, generated, handle, config, folderUri, scope, publish, focused, claim, setInlineFrame, startChild, complain, again, showsLazy, configure, syncSource, changing, breakpointEvent, pointHit, revealSource, registerModes, createLoadedSources, createExceptions, ended }) {
     this.api = api;
     // The one that the program runs on.
     this.computer = computer;
@@ -130,6 +130,7 @@ export class Session {
     this.setInlineFrame = setInlineFrame;
     this.startChild = startChild;
     this.complain = complain;
+    this.again = again;
     this.configure = configure;
     this.cursor = new RunToCursor(syncSource);
     this.changing = changing;
@@ -367,7 +368,11 @@ export class Session {
       case 'continued': return this.#continued(body);
       case 'exited': this.publish({ kind: 'output', text: 'Process exited with code ' + body.exitCode }); break;
       // The adapter knows best what is left of the program.
-      case 'terminated': return this.stop(true, { leave: true });
+      case 'terminated': {
+        this.#ended.resolve();
+        // Somebody who wants the end doesn't get a new start.
+        return body.restart && !this.#asked ? this.again(body.restart) : this.stop(true, { leave: true });
+      }
       case 'loadedSource': return this.loaded.changed(body);
       case 'thread': {
         this.#threads.changed(body);

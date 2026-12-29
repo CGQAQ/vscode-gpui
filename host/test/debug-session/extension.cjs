@@ -21,7 +21,7 @@ function adapter({ configuration, name }) {
         const lines = args.lines ?? breakpoints?.map(bp => bp.line);
         const cell = args.source?.path?.startsWith('vscode-notebook-cell:') ? args.source.path : undefined;
         seen.push([name + ' ' + command, { restart, terminateDebuggee, suspendDebuggee, threadIds,
-          value: again?.value ?? args.value, lines, cell, modified: args.sourceModified || undefined }]);
+          value: again?.value ?? args.value, data: again?.__restart ?? args.__restart, lines, cell, modified: args.sourceModified || undefined }]);
       }
       switch (command) {
         case 'initialize':
@@ -54,6 +54,10 @@ function adapter({ configuration, name }) {
           respond({});
           threads = threads.filter(({ id }) => !args.threadIds.includes(id));
           return args.threadIds.forEach(threadId => event('thread', { reason: 'exited', threadId }));
+        // The program is gone, and the adapter can want a new session with its data.
+        case 'end':
+          respond({});
+          return event('terminated', args);
         // The rest is for the console.
         case 'print':
           respond({});
@@ -75,6 +79,7 @@ exports.activate = context => {
       createDebugAdapterDescriptor: session => new vscode.DebugAdapterInlineImplementation(adapter(session)),
     }),
     vscode.commands.registerCommand('session.seen', () => show({ seen: seen.splice(0), live })),
+    vscode.commands.registerCommand('session.end', body => { vscode.debug.activeDebugSession.customRequest('end', body); }),
     vscode.commands.registerCommand('session.print', (...bodies) => vscode.debug.activeDebugSession.customRequest('print', bodies)),
     vscode.commands.registerCommand('session.test', config => {
       const tests = vscode.tests.createTestController('session', 'Session');

@@ -1,5 +1,7 @@
 // Restart. Some debuggers start their program again by themselves. For the
-// others the program ends, and the same configuration starts once more.
+// others the program ends, and the same configuration starts once more. A
+// debugger can also ask for that, for example when its program is gone for a
+// moment. Then its `data` goes to the next session, and no task runs.
 import { raceCancellation, timeout } from 'vs/base/common/async.js';
 
 // VS Code gives a debugger this long to clean up before it starts again.
@@ -17,18 +19,21 @@ export function restarts({ sessions, groups, reviews, pick, saveEditors, begin, 
   const waiting = new Map();
   const origins = new WeakMap();
 
-  async function run(session, group, token) {
+  async function run(session, group, token, data) {
     const origin = origins.get(session);
     const { configuration, parent } = session.dto;
     const { file, saves } = origin.event;
     if (saves ?? parent == null) await raceCancellation(saveEditors(), token);
     if (session.stopping || token.isCancellationRequested) return;
-    const launch = await current(origin, { pick, noDebug: configuration.noDebug }, token);
+    let launch = await current(origin, { pick, noDebug: configuration.noDebug }, token);
     if (!launch || session.stopping || token.isCancellationRequested) return;
-    const refs = [{ folderUri: launch.folderUri, ref: launch.config.preLaunchTask }];
+    const isAsked = data !== undefined, { folderUri } = launch;
+    launch = { ...launch, config: { ...launch.config, __restart: data } };
+    const first = { folderUri, file, ref: launch.config.preRestartTask, phase: 'preRestartTask' };
+    const refs = [{ folderUri, ref: launch.config.preLaunchTask }, { folderUri, ref: launch.config.postRestartTask, phase: 'postRestartTask' }];
+    const runTasks = async posts => isAsked || await reviews.after([first, ...posts], token) && await reviews.before(group, refs, file, token, parent);
     if (session.supportsRestart) {
-      const posts = [{ folderUri: session.dto.folderUri, file, ref: configuration.postDebugTask }];
-      if (!await reviews.after(posts, token) || !await reviews.before(group, refs, file, token, parent)) return;
+      if (!await runTasks([{ folderUri: session.dto.folderUri, file, ref: configuration.postDebugTask }])) return;
       if (session.stopping) return;
       origins.set(session, { ...origin, launch });
       publish({ kind: 'restarted', from: session.id, to: session.id });
@@ -37,7 +42,7 @@ export function restarts({ sessions, groups, reviews, pick, saveEditors, begin, 
       return true;
     }
     waiting.set(session, { isActive: isActive(session) });
-    await endSessions(session, { restart: true });
+    await endSessions(session, { restart: true, leave: isAsked });
     await raceCancellation(timeout(PAUSE), token);
     const posts = group.posts.filter(post => post.session === session);
     group.posts = group.posts.filter(post => post.session !== session);
@@ -45,7 +50,7 @@ export function restarts({ sessions, groups, reviews, pick, saveEditors, begin, 
       group.posts.push(...posts);
       return;
     }
-    if (!await reviews.after(posts, token) || !await reviews.before(group, refs, file, token, parent)) return;
+    if (!await runTasks(posts)) return;
     launch.validateAdapter();
     // The new program answers outside of the queue, like at every start.
     return { started: begin(origin.event, group, [launch], { replaces: session }) };
@@ -61,12 +66,12 @@ export function restarts({ sessions, groups, reviews, pick, saveEditors, begin, 
     remember: (session, launch, event) => origins.set(session, { launch, event }),
     /** The new program is there. */
     replaced: session => waiting.delete(session),
-    async restart(session) {
+    async restart(session, data) {
       const group = groups.get(session);
       if (session.stopping || group.restarting.has(session)) return false;
       group.restarting.add(session);
       try {
-        const result = await reviews.review(session.dto.parent, token => run(session, group, token), session);
+        const result = await reviews.review(session.dto.parent, token => run(session, group, token, data), session);
         return result?.started ? await result.started : result === true;
       } finally {
         group.restarting.delete(session);

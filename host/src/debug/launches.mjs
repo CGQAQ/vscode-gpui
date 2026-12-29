@@ -36,9 +36,9 @@ export function launchReviews({ pick, saveEditors, runDebugTask, dispatch, repor
 
   /** Run what a program needs first. A task that watches files goes on after the program, so the next start finds it. */
   async function before(group, refs, file, token, parent) {
-    for (const { folderUri, ref } of refs) {
+    for (const { folderUri, ref, phase = 'preLaunchTask' } of refs) {
       if (ref == null) continue;
-      const starts = await runDebugTask({ folderUri, file, phase: 'preLaunchTask', ref, token });
+      const starts = await runDebugTask({ folderUri, file, phase, ref, token });
       if (!starts || !valid(parent, token)) return false;
     }
     return true;
@@ -46,8 +46,8 @@ export function launchReviews({ pick, saveEditors, runDebugTask, dispatch, repor
 
   /** Clean up after a program. The next one starts even if this fails. */
   async function after(posts, token) {
-    for (const { folderUri, file, ref } of posts) {
-      if (ref != null) await runDebugTask({ folderUri, file, ref, phase: 'postDebugTask', token }).catch(report);
+    for (const { folderUri, file, ref, phase = 'postDebugTask' } of posts) {
+      if (ref != null) await runDebugTask({ folderUri, file, ref, phase, token }).catch(report);
       if (token.isCancellationRequested) return false;
     }
     return true;

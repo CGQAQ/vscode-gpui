@@ -20,6 +20,9 @@ export function childConfiguration(parent, args, platform) {
   return { ...config, request, type: parent.type, name: config.name || parent.name };
 }
 
+/** What names a task in a configuration. */
+const TASKS = ['preLaunchTask', 'postDebugTask', 'preRestartTask', 'postRestartTask'];
+
 const inFolder = /^(workspaceFolder|workspaceRoot|cwd|workspaceFolderBasename|workspaceRootFolderName|relativeFile|relativeFileDirname)(?::(.+))?$/;
 
 /** The variables that only the extension host can tell, such as those of settings and of the selection. The one of another computer tells all. */
@@ -65,7 +68,7 @@ function substitute(config, workspace, folder, file, inputs, computer) {
     if (Array.isArray(value)) return value.map(visit);
     if (value && typeof value === 'object') {
       return Object.fromEntries(Object.entries(value).map(([k, v]) => {
-        if (value === config && (k === 'preLaunchTask' || k === 'postDebugTask') && v === '${defaultBuildTask}') {
+        if (value === config && TASKS.includes(k) && v === '${defaultBuildTask}') {
           return [k, v];
         }
         return [k, visit(v)];
@@ -292,10 +295,9 @@ export function launchPicker({ workspace, computer, contributions, types, isOn, 
       if (problem) throw new Refusal(problem, { missing: type && !types.has(type) ? type : undefined });
       const known = contributions.find(item => item.type === type);
       if (known && !isOn(known)) throw new Refusal(`Configured debug type '${type}' is installed but not supported in this environment.`);
-      if (config.debugServer) {
-        throw new Error('debugServer is unavailable in this workbench.');
-      }
-      const factory = adapterFor(type);
+      // Somebody who writes a debugger can start its adapter alone. It waits at a port.
+      const adapter = () => typeof config.debugServer === 'number' ? undefined : adapterFor(type);
+      const factory = adapter();
       return {
         config, folderUri: folder?.uri,
         source: { requested: guessed ? structuredClone(config) : name, folderUri: folder?.uri },
@@ -307,7 +309,7 @@ export function launchPicker({ workspace, computer, contributions, types, isOn, 
           return !!found && JSON.stringify(platformOptions(found, computer.platform)) !== original;
         },
         validateAdapter() {
-          if (!types.has(type) || adapterFor(type) !== factory) {
+          if (!types.has(type) || adapter() !== factory) {
             throw new Refusal('Debug adapter changed during launch for ' + type + '. Start debugging again.');
           }
         },

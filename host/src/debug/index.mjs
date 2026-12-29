@@ -616,6 +616,7 @@ export function createDebug({ ext, extensions, configuration, docs, computer = h
           options: { parentSessionID: session.id }, file: activeFile(),
         }),
         complain: report,
+        again: data => dispatch(orRefuse(() => restarting.restart(session, data))),
         publish: update => updateSession(session, update),
         breakpointEvent: body => breakpointEvent(session, body),
         registerModes: list => modes.register(session.dto.type, list),

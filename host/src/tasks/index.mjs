@@ -461,7 +461,7 @@ export function createTasks({ ext, menus, activate, resolveInputs, workspace, te
   // diagnostics and extension callbacks, or for the first round of a task that
   // watches files. Such a task goes on after the program.
   async function runDebugTask({ phase, ref, folderUri, file, token }) {
-    const isOver = () => disconnected || token.isCancellationRequested, isBefore = phase === 'preLaunchTask';
+    const isOver = () => disconnected || token.isCancellationRequested, isBefore = ['preLaunchTask', 'postRestartTask'].includes(phase);
     if (isOver()) return false;
     await save();
     try {

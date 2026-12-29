@@ -138,7 +138,7 @@ Use `workbench.action.tasks.runTask` with the same argument to start the task, o
 
 ## Debug tasks
 
-In `.vscode/launch.json`, set `preLaunchTask` to a task label such as `Build`, a task definition, or `${defaultBuildTask}`. Use `postDebugTask` for a task that runs when the session finishes. Both run with their dependencies. If you stop the task before the program, the program doesn't start. After a failed one, Code GPUI asks whether to start the program anyway. Set `debug.onTaskErrors` to [decide in advance](debugging.md#what-happens-around-a-program).
+In `.vscode/launch.json`, set `preLaunchTask` to a task label such as `Build`, a task definition, or `${defaultBuildTask}`. Use `postDebugTask` for a task that runs when the session finishes. [A restart](debugging.md#restart) can have two more. All run with their dependencies. If you stop the task before the program, the program doesn't start. After a failed one, Code GPUI asks whether to start the program anyway. Set `debug.onTaskErrors` to [decide in advance](debugging.md#what-happens-around-a-program).
 
 ### Wait for a background build
 

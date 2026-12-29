@@ -1,5 +1,13 @@
 # Milestones
 
+## 0.862.0
+
+A debugger can [start again by itself](docs/debugging.md#restart).
+
+- When a debugger loses its program and asks for a new session, it gets one with what it wants to keep, for example after `nodemon` has started the program anew. Until now the session ended.
+- A configuration can have `preRestartTask` and `postRestartTask` for **Restart**.
+- If you write a debugger, set `debugServer` to the port where its adapter waits. Until now such a configuration didn't start.
+
 ## 0.861.0
 
 A debugged program can [clean up before it ends](docs/debugging.md#stop).

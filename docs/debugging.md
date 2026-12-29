@@ -324,6 +324,10 @@ Choose the program in the list of the toolbar or with **Debug: Select Debug Sess
 
 Press Ctrl+Shift+F5 or click the round arrow in the toolbar. The program ends, with a moment to clean up, and starts again with its tasks. If you changed its configuration in `launch.json`, the new one runs. The Debug Console is empty again and keeps what you were typing. Other programs of the same compound go on.
 
+Two more tasks of a configuration run only then: `preRestartTask` before the other ones, and `postRestartTask` after `preLaunchTask`.
+
+A debugger can also start again by itself, for example when a tool such as `nodemon` has started your program anew. No task runs for that.
+
 ### Leave a program running
 
 For a configuration with `"request": "attach"`, the toolbar has **Disconnect** in place of **Stop**. The program goes on without the debugger.
