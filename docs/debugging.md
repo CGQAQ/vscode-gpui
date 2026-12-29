@@ -127,6 +127,8 @@ A double click also changes a value. Right-click it for **Copy as Expression**, 
 
 Drag an expression in Watch up or down to change the order.
 
+A list with more than 100 values shows them in parts, such as `[0..99]`, if your debugger knows how long the list is. Open the part that you want to see. If a debugger sends more than 10,000 values at once, the last row says how many are left out.
+
 Some values run code when they are read. They show an eye. Click it to see the value.
 
 | Setting | What it does |

@@ -110,10 +110,23 @@ fn heading(title: impl Into<SharedString>, collapsed: bool, side: Side, cx: &gpu
 /// In the chosen row of a list: scrolls it into view once after a key, and
 /// notes where it is.
 fn in_view<T>(list: &list::List<T>, scroll: &ScrollHandle) -> impl IntoElement + use<T> {
+    row_in_view(list, scroll, None)
+}
+
+/// The same for a row by its number, in a list that makes only some rows.
+fn row_in_view<T>(
+    list: &list::List<T>,
+    scroll: &ScrollHandle,
+    row: Option<usize>,
+) -> impl IntoElement + use<T> {
     let (reveal, place) = (list.reveal.clone(), list.place.clone());
     let scroll = scroll.clone();
     canvas(
         move |mut bounds, w, _| {
+            if let Some(row) = row {
+                bounds.origin.y += px(list_commands::ROW * row as f32);
+                bounds.size.height = px(list_commands::ROW);
+            }
             let view = scroll.bounds();
             let above = view.top() - bounds.top();
             let below = bounds.bottom() - view.bottom();

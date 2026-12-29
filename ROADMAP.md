@@ -1,6 +1,6 @@
 # Code GPUI roadmap
 
-**Current release** [0.862.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.863.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 This page says [what works and what is missing](#what-works-today), and [what nobody has seen working yet](#behavior-still-to-verify).
 
@@ -58,6 +58,7 @@ What comes first is at the top.
 
 ## Recent milestones
 
+- [x] **0.863** · Long lists of values open [in parts](docs/debugging.md#variables-watch-and-call-stack) while debugging, without a limit.
 - [x] **0.862** · A debugger can [start again by itself](docs/debugging.md#restart), and a restart can have tasks of its own.
 - [x] **0.861** · **Stop** lets a debugged program [clean up](docs/debugging.md#stop), and the second time ends it at once.
 - [x] **0.860** · A dialog says why [a program doesn't start](docs/debugging.md#when-a-program-doesnt-start), opens `launch.json` or looks for a debugger.

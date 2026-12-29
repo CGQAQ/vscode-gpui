@@ -10,7 +10,7 @@ import { ConsoleLines } from './console-lines.mjs';
 import { Threads } from './threads.mjs';
 import { inlineScopes } from './inline-values.mjs';
 import { hoverMarkdown } from './hover.mjs';
-import { describe, isReadOnly, resolveLazy, visibleValues } from './values.mjs';
+import { Lists, describe, isReadOnly, remark, resolveLazy } from './values.mjs';
 import { sourceInfo, sourceName, sourcePath } from './source.mjs';
 import { cursorLocation, RunToCursor } from './cursor.mjs';
 import { failureOf } from './refusals.mjs';
@@ -63,6 +63,7 @@ export class Session {
   #localSources = new Map();
   #capabilities = {};
   #variables = new Map();
+  #lists = new Lists((command, args) => this.request(command, args));
   #scopes = new Map();
   #watches = new Map();
   #memoryIds = new Map();
@@ -277,7 +278,7 @@ export class Session {
     }
     const capabilities = await this.request('initialize', {
       clientID: 'code-gpui', clientName: 'Code GPUI', adapterID: this.dto.type, locale: 'en',
-      linesStartAt1: true, columnsStartAt1: true, pathFormat: 'path', supportsVariableType: true,
+      linesStartAt1: true, columnsStartAt1: true, pathFormat: 'path', supportsVariableType: true, supportsVariablePaging: true,
       supportsRunInTerminalRequest: true, supportsArgsCanBeInterpretedByShell: true, supportsStartDebuggingRequest: true,
       supportsMemoryReferences: true, supportsMemoryEvent: true, supportsInvalidatedEvent: true,
     });
@@ -462,6 +463,7 @@ export class Session {
     this.#frame = undefined;
     this.#thread = undefined;
     this.#variables.clear();
+    this.#lists.clear();
     this.#watches.clear();
   }
 
@@ -670,6 +672,7 @@ export class Session {
     stop.frame = id;
     stop.levels = Math.max(PAGE_SIZE, this.#frames.length);
     this.#variables.clear();
+    this.#lists.clear();
     this.#watches.clear();
     this.menus.begin();
     this.publish({ kind: 'stack', frames: this.#frames.map(frame => ({ ...frame, menu: this.menus.frame(frame) })), selected: id, context: this.context, more: this.#more, reveal, stopped, quiet,
@@ -693,6 +696,7 @@ export class Session {
   async #loadScopes(id, epoch) {
     const { scopes = [] } = await this.request('scopes', { frameId: id });
     if (epoch !== this.#epoch) return;
+    this.#lists.learn(scopes);
     for (const { name, variablesReference, expensive } of scopes) this.#scopes.set(variablesReference, { name, variablesReference, expensive });
     this.publish({ kind: 'variables', parent: 0, items: scopes.map(scope => ({
       name: scope.name, value: '', reference: scope.variablesReference,
@@ -729,10 +733,9 @@ export class Session {
           const variablesReference = scope.variablesReference;
           let variables = this.#variables.get(variablesReference);
           if (!variables) {
-            const response = await request('variables', { variablesReference }, token).catch(() => undefined);
+            variables = await this.#lists.inside(variablesReference, (command, args) => request(command, args, token)).catch(() => undefined);
             if (!current() || token.isCancellationRequested) return [];
-            if (!Array.isArray(response?.variables)) continue;
-            variables = response.variables.slice(0, 500);
+            if (!variables) continue;
             this.#variables.set(variablesReference, variables);
           }
           result.push({ scope, variables });
@@ -745,11 +748,10 @@ export class Session {
   async variables(reference, context) {
     if (!this.#pauseId || !reference || (context != null && context !== this.context)) return;
     const epoch = this.#epoch;
-    const { variables } = await this.request('variables', { variablesReference: reference });
-    let visible = visibleValues(variables);
+    let visible = await this.#lists.inside(reference).catch(error => [remark(error.message)]);
     if (epoch !== this.#epoch) return;
     if (this.showsLazy()) {
-      visible = await Promise.all(visible.map(v => resolveLazy(this.#ask, v).catch(() => v)));
+      visible = this.#lists.learn(await Promise.all(visible.map(v => resolveLazy(this.#ask, v).catch(() => v))));
       if (epoch !== this.#epoch) return;
     }
     this.#publishValues(reference, visible);
@@ -765,6 +767,7 @@ export class Session {
     const real = await resolveLazy(this.#ask, value);
     // Another answer for the same values can have come first.
     if (context !== this.context || this.#variables.get(parent)?.[index] !== value) return;
+    this.#lists.learn([real]);
     this.#publishValues(parent, this.#variables.get(parent).with(index, real));
   }
 
@@ -823,11 +826,12 @@ export class Session {
     if (parent == null) return watched && { value: watched, readsMemory };
     const value = this.#variables.get(parent)?.[index];
     if (!value) return;
-    if (watched?.variablesReference === parent) return { value, container: { expression }, readsMemory };
+    const own = this.#lists.own(parent);
+    if (watched?.variablesReference === own) return { value, container: { expression }, readsMemory };
     let container = this.#scopes.get(parent);
     for (const values of container ? [] : this.#variables.values()) {
-      const { name, value, type, evaluateName, memoryReference } = values.find(v => v.variablesReference === parent) ?? {};
-      if (name != null) container = { name, variablesReference: parent, memoryReference, value, type, evaluateName };
+      const { name, value, type, evaluateName, memoryReference } = values.find(v => (v.part ?? v.variablesReference) === parent) ?? {};
+      if (name != null) container = { name, variablesReference: own, memoryReference, value, type, evaluateName };
     }
     return { value, container, readsMemory };
   }
@@ -835,7 +839,7 @@ export class Session {
   #variableRequest(parent, variable) {
     if (!variable || isReadOnly(variable.presentationHint)) return;
     if (this.#capabilities.supportsSetVariable) {
-      return ['setVariable', { variablesReference: parent, name: variable.name }];
+      return ['setVariable', { variablesReference: this.#lists.own(parent), name: variable.name }];
     }
     if (this.#capabilities.supportsSetExpression && variable.evaluateName) {
       return ['setExpression', { frameId: this.#frame, expression: variable.evaluateName }];
@@ -850,6 +854,7 @@ export class Session {
     try {
       const response = await resolveLazy(this.#ask,
         await this.request('evaluate', { expression, frameId: this.#frame, context: 'watch' }));
+      this.#lists.learn([response]);
       item = {
         name: expression, ...describe({ ...response, evaluateName: undefined }), evaluated: true,
         editable: !!this.#capabilities.supportsSetExpression && !isReadOnly(response.presentationHint),
@@ -892,7 +897,7 @@ export class Session {
     const token = source.token;
     try {
       const info = await this.request('dataBreakpointInfo', parent == null
-        ? { frameId: this.#frame, name } : { variablesReference: parent, name });
+        ? { frameId: this.#frame, name } : { variablesReference: this.#lists.own(parent), name });
       if (!token.isCancellationRequested && (parent != null || this.#watches.get(name) === watch)) return info;
     } catch (error) {
       if (!token.isCancellationRequested) throw error;
@@ -995,8 +1000,7 @@ export class Session {
 
   /** Follow a path such as `a.b` through the variables. Two different values are no answer. */
   async #findVariable(names, valid) {
-    const children = async reference => this.#variables.get(reference) ??
-      (await this.request('variables', { variablesReference: reference }))?.variables ?? [];
+    const children = async reference => this.#variables.get(reference) ?? this.#lists.inside(reference);
     const follow = async reference => {
       let found;
       for (const name of names) {

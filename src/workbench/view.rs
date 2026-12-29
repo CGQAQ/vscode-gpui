@@ -110,6 +110,7 @@ mod search_results_editor;
 mod secondary;
 mod section;
 pub(super) mod selection_layer;
+mod shown_rows;
 mod source_control;
 mod source_editor;
 mod stack;

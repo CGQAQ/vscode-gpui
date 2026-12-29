@@ -3,7 +3,8 @@ import { variableKeys } from './menus.mjs';
 import { DebugTreeItemCollapsibleState, DebugVisualizationType } from 'vs/workbench/contrib/debug/common/debug.js';
 
 const key = (extensionId, id) => extensionId + '\0' + id;
-const limit = 500; // Native Variables view row budget.
+// Extensions say what is open. The user can still open more.
+const limit = 5000, deepest = 7;
 
 export function debugVisualizers({ api, extensions, menus, request, activate, dispatch, send, report }) {
   const contributions = [];
@@ -93,7 +94,7 @@ export function debugVisualizers({ api, extensions, menus, request, activate, di
   }
 
   async function expand(node, budget = { left: limit }) {
-    if (!node.item.collapsibleState || node.depth >= 7 || !budget.left) return;
+    if (!node.item.collapsibleState || !budget.left) return;
     const { row } = node;
     const load = node.load = {};
     const children = await api.$getVisualizerTreeItemChildren(row.tree.id, node.item.id);
@@ -104,7 +105,7 @@ export function debugVisualizers({ api, extensions, menus, request, activate, di
     budget.left -= node.children.length;
     publish(group);
     for (const child of node.children) {
-      if (nodes.has(child.id) && child.item.collapsibleState === DebugTreeItemCollapsibleState.Expanded) {
+      if (nodes.has(child.id) && child.depth < deepest && child.item.collapsibleState === DebugTreeItemCollapsibleState.Expanded) {
         await expand(child, budget);
       }
     }

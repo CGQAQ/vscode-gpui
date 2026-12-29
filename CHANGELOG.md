@@ -1,5 +1,14 @@
 # Milestones
 
+## 0.863.0
+
+Long lists in the debugger [open in parts](docs/debugging.md#variables-watch-and-call-stack).
+
+- A list with more than 100 values shows parts such as `[0..99]`, in **Variables**, **Watch** and the Debug Console. This is fast for lists with millions of values too. Until now you saw the first 500 values, and nothing said that there were more.
+- **Variables**, **Watch** and the Debug Console have no limit of 500 rows and 8 levels anymore.
+- An object that is inside of itself opens one level at a time. Until now all eight levels opened at once with some debuggers.
+- If a debugger can't read what is inside of a value, the reason is in its place in the list.
+
 ## 0.862.0
 
 A debugger can [start again by itself](docs/debugging.md#restart).

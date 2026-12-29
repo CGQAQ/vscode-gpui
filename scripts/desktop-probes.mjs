@@ -354,6 +354,8 @@ export const probes = [
     'Verified the title that starts a program, the list of everything that can start, loaded scripts, sub-sessions, and new configurations.'],
   ['debug', 'DEBUG_VALUES', 'smoke/debug_values.rs',
     'Verified Variables, Watch and Call Stack with keys, values that stay open after a step, copies, and text from the editor.'],
+  ['debug', 'DEBUG_LISTS', 'smoke/debug_lists.rs',
+    'Verified long lists of values in parts and without, an object inside of itself, and the same lists in the console.'],
   ['debug', 'DEBUG_MENUS', 'smoke/debug_menus.rs',
     'Verified buttons and menus of threads, programs, frames, values, breakpoints and console lines while debugging, and the menu beside Stop.'],
   ['debug', 'DEBUG_SESSION', 'smoke/debug_session.rs',

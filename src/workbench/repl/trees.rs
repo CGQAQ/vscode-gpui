@@ -3,8 +3,6 @@
 use crate::host::debug::Variable;
 use std::collections::{HashMap, HashSet};
 
-const MAX_ROWS: usize = 500;
-
 /// The places in the lists that lead to a value.
 type Trail = Vec<usize>;
 
@@ -15,12 +13,22 @@ pub(in crate::workbench) struct Tree {
     reference: i64,
     values: HashMap<i64, Vec<Variable>>,
     opened: HashSet<Trail>,
+    /// The visible values from top to bottom, for lines with thousands of them.
+    shown: Vec<Shown>,
+}
+
+#[derive(Clone, Debug)]
+struct Shown {
+    trail: Trail,
+    /// The number of the value that this one belongs to.
+    parent: i64,
+    is_open: bool,
 }
 
 pub(in crate::workbench) struct Inside<'a> {
     pub item: &'a Variable,
     pub is_open: bool,
-    trail: Trail,
+    trail: &'a [usize],
 }
 
 impl Inside<'_> {
@@ -38,6 +46,7 @@ impl Tree {
                 reference,
                 values: HashMap::new(),
                 opened: HashSet::new(),
+                shown: vec![],
             })
         })
     }
@@ -46,33 +55,40 @@ impl Tree {
         self.opened.contains(&Trail::new())
     }
 
-    pub fn rows(&self) -> Vec<Inside<'_>> {
-        let mut rows = vec![];
-        self.add(self.reference, &mut Trail::new(), &mut rows);
-        rows
+    /// How many values are visible.
+    pub fn count(&self) -> usize {
+        self.shown.len()
     }
 
-    fn add<'a>(&'a self, reference: i64, trail: &mut Trail, rows: &mut Vec<Inside<'a>>) {
+    /// One of the visible values.
+    pub fn row(&self, at: usize) -> Option<Inside<'_>> {
+        let shown = self.shown.get(at)?;
+        let item = self.values.get(&shown.parent)?.get(*shown.trail.last()?)?;
+        Some(Inside {
+            item,
+            is_open: shown.is_open,
+            trail: &shown.trail,
+        })
+    }
+
+    fn arrange(&mut self) {
+        let mut shown = vec![];
+        self.add(self.reference, &mut Trail::new(), &mut shown);
+        self.shown = shown;
+    }
+
+    fn add(&self, parent: i64, trail: &mut Trail, shown: &mut Vec<Shown>) {
         if !self.opened.contains(trail) {
             return;
         }
-        for (at, item) in self
-            .values
-            .get(&reference)
-            .into_iter()
-            .flatten()
-            .enumerate()
-        {
-            if rows.len() >= MAX_ROWS {
-                return;
-            }
+        for (at, item) in self.values.get(&parent).into_iter().flatten().enumerate() {
             trail.push(at);
-            rows.push(Inside {
-                item,
-                is_open: self.opened.contains(trail),
+            shown.push(Shown {
                 trail: trail.clone(),
+                parent,
+                is_open: self.opened.contains(trail),
             });
-            self.add(item.reference, trail, rows);
+            self.add(item.reference, trail, shown);
             trail.pop();
         }
     }
@@ -80,12 +96,11 @@ impl Tree {
     /// The number of the row with the values around this one. The line itself
     /// is number zero.
     pub fn parent(&self, row: usize) -> usize {
-        let rows = self.rows();
-        let Some((_, around)) = rows[row - 1].trail.split_last() else {
+        let Some((_, around)) = self.shown[row - 1].trail.split_last() else {
             return 0;
         };
-        rows.iter()
-            .position(|row| row.trail == around)
+        let mut rows = self.shown.iter();
+        rows.position(|row| row.trail == around)
             .map_or(0, |at| at + 1)
     }
 
@@ -94,23 +109,27 @@ impl Tree {
         let (trail, reference) = match row.checked_sub(1) {
             None => (Trail::new(), self.reference),
             Some(at) => {
-                let row = self.rows().into_iter().nth(at)?;
-                (row.trail, row.item.reference)
+                let row = self.row(at)?;
+                (row.trail.to_vec(), row.item.reference)
             }
         };
-        if self.opened.remove(&trail) || reference <= 0 {
-            return None;
+        let was_open = self.opened.remove(&trail);
+        if !was_open && reference > 0 {
+            self.opened.insert(trail);
         }
-        self.opened.insert(trail);
-        (!self.values.contains_key(&reference)).then_some(reference)
+        self.arrange();
+        let asks = !was_open && reference > 0 && !self.values.contains_key(&reference);
+        asks.then_some(reference)
     }
 
     pub fn close(&mut self) {
         self.opened.clear();
+        self.shown.clear();
     }
 
     pub fn receive(&mut self, reference: i64, items: Vec<Variable>) {
         self.values.insert(reference, items);
+        self.arrange();
     }
 }
 
@@ -129,7 +148,7 @@ mod tests {
     }
 
     fn names(tree: &Tree) -> Vec<(&str, usize)> {
-        let rows = tree.rows().into_iter();
+        let rows = (0..tree.count()).map(|at| tree.row(at).unwrap());
         rows.map(|row| (row.item.name.as_str(), row.depth()))
             .collect()
     }
@@ -139,7 +158,7 @@ mod tests {
         assert!(Tree::new("a", 0).is_none());
         let mut tree = Tree::new("a", 1).unwrap();
         assert_eq!(tree.toggle(0), Some(1));
-        assert!(tree.is_open() && tree.rows().is_empty());
+        assert!(tree.is_open() && tree.count() == 0);
         tree.receive(1, values(&[("a", 2), ("b", 0), ("c", 2)]));
         assert_eq!(names(&tree), [("a", 1), ("b", 1), ("c", 1)]);
         assert_eq!((tree.toggle(1), tree.toggle(2)), (Some(2), None));

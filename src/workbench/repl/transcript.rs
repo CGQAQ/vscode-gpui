@@ -146,8 +146,7 @@ impl Line {
 
     /// The value in one of the rows below it.
     pub fn inside(&self, row: usize) -> Option<Inside<'_>> {
-        let rows = self.tree.as_ref()?.rows();
-        rows.into_iter().nth(row.checked_sub(1)?)
+        self.tree.as_ref()?.row(row.checked_sub(1)?)
     }
 
     fn repeats(&self, other: &Self) -> bool {
@@ -361,7 +360,7 @@ impl Transcript {
             hidden =
                 (line.group == Some(false) || line.group.is_some() && !shows).then_some(line.depth);
             if shows {
-                let inside = line.tree.as_ref().map_or(0, |tree| tree.rows().len());
+                let inside = line.tree.as_ref().map_or(0, |tree| tree.count());
                 rows.extend((0..=inside).map(|at| Row {
                     key: (id, at),
                     version: line.version,

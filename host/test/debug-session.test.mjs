@@ -183,6 +183,51 @@ test('a restart takes a changed launch.json', async t => {
   await f.h.stop();
 });
 
+test('a long list comes in parts, and a very long one in parts of parts', async t => {
+  const f = await fixture(t, [{ name: 'App', stops: true, can: { supportsSetVariable: true }, scopes: { Locals: { variablesReference: 1 } }, lists: {
+    1: { names: ['many', 'most', 'few', 'broken', 'plain'], of: {
+      many: { variablesReference: 2, namedVariables: 1, indexedVariables: 250 }, most: { variablesReference: 3, indexedVariables: 1_000_001 },
+      few: { variablesReference: 4, indexedVariables: 100 }, broken: { variablesReference: 5 }, plain: { variablesReference: 6 },
+    } },
+    2: { names: ['length'] }, 3: {}, 4: {}, 5: 'Out of reach', 6: { count: 10_200 },
+  } }]);
+  await f.start();
+  const { context } = await f.update('stack');
+  const inside = async parent => {
+    if (parent > 1) f.send('variables', { id: parent });
+    const { items } = await f.update('variables', update => update.parent === parent);
+    return items;
+  };
+  const names = items => items.map(item => item.name);
+  let [many, most, few, broken, plain] = await inside(1);
+  await f.seen();
+  const parts = await inside(many.reference);
+  assert.deepEqual(names(parts), ['length', '[0..99]', '[100..199]', '[200..249]']);
+  assert.ok(parts[1].reference > 2 ** 31 && !parts[1].editable && parts[0].editable);
+  const last = await inside(parts[3].reference);
+  assert.deepEqual([last.length, last[0].name, last.at(-1).value], [50, '200', '249']);
+  assert.deepEqual((await f.seen()).seen, [
+    ['variables 2', { filter: 'named' }], ['variables 2', { filter: 'indexed', start: 200, count: 50 }],
+  ]);
+  // The debugger knows nothing about our parts.
+  f.send('setValue', { parent: parts[3].reference, name: '201', value: '7', context });
+  await f.update('stack');
+  // That reads everything again.
+  [many, most, few, broken, plain] = await inside(1);
+  assert.deepEqual((await f.seen()).seen.find(([name]) => name === 'set'), ['set', { variablesReference: 2, name: '201', value: '7' }]);
+  const big = await inside(most.reference);
+  assert.deepEqual([big.length, big[0].name, big.at(-1).name], [2, '[0..999999]', '[1000000..1000000]']);
+  const [first] = await inside(big[0].reference);
+  assert.equal(first.name, '[0..9999]');
+  assert.deepEqual(names(await inside(first.reference)).slice(98), ['[9800..9899]', '[9900..9999]']);
+  assert.equal((await inside(few.reference)).length, 100);
+  assert.deepEqual((await inside(broken.reference)).map(item => [item.name, item.value, item.failed]), [['', 'Out of reach', true]]);
+  // This one never said how long it is.
+  const all = await inside(plain.reference);
+  assert.deepEqual([all.length, all.at(-1).value], [10_001, 'There are 200 more values.']);
+  await f.h.stop();
+});
+
 test('a debugger can ask for a new session, with its data and without tasks', async t => {
   const task = label => process_(label, '');
   const own = { preLaunchTask: 'Build', postDebugTask: 'Clean', preRestartTask: 'First', postRestartTask: 'Last' };

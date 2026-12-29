@@ -8,9 +8,6 @@ use std::collections::HashSet;
 /// The names from the top of a list down to a value.
 pub(in crate::workbench) type Trail = Vec<String>;
 
-const MAX_ROWS: usize = 500;
-const MAX_DEPTH: usize = 8;
-
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(in crate::workbench) enum Pane {
     #[default]
@@ -41,6 +38,15 @@ impl Tree {
         Self {
             list: List::new(cx),
             ..Self::default()
+        }
+    }
+
+    /// Whether the values of a row are wanted. Those of a scope come unasked,
+    /// and an extension says itself what is open in its lists.
+    fn shows(&self, trail: &Trail, parent: Option<i64>, item: &Variable) -> bool {
+        match parent == Some(0) || item.reference < 0 {
+            true => !self.shut.contains(trail),
+            false => self.opened.contains(trail),
         }
     }
 }
@@ -98,26 +104,20 @@ impl Debugger {
             Pane::Watch => (None, Some(&self.watches)),
         };
         if let Some(items) = items {
-            self.add_rows(parent, items, &[], &mut rows);
+            self.add_rows(self.tree(pane), (parent, items), &[], &mut rows);
         }
         rows
     }
 
     fn add_rows<'a>(
         &'a self,
-        parent: Option<i64>,
-        items: &'a [Variable],
+        tree: &Tree,
+        (parent, items): (Option<i64>, &'a [Variable]),
         above: &[String],
         rows: &mut Vec<ValueRow<'a>>,
     ) {
-        if above.len() >= MAX_DEPTH {
-            return;
-        }
         let mut names = HashMap::new();
         for (index, item) in items.iter().enumerate() {
-            if rows.len() >= MAX_ROWS {
-                return;
-            }
             // Two values of one parent can have the same name.
             let count = names.entry(item.name.as_str()).or_insert(0);
             let mut trail = above.to_vec();
@@ -126,19 +126,18 @@ impl Debugger {
                 count => format!("{}\0{count}", item.name),
             });
             *count += 1;
-            let children = item
-                .expands()
-                .then(|| self.variables.get(&item.reference))
-                .flatten();
+            let shows = item.expands() && tree.shows(&trail, parent, item);
+            let children = self.variables.get(&item.reference).filter(|_| shows);
+            let inside = children.map(|_| trail.clone());
             rows.push(ValueRow {
-                trail: trail.clone(),
+                trail,
                 parent,
                 index,
                 item,
                 is_open: children.is_some(),
             });
-            if let Some(children) = children {
-                self.add_rows(Some(item.reference), children, &trail, rows);
+            if let (Some(children), Some(trail)) = (children, inside) {
+                self.add_rows(tree, (Some(item.reference), children), &trail, rows);
             }
         }
     }
@@ -155,15 +154,7 @@ impl Debugger {
 
     /// New values from the debugger. What the user closed stays closed.
     pub(super) fn receive_variables(&mut self, parent: i64, items: Vec<Variable>) {
-        let mut shut = vec![];
-        for pane in [Pane::Variables, Pane::Watch] {
-            let rows = self.value_rows(pane).into_iter();
-            let same = rows.filter(|row| parent != 0 && row.item.reference == parent);
-            shut.extend(same.map(|row| self.tree(pane).shut.contains(&row.trail)));
-        }
-        if shut.is_empty() || shut.contains(&false) {
-            self.replace_variables(parent, Some(items));
-        }
+        self.replace_variables(parent, Some(items));
     }
 
     /// The values to ask for, so that the lists look as before the last step.
@@ -174,7 +165,7 @@ impl Debugger {
             for row in self.value_rows(pane) {
                 if row.item.expands()
                     && row.item.reference > 0
-                    && !row.is_open
+                    && !self.variables.contains_key(&row.item.reference)
                     && tree.opened.contains(&row.trail)
                 {
                     found.push(row.item.reference);
@@ -189,32 +180,26 @@ impl Debugger {
     pub(super) fn toggle(&mut self, pane: Pane, trail: &Trail) -> Option<i64> {
         let row = self.value_row(pane, trail).filter(|r| r.item.expands())?;
         let (id, is_open) = (row.item.reference, row.is_open);
+        let is_known = self.variables.contains_key(&id);
         let tree = self.tree_mut(pane);
         if is_open {
             tree.opened.remove(trail);
             tree.shut.insert(trail.clone());
-            self.replace_variables(id, None);
-            None
-        } else {
-            tree.shut.remove(trail);
-            tree.opened.insert(trail.clone());
-            Some(id)
+            return None;
         }
+        tree.shut.remove(trail);
+        tree.opened.insert(trail.clone());
+        self.asked.insert(id);
+        (!is_known).then_some(id)
     }
 
     /// Close everything in a list. The chosen row moves to the top of its branch.
     pub(super) fn close_values(&mut self, pane: Pane) {
-        let rows = self.value_rows(pane).into_iter();
-        let open: Vec<_> = rows
-            .filter(|row| row.is_open)
-            .map(|row| (row.trail, row.item.reference))
-            .collect();
-        for (_, id) in &open {
-            self.replace_variables(*id, None);
-        }
+        let rows = self.value_rows(pane).into_iter().filter(|row| row.is_open);
+        let open: Vec<_> = rows.map(|row| row.trail).collect();
         let tree = self.tree_mut(pane);
         tree.opened.clear();
-        tree.shut.extend(open.into_iter().map(|(trail, _)| trail));
+        tree.shut.extend(open);
         if let Some(chosen) = &mut tree.list.chosen {
             chosen.truncate(1);
         }
@@ -259,6 +244,8 @@ impl Workbench {
         if let Some(id) = self.debug.toggle(pane, trail) {
             self.variable_action("variables", id);
         }
+        // What was open inside of a value opens with it.
+        self.reopen_values();
         cx.notify();
     }
 
@@ -408,9 +395,28 @@ mod tests {
         debug.receive_variables(0, vec![value("Locals", 21)]);
         debug.receive_variables(21, vec![value("a", 0)]);
         assert_eq!(trails(&debug, Pane::Variables), ["Locals"]);
-        assert_eq!(debug.toggle(Pane::Variables, &locals), Some(21));
-        debug.receive_variables(21, vec![value("a", 0)]);
+        // They are here already.
+        assert_eq!(debug.toggle(Pane::Variables, &locals), None);
         assert_eq!(trails(&debug, Pane::Variables), ["Locals", "Locals/a"]);
+    }
+
+    #[test]
+    fn a_value_opens_at_one_place_only_also_inside_of_itself() {
+        let mut debug = paused();
+        let me = |count| trail(&["Locals", "box", "me", "me", "me"][..count]);
+        debug.toggle(Pane::Variables, &me(2));
+        debug.receive_variables(2, vec![value("me", 2)]);
+        let rows = ["Locals", "Locals/a", "Locals/box", "Locals/box/me"];
+        assert_eq!(trails(&debug, Pane::Variables)[..4], rows);
+        for count in 3..=5 {
+            assert_eq!(debug.toggle(Pane::Variables, &me(count)), None);
+        }
+        assert_eq!(trails(&debug, Pane::Variables).len(), 8);
+        debug.toggle(Pane::Variables, &me(3));
+        assert_eq!(trails(&debug, Pane::Variables).len(), 5);
+        // A long list is there to its end.
+        debug.receive_variables(1, (0..3000).map(|n| value(&n.to_string(), 0)).collect());
+        assert_eq!(trails(&debug, Pane::Variables).len(), 3001);
     }
 
     #[test]

@@ -6,7 +6,9 @@ use crate::workbench::debug::{
 };
 use crate::workbench::list_commands::{List, ROW};
 use crate::workbench::menus::{items::Facts, rows::tools};
-use gpui::{ClickEvent, StyledText};
+use crate::workbench::view::shown_rows::shown_rows;
+use gpui::{ClickEvent, IntoElement as _, StyledText};
+use std::ops::Range;
 
 /// How long the menu waits for a debugger, in milliseconds.
 const ANSWER: u64 = 2000;
@@ -79,10 +81,19 @@ impl Workbench {
         let at = (rows.iter()).position(|row| Some(&row.trail) == chosen);
         let lines = self.tree_guides(10., depths, at);
         let lines = lines.map(|lines| lines.draw(0..count, px(ROW), cx));
-        let rows = rows.into_iter().enumerate();
-        let rows: Vec<_> = rows
-            .map(|(index, row)| self.value_row(pane, index, &row, cx))
-            .collect();
+        let rows = cx.processor(move |app: &mut Self, shown: Range<usize>, _, cx| {
+            let rows = app.debug.shown_values(pane);
+            let made = shown.filter_map(|at| {
+                let row = app.value_row(pane, at, rows.get(at)?, cx);
+                Some(row.into_any_element())
+            });
+            made.collect()
+        });
+        let scroll = self.debug_scroll(match pane {
+            Pane::Variables => Inner::Variables,
+            Pane::Watch => Inner::Watch,
+        });
+        let own = &self.debug.tree(pane).list;
         let rows = col()
             .id(id)
             .rows(context, count)
@@ -97,7 +108,8 @@ impl Workbench {
             .when_some(self.debug.tree(pane).list.focus.as_ref(), |s, focus| {
                 s.track_focus(focus)
             })
-            .children(rows)
+            .child(shown_rows(count, px(ROW), rows))
+            .when(at.is_some(), |s| s.child(row_in_view(own, scroll, at)))
             .children(lines.into_iter().flatten());
         self.with_field(list, rows, cx)
     }
@@ -176,10 +188,6 @@ impl Workbench {
             tip = format!("{tip}\n{kind}");
         }
         let list = &self.debug.tree(pane).list;
-        let scroll = self.debug_scroll(match pane {
-            Pane::Variables => Inner::Variables,
-            Pane::Watch => Inner::Watch,
-        });
         let is_chosen = list.chosen.as_ref() == Some(trail);
         let [name, kind, value] =
             self.value_text(item, Some(List::Values(pane)), colors.sidebar, cx);
@@ -201,6 +209,7 @@ impl Workbench {
             .follows(is_chosen, self)
             .group("debug-value")
             .relative()
+            .w_full()
             .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
             .tooltip_show_delay(tip_delay::delay())
             .pl(px(11. + self.indent_of(trail.len() - 1)))
@@ -209,7 +218,7 @@ impl Workbench {
             .h(px(ROW))
             .flex_shrink_0()
             .cursor_pointer()
-            .when(is_chosen, |s| s.chosen(colors).child(in_view(list, scroll)))
+            .when(is_chosen, |s| s.chosen(colors))
             .when(!is_chosen, |s| s.hover(|s| s.hovered(colors)))
             // Names line up, with an arrow before them or not.
             .child(div().flex_none().w(px(13.)).when(expands, |s| {

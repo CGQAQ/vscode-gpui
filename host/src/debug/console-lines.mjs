@@ -1,7 +1,7 @@
 // What the Debug Console shows of one session: the output of the program, the
 // answers to what the user typed, and the values inside of both.
 import { sourceFile, sourceInfo, sourceName } from './source.mjs';
-import { describe, resolveLazy, visibleValues } from './values.mjs';
+import { Lists, describe, remark, resolveLazy } from './values.mjs';
 
 const STREAMS = ['stderr', 'console'];
 const GROUPS = ['start', 'startCollapsed', 'end'];
@@ -13,9 +13,11 @@ export class ConsoleLines {
   #order = Promise.resolve();
   /** The texts that only the debugger has, by their address. */
   #sources = new Map();
+  #lists;
 
   constructor(session, send) {
     this.#session = session;
+    this.#lists = new Lists((command, args) => session.request(command, args));
     this.#send = send;
   }
 
@@ -45,11 +47,11 @@ export class ConsoleLines {
   async #values(reference) {
     const ask = (command, args) => this.#session.request(command, args);
     try {
-      const { variables } = await ask('variables', { variablesReference: reference });
-      const values = visibleValues(variables).map(value => resolveLazy(ask, value).catch(() => value));
-      return (await Promise.all(values)).map(value => ({ name: String(value.name ?? ''), ...describe(value) }));
+      const values = (await this.#lists.inside(reference)).map(value => resolveLazy(ask, value).catch(() => value));
+      const real = this.#lists.learn(await Promise.all(values));
+      return real.map(value => ({ name: String(value.name ?? ''), ...describe(value) }));
     } catch (error) {
-      return [{ name: '', value: error.message, reference: 0, failed: true }];
+      return [{ name: '', ...describe(remark(error.message)) }];
     }
   }
 
@@ -84,6 +86,7 @@ export class ConsoleLines {
     let line;
     try {
       const reply = await this.#session.request('evaluate', { expression, frameId, context: 'repl' });
+      if (reply) this.#lists.learn([reply]);
       const { value, type, reference } = describe(reply ?? {});
       line = { text: value, type, reference, styled: this.#session.isStyled(false) || undefined };
     } catch (error) {

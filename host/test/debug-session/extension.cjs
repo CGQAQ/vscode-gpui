@@ -39,7 +39,21 @@ function adapter({ configuration, name }) {
         case 'threads': return respond({ threads });
         case 'stackTrace':
           return respond({ stackFrames: configuration.frames ?? [{ id: 1, name: 'main', line: 1, column: 1, source: { path: configuration.program } }] });
-        case 'scopes': return respond({ scopes: [] });
+        // `lists` has what is inside of a number: names, or how many numbers.
+        case 'scopes': return respond({ scopes: Object.keys(configuration.scopes ?? {}).map(name => ({ name, ...configuration.scopes[name] })) });
+        case 'variables': {
+          const { variablesReference, ...range } = args, list = configuration.lists[variablesReference];
+          seen.push(['variables ' + variablesReference, range]);
+          if (typeof list === 'string') return send({ type: 'response', request_seq: message.seq, command, success: false, message: list });
+          const rows = list.names?.map(name => ({ name, value: name, variablesReference: 0, ...list.of?.[name] })) ?? [];
+          const count = args.count ?? list.count ?? 0, first = args.start ?? 0;
+          if (args.filter === 'named') return respond({ variables: rows });
+          const numbers = Array.from({ length: count }, (_, at) => ({ name: String(first + at), value: String(first + at), variablesReference: 0 }));
+          return respond({ variables: args.filter ? numbers : [...rows, ...numbers] });
+        }
+        case 'setVariable':
+          seen.push(['set', args]);
+          return respond({ value: args.value });
         case 'setBreakpoints': return respond({ breakpoints: args.breakpoints.map((bp, id) => ({ id, verified: true, ...bp, ...configuration.moves?.[bp.line] })) });
         case 'restart':
           respond({});
@@ -62,7 +76,7 @@ function adapter({ configuration, name }) {
         case 'print':
           respond({});
           return args.forEach(body => event('output', body));
-        case 'evaluate': return respond({ result: configuration.answers?.[args.context] ?? args.expression, variablesReference: 0 });
+        case 'evaluate': return respond({ result: configuration.answers?.[args.context] ?? args.expression, variablesReference: 0, ...configuration.inside?.[args.expression] });
         case 'completions': return respond({ targets: configuration.completions });
         case 'disconnect': return respond({});
         default: return respond({});
