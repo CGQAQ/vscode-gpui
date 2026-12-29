@@ -238,6 +238,10 @@ pub(super) async fn exercise(
     wait_for!(|app: &Workbench, _: &App| app.asked_pages() == 1 && !page(app).loads_now());
     assert_eq!(asked(cx), ["Leave this page?"]);
     wait_for!(shows("stays"));
+    // The browser drops an address that comes before it has closed its question.
+    cx.background_executor()
+        .timer(Duration::from_millis(500))
+        .await;
     answer(cx, 0);
     go(cx, &at("/other"));
     wait_for!(shows("Other"));

@@ -318,7 +318,8 @@ pub(super) async fn exercise(
         };
         send(cx, PlatformInput::MouseUp(event));
     };
-    let away = point(px(-60.), px(300.));
+    // Beside all screens, so that no other window of the app is there.
+    let away = point(px(-9000.), px(300.));
     macro_rules! drags_out {
         ($from:expr, $keys:expr, $load:expr) => {
             let from = $from;

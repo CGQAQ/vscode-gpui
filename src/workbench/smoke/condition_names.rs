@@ -137,6 +137,7 @@ pub(super) async fn exercise(
     let rule = json!([{"key": "ctrl+alt+7", "command": "names.say",
         "when": "outlineSortMode == 1 && inTreeView && !searchResultListFocused"}]);
     fs::write(&file, rule.to_string()).unwrap();
+    wait_for!(|app: &Workbench, _: &App| app.contributions.has_user_keys());
     expect!("outlineFollowsCursor": false, "outlineSortMode": 0, "viewHasSearchPattern": false);
     assert_eq!(view.read_with(cx, buttons), 0);
     run(cx, outline::FOLLOW);

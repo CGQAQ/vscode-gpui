@@ -7,9 +7,9 @@ use ::windows::{
     Win32::{
         Foundation::{
             DRAGDROP_S_CANCEL, DRAGDROP_S_DROP, DRAGDROP_S_USEDEFAULTCURSORS, GlobalFree, HGLOBAL,
-            HWND, POINT, POINTL, S_OK,
+            HWND, LPARAM, POINT, POINTL, RECT, S_OK,
         },
-        Graphics::Gdi::ScreenToClient,
+        Graphics::Gdi::{ClientToScreen, ScreenToClient},
         System::{
             Com::{
                 CLSCTX_INPROC_SERVER, CoCreateInstance, CoTaskMemFree, DVASPECT_CONTENT, FORMATETC,
@@ -23,7 +23,7 @@ use ::windows::{
                 RegisterDragDrop, ReleaseStgMedium, RevokeDragDrop,
             },
             SystemServices::{MK_LBUTTON, MK_MBUTTON, MK_RBUTTON, MODIFIERKEYS_FLAGS},
-            Threading::GetCurrentProcessId,
+            Threading::{GetCurrentProcessId, GetCurrentThreadId},
         },
         UI::{
             Input::KeyboardAndMouse::{GetKeyState, SetCapture, VK_LBUTTON},
@@ -33,8 +33,9 @@ use ::windows::{
                 SHDoDragDrop, SHParseDisplayName,
             },
             WindowsAndMessaging::{
-                GA_ROOT, GetAncestor, GetClassNameW, GetCursorPos, GetWindowThreadProcessId,
-                KillTimer, SetTimer, WindowFromPoint,
+                EnumThreadWindows, GA_ROOT, GetAncestor, GetClassNameW, GetCursorPos,
+                GetWindowRect, GetWindowThreadProcessId, IsWindowVisible, KillTimer, SetTimer,
+                WindowFromPoint,
             },
         },
     },
@@ -246,6 +247,34 @@ fn is_ours(window: HWND) -> bool {
     process == unsafe { GetCurrentProcessId() }
 }
 
+/// Whether a window of the app has this place, even if another one covers it.
+fn is_above_ours(at: Point<Pixels>, w: &Window) -> bool {
+    unsafe extern "system" fn look(window: HWND, place: LPARAM) -> BOOL {
+        // SAFETY: `is_above_ours` lends its place until all windows are seen.
+        let place = unsafe { &mut *(place.0 as *mut (POINT, bool)) };
+        let mut area = RECT::default();
+        // SAFETY: both calls only read, and take any window.
+        let shows = unsafe {
+            IsWindowVisible(window).as_bool() && GetWindowRect(window, &mut area).is_ok()
+        };
+        let POINT { x, y } = place.0;
+        let inside = (area.left..area.right).contains(&x) && (area.top..area.bottom).contains(&y);
+        place.1 |= shows && inside;
+        true.into()
+    }
+    let Some(id) = handle(w) else { return false };
+    let scale = w.scale_factor();
+    let [x, y] = [at.x, at.y].map(|side| (f32::from(side) * scale) as i32);
+    let mut place = (POINT { x, y }, false);
+    // SAFETY: the window is alive, and the place outlives both calls.
+    unsafe {
+        let _ = ClientToScreen(id, &mut place.0);
+        let all = LPARAM(&raw mut place as isize);
+        let _ = EnumThreadWindows(GetCurrentThreadId(), Some(look), all);
+    }
+    place.1
+}
+
 /// The desktop, which takes files but no text.
 fn is_desktop(window: HWND) -> bool {
     let mut name = [0; 16];
@@ -324,7 +353,7 @@ pub(in crate::workbench) fn leave(
     let below = match services::smoke_test() {
         // The windows of the checks are behind all others.
         true => {
-            if view::tab_drag::is_inside(at, w) {
+            if view::tab_drag::is_inside(at, w) || is_above_ours(at, w) {
                 return;
             }
             None

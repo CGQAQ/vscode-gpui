@@ -1,6 +1,6 @@
 # Code GPUI roadmap
 
-**Current release** [0.885.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.886.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 This page says [what works and what is missing](#what-works-today), and [what nobody has seen working yet](#behavior-still-to-verify).
 
@@ -58,6 +58,7 @@ What comes first is at the top.
 
 ## Recent milestones
 
+- [x] **0.886** · No lost keys and clicks while a web page opens on Windows.
 - [x] **0.885** · No sudden end of the app while a web page opens on Windows.
 - [x] **0.884** · [Changed settings](docs/settings.md) reach extensions at once.
 - [x] **0.883** · Repairs after a full test, such as undo in the [Markdown Editor](docs/markdown.md#write-in-the-finished-page).

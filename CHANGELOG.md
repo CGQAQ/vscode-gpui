@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.886.0
+
+- Keys and clicks are no longer lost if they come while a web page opens on Windows. The app takes them up as soon as the page has started.
+
 ## 0.885.0
 
 - On Windows, the app could end by itself when a web page opened after a click or a key: a browser tab, a Markdown preview or a page of an extension. Now everything else waits for the short moment in which the page starts.

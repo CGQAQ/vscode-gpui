@@ -270,6 +270,12 @@ impl Workbench {
         self.cursor_link(cx).is_some()
     }
 
+    /// Which answer of the extension host has the link at the cursor.
+    #[cfg(feature = "smoke")]
+    pub(super) fn link_answer(&self, cx: &App) -> Option<u64> {
+        self.cursor_link(cx).map(|(session, _)| session.id)
+    }
+
     fn cursor_link(&self, cx: &App) -> Option<(&Session, usize)> {
         let tab = self.tabs.get(self.active)?;
         let doc = match tab {

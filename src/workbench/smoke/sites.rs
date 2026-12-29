@@ -214,8 +214,14 @@ pub(super) async fn exercise(
     let linked = "Open link: https://other.example.net/page";
     wait_for!(|app: &Workbench, _: &App| app.toast.as_ref().is_some_and(|toast| toast.1 == linked));
     told(cx);
+    let before = view.read_with(cx, |app, cx| app.link_answer(cx));
     view.update(cx, |app, cx| {
         app.set_preference(false, ALWAYS, json!(true), cx)
+    });
+    // The extension host finds the links again after a changed setting.
+    wait_for!(|app: &Workbench, cx: &App| {
+        let now = app.link_answer(cx);
+        now.is_some() && now != before
     });
     expect(cx, "Copy");
     run(cx, "editor.action.openLink");

@@ -193,7 +193,9 @@ impl Store {
         #[cfg(unix)]
         std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
         let file = options.open(self.dir.join(LOCK))?;
-        for _ in 0..400 {
+        // The tests run beside each other, and many of them write.
+        let tries = if cfg!(test) { 12_000 } else { 400 };
+        for _ in 0..tries {
             match file.try_lock() {
                 Ok(()) => return Ok(Turn(Some(file))),
                 Err(fs::TryLockError::WouldBlock) => {

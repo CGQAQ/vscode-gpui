@@ -129,9 +129,26 @@ pub(super) async fn exercise(
             done
         }};
     }
+    // Windows sends timers last, so a drag that has left the window ends late on
+    // a busy computer, and would end the next one, too.
+    macro_rules! ends_outside {
+        () => {
+            wait_for!(|_: &Workbench, _: &App| !system_drag::is_out())
+        };
+    }
     macro_rules! shows {
         ($editors:expr) => {
             assert_eq!(view.read_with(cx, |app, _| editors(app)), $editors)
+        };
+    }
+    // Windows can give the keyboard back to the first window at any time, because
+    // those of the checks are behind all others.
+    macro_rules! shows_in_two_windows {
+        ($editors:expr) => {
+            assert_eq!(
+                view.read_with(cx, |app, _| editors(app).replace("**", "*")),
+                $editors
+            )
         };
     }
     let run = |cx: &mut AsyncApp, id: &'static str| {
@@ -337,9 +354,8 @@ pub(super) async fn exercise(
     let (from, end) = (file(cx, "first/c.txt", 0.5), tab(cx, 0, 0, 0.5));
     drag(cx, from, end, none);
     shows!("f g a** b");
-    pause(cx, 1700).await;
+    wait_for!(|app: &Workbench, _: &App| editors(app) == "f** g a b");
     draw(cx, "");
-    shows!("f** g a b");
     // An icon shows its view, and a closed folder what is in it.
     let end = icon(cx, SEARCH);
     to(cx, end, none);
@@ -348,27 +364,22 @@ pub(super) async fn exercise(
         view.read_with(cx, |app, _| side(app)).as_deref(),
         Some(SEARCH)
     );
-    pause(cx, 1000).await;
+    wait_for!(|app: &Workbench, _: &App| side(app).as_deref() == Some(SEARCH));
     draw(cx, "dragging-icon");
-    assert_eq!(
-        view.read_with(cx, |app, _| side(app)).as_deref(),
-        Some(SEARCH)
-    );
-    let end = icon(cx, "workbench.view.explorer");
+    let explorer = "workbench.view.explorer";
+    let end = icon(cx, explorer);
     to(cx, end, none);
-    pause(cx, 1000).await;
+    wait_for!(|app: &Workbench, _: &App| side(app).as_deref() == Some(explorer));
     draw(cx, "");
     let end = file(cx, "first/deep", 0.5);
     to(cx, end, none);
-    pause(cx, 700).await;
+    wait_for!(|app: &Workbench, _: &App| rows(app).contains(" deep,  inside.txt"));
     draw(cx, "dragging-folder");
-    let shown = view.read_with(cx, |app, _| rows(app));
-    assert!(shown.contains(" deep,  inside.txt"), "{shown}");
 
     // A long list scrolls while the mouse is near its end.
     let end = file(cx, "first/many", 0.5);
     to(cx, end, none);
-    pause(cx, 700).await;
+    wait_for!(|app: &Workbench, _: &App| rows(app).contains("file59.txt"));
     draw(cx, "");
     let list = view.read_with(cx, |app, _| app.tree_scroll.clone());
     let offset =
@@ -466,8 +477,9 @@ pub(super) async fn exercise(
     let away = point(full.width + px(150.), px(60.));
     drag(cx, from, away, none);
     release(cx, away, none);
+    ends_outside!();
     wait_for!(|app: &Workbench, _: &App| app.text_window().is_some());
-    shows!("d* | f** a c");
+    shows_in_two_windows!("d* | f* a c");
     let (other, _) = view.read_with(cx, |app, _| app.text_window().unwrap());
     picture(cx, other, "");
     picture(cx, other, "dragging-window");
@@ -508,8 +520,9 @@ pub(super) async fn exercise(
     drag(cx, from, end, none);
     picture(cx, other, "dragging-to-window");
     release(cx, end, none);
+    ends_outside!();
     picture(cx, other, "");
-    shows!("d* | f d** a c");
+    shows_in_two_windows!("d* | f d* a c");
     in_window!(|app, w, cx| app.turn_home(w, cx));
     // The group in the other window comes back by a drag there.
     resize(cx, handle, [full.width.into(), full.height.into()]).await;
@@ -559,6 +572,7 @@ pub(super) async fn exercise(
         }),
     );
     draw(cx, "");
+    ends_outside!();
     shows!("f d** a c");
     wait_for!(|app: &Workbench, _: &App| !app.auxiliary.busy());
 
@@ -637,15 +651,18 @@ pub(super) async fn exercise(
         cx,
         PlatformInput::FileDrop(FileDropEvent::Entered { position, paths }),
     );
-    send(
-        cx,
-        PlatformInput::FileDrop(FileDropEvent::Pending { position }),
-    );
-    send(
-        cx,
-        PlatformInput::FileDrop(FileDropEvent::Pending { position }),
-    );
-    wait_for!(|app: &Workbench, _: &App| app.trees[0].0.rows.len() == 4);
+    // Windows tells the place again and again, also while the mouse rests.
+    for _ in 0..200 {
+        send(
+            cx,
+            PlatformInput::FileDrop(FileDropEvent::Pending { position }),
+        );
+        if view.read_with(cx, |app, _| app.trees[0].0.rows.len()) == 4 {
+            break;
+        }
+        pause(cx, 40).await;
+    }
+    assert_eq!(view.read_with(cx, |app, _| app.trees[0].0.rows.len()), 4);
     draw(cx, "dragging-tree");
     assert!(view.read_with(cx, |app, _| app.trees[0].0.selection.is_empty()));
     send(cx, PlatformInput::FileDrop(FileDropEvent::Exited));
