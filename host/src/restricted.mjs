@@ -97,8 +97,8 @@ const list = () => [];
 // The services that extensions keep. What they show or change belongs to the
 // editor. Those that care about trust ask for it themselves.
 const OPEN = new Set([
-  'AiEmbeddingVector', 'AiRelatedInformation', 'AiSettingsSearch', 'Authentication', 'BulkEdits', 'Clipboard', 'Commands',
-  'Comments', 'Configuration', 'Console', 'CustomEditors', 'DataChannels', 'Decorations', 'Diagnostics', 'Dialogs',
+  'AgentEditorComments', 'AiEmbeddingVector', 'AiRelatedInformation', 'AiSettingsSearch', 'Authentication', 'BulkEdits',
+  'Clipboard', 'Commands', 'Comments', 'Configuration', 'Console', 'CustomEditors', 'DataChannels', 'Decorations', 'Diagnostics', 'Dialogs',
   'DocumentContentProviders', 'DocumentDiff', 'Documents', 'DownloadService', 'EditorInsets', 'EditorTabs', 'Embeddings',
   'Errors', 'ExtensionService', 'FileSystem', 'FileSystemEventService', 'LabelService', 'LanguageFeatures',
   'LanguageModelTools', 'LanguageModels', 'Languages', 'Localization', 'Logger', 'MessageService', 'OutputService', 'Power',

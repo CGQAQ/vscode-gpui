@@ -10,12 +10,11 @@ use outline::model::Sort;
 use search::results::Item;
 
 /// Names of things that this app doesn't have.
-const NEVER: [&str; 18] = [
+const NEVER: [&str; 17] = [
     "isSessionsWindow",
     "isAuxiliaryWindowFocusedContext",
     "isChromeOS",
     "isCompactTitleBar",
-    "isEditContextSupported",
     "hasWebFileSystemAccess",
     "serverlessWebContext",
     "inAutomation",
@@ -56,6 +55,8 @@ impl Workbench {
         facts.extend(self.search_facts(w, cx));
         facts.extend(self.gallery_facts(cx));
         facts.push(("remoteFileDialogVisible", flag(self.asks_for_path())));
+        // Where a page has nothing for it, the app brings it along.
+        facts.push(("isEditContextSupported", flag(true)));
         let git = &self.repositories;
         let active = (git.all.iter()).find(|known| Some(known.id) == git.shown);
         let active = active.map(|known| self.repository_name(&known.place.root));

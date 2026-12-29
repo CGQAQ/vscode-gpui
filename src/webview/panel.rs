@@ -32,6 +32,8 @@ const MAX_PART: u64 = 4 * 1024 * 1024;
 // WebView2 navigates and reports IPC from the HTTPS URL. Wry translates
 // intercepted requests back to the custom scheme before calling our handler.
 pub(super) const RESOURCE_ORIGIN: &str = "vscode-resource://local";
+/// A page without anything, as in Code - OSS. Pages start their frames with it.
+const EMPTY: &str = "/fake.html";
 /// Where a page finds the files of other file systems, as in `webview-uri.mjs`.
 const PROVIDED: &str = "/.gpui-fs/";
 /// The same for pages of the app itself.
@@ -404,6 +406,11 @@ impl Panel {
                         headers.insert("Content-Security-Policy", policy);
                     }
                     respond(response);
+                } else if request.uri().path() == EMPTY {
+                    respond(content(
+                        "text/html; charset=utf-8",
+                        b"<!DOCTYPE html>".into(),
+                    ));
                 } else if request.uri().path().starts_with(PROVIDED) {
                     let mime = mime_guess::from_path(request.uri().path());
                     let mime = mime.first_or_octet_stream();

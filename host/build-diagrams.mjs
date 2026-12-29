@@ -1,5 +1,6 @@
 // The pages of the extension for diagrams: its scripts for the preview of
-// Markdown and for the tab of one diagram, with the drawings of this project.
+// Markdown, its editor, and the tab of one diagram, with the drawings of this
+// project.
 import { build } from 'esbuild';
 import { readFileSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -38,6 +39,7 @@ export async function buildPages(dir, target, { alias, license }) {
     entryPoints: {
       'markdown-preview': join(scripts, 'markdown/index.ts'),
       'diagram-editor': join(scripts, 'chat/index-editor.ts'),
+      'markdown-editor': join(scripts, 'markdownEditor/index.ts'),
       codicon: '@vscode/codicons/dist/codicon.css',
     },
     outdir, platform: 'browser', format: 'esm', target: 'es2024', bundle: true, minify: true, splitting: true,

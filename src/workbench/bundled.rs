@@ -35,6 +35,10 @@ const PROBES: &[(&str, &str)] = &[
     ),
     ("CODE_GPUI_PAGE_DEBUG_PROBE", "javascript-debug"),
     ("CODE_GPUI_LAUNCHER_PROBE", "configuration-editing"),
+    (
+        "CODE_GPUI_MARKDOWN_EDITOR_PROBE",
+        "mermaid-markdown-features",
+    ),
     ("CODE_GPUI_NPM_SCRIPTS_PROBE", "npm"),
     ("CODE_GPUI_PHP_PROBE", "php-language-features"),
     ("CODE_GPUI_REFERENCES_VIEW_PROBE", "references-view"),

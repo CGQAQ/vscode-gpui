@@ -34,21 +34,18 @@ export const extensions = {
   // The library that VS Code has for formulas isn't here. The coloring comes from `build-textmate.mjs`.
   'markdown-math': { main: resolve('extensions/markdown-math/extension.mjs'), files: ['icon.png'], own: ['math.css'],
     describe: ({ contributes: { configuration }, ...rest }) => ({ ...rest, contributes: { configuration, 'markdown.markdownItPlugins': true, 'markdown.previewStyles': ['./math.css'] } }) },
-  // The drawings are those of this project. Chat, notebooks and the editor for Markdown with pages don't need it here.
+  // The drawings are those of this project. Chat and notebooks don't need it here.
   'mermaid-markdown-features': { main: 'src/extension.ts', files: [], own: ['icon.png'], pages: buildPages,
     packages: { mermaid: 'mermaid.mjs', '@mermaid-js/layout-tidy-tree': 'mermaid-parts.mjs', '@mermaid-js/mermaid-zenuml': 'mermaid-parts.mjs', '@iconify-json/logos': 'mermaid-parts.mjs', '@iconify-json/mdi': 'mermaid-parts.mjs' },
-    describe: ({ enabledApiProposals, contributes: { chatOutputRenderers, languageModelTools, notebookRenderer, 'markdown.codeBlockEditorProviders': editors, ...contributes }, ...rest }) => ({ ...rest, icon: 'icon.png', contributes }),
+    describe: ({ enabledApiProposals, contributes: { chatOutputRenderers, languageModelTools, notebookRenderer, ...contributes }, ...rest }) => ({ ...rest, icon: 'icon.png', contributes }),
     changes: { 'extension.ts': [
       ["import { registerChatSupport } from './chatOutputRenderer';\n", ''],
-      ["import { MermaidCodeBlockEditorProvider, mermaidCodeBlockEditorProviderId } from './markdownEditor/mermaidCodeBlockEditorProvider';\n", ''],
-      ['\tconst codeBlockEditorProvider = new MermaidCodeBlockEditorProvider(context.extensionUri);\n\tcontext.subscriptions.push(codeBlockEditorProvider);\n', ''],
       ['\t// Register chat support\n\tcontext.subscriptions.push(registerChatSupport(context, webviewManager, editorManager));\n', `	context.subscriptions.push(vscode.commands.registerCommand('_mermaid-markdown.openInEditor', (ctx?: MermaidCommandContext) => {
 		const known = ctx?.mermaidWebviewId ? webviewManager.getWebview(ctx.mermaidWebviewId) : webviewManager.activeWebview;
 		const source = ctx?.mermaidSource ?? known?.mermaidSource;
 		if (source) editorManager.openPreview(source, ctx?.title ?? known?.title);
 	}));
 `],
-      ['\t\tmarkdownCodeBlockEditors: {\n\t\t\tapiV1: {\n\t\t\t\tgetProvider: (id: string) => id === mermaidCodeBlockEditorProviderId ? codeBlockEditorProvider : undefined,\n\t\t\t},\n\t\t},\n', ''],
     ] } },
   'merge-conflict': { main: 'src/mergeConflictMain.ts', files: ['media/icon.png'] },
   npm: { main: 'src/npmMain.ts', files: ['images/npm_icon.png'], packages: { child_process: 'npm-process.mjs' } },

@@ -1,6 +1,6 @@
 {
   "name": "gpui-extension-host",
-  "version": "0.874.0",
+  "version": "0.875.0",
   "private": true,
   "license": "BSD-3-Clause",
   "type": "module",
@@ -48,6 +48,10 @@
     "vscode-uri": "3.2.0"
   },
   "devDependencies": {
+    "@vscode/hubrpc": "0.0.2-54",
+    "@vscode/markdown-editor": "0.0.2-193",
+    "@vscode/observables": "0.1.1-0",
+    "@vscode/web-editors": "0.0.2-150",
     "esbuild": "0.27.7"
   }
 }

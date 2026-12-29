@@ -30,7 +30,7 @@ export const hostFiles = [
 ];
 
 // The build fills these with extensions, schemas, file icons and shell scripts of VS Code.
-export const hostFolders = ['dist/extensions', 'dist/schemas', 'dist/icons', 'dist/terminal', 'dist/typescript/schemas'];
+export const hostFolders = ['dist/extensions', 'dist/markdown/markdown-editor-out', 'dist/schemas', 'dist/icons', 'dist/terminal', 'dist/typescript/schemas'];
 // What must be there for the file icons.
 export const iconFiles = ['theme-seti/package.json', 'theme-seti/icons/vs-seti-icon-theme.json', 'theme-seti/icons/seti.woff',
   'theme-defaults/package.json', 'theme-modern-icons/package.json'].map(file => 'dist/icons/' + file);

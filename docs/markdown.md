@@ -1,6 +1,6 @@
 # Markdown
 
-Open a Markdown file. The editor suggests links and headings, and a preview shows the finished page. In Restricted Mode your own style sheets are off, and pasting or dropping a file doesn't add a link.
+Open a Markdown file. The editor suggests links and headings, and a preview shows the finished page. You can also [write in the finished page](#write-in-the-finished-page) itself. In Restricted Mode your own style sheets are off, and pasting or dropping a file doesn't add a link.
 
 ## Previews
 
@@ -25,6 +25,44 @@ To compare all Markdown files like this, name the preview in your settings:
 ```json
 "workbench.diffEditorAssociations": { "*.md": "vscode.markdown.preview.editor" }
 ```
+
+## Write in the finished page
+
+The Markdown Editor shows a file as in the preview, and you type right there. Run **Reopen Editor With…** in the Command Palette, or right-click the tab, and choose **Markdown Editor**. It is there for Markdown and `.txt` files. **Reopen Editor With…** also leads back to the text.
+
+A file opens to read first. The switch in the corner of the page changes between reading and writing, and the editor remembers your choice. Empty and new files are always open to write.
+
+The marks of Markdown, such as `**`, show only in the block with the cursor. Click a box in a list of tasks to tick it off. Tables have commands for rows and columns. Point at a block of code to copy it.
+
+| Do this | Windows, Linux | macOS |
+| --- | --- | --- |
+| New paragraph | Enter | Enter |
+| New line in the same paragraph | Shift+Enter | Shift+Enter |
+| Move or copy a block | Alt+Up/Down, Shift+Alt+Up/Down | Option+Up/Down, Shift+Option+Up/Down |
+| Suggest | Ctrl+Space | Ctrl+Space |
+| Rename a heading or link | F2 | F2 |
+| Find | Ctrl+F | Cmd+F |
+
+While a Markdown Editor is in front, all its commands are in the Command Palette. You can give them [other shortcuts](shortcuts.md).
+
+To open all Markdown files like this, set:
+
+```json
+"workbench.editorAssociations": { "*.md": "vscode.markdown.editor" }
+```
+
+Files over 64 KB then still open as text. Use **Reopen Editor With…** for them.
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `markdown.editor.initialMode` | `read` | How files open until you use the switch: `read` or `edit` |
+| `markdown.editor.zoom` | `100` | Size of the page in percent, from 25 to 400 |
+| `markdown.editor.highlightActiveBlock` | `true` | Marks the block with the cursor |
+| `markdown.editor.renderWhitespace` | `false` | Shows spaces and tabs in the marks of Markdown |
+| `markdown.editor.quickSuggestions` | `false` | Suggests while you type |
+| `markdown.experimental.richLinks.enabled` | `true` | Shows links to files and commits with an icon and details |
+
+The font comes from the [settings of the preview](#settings-of-the-preview). Extensions can show blocks of code in a way of their own with `markdown.codeBlockEditorProviders`.
 
 ## Links and images
 

@@ -500,6 +500,8 @@ export const probes = [
     'Verified Markdown activation, heading completion and outline navigation in an unsaved document.'],
   ['languages', 'MARKDOWN_EDITING', 'smoke/markdown_editing.rs',
     'Verified Markdown links, pictures and files that are pasted, renamed definitions, links that follow a file, link checks and file references.'],
+  ['languages', 'MARKDOWN_EDITOR', 'smoke/markdown_editor.rs',
+    'Verified the Markdown Editor with typing, undo, saving, a diagram, commands and text for pages of WebKit.'],
   ['languages', 'MARKDOWN_PREVIEW', 'smoke/markdown_preview.rs',
     'Verified Markdown previews with styles, scrolling both ways, clicks, find, links, locks and security.'],
   ['languages', 'RENAME_SUGGESTIONS', 'smoke.rs',
@@ -1224,7 +1226,7 @@ export function selection(platform, areas = [], ids = []) {
         if (id === 'PAGE_DEVICE' && platform === 'darwin') row.limitation = 'Touches are not checked on macOS.';
         if (id === 'BROWSER' && platform === 'darwin') row.limitation = 'Changes and sizes of elements are not checked on macOS.';
         if (id === 'PDF' && platform === 'linux') row.limitation = 'PDF files have no search on Linux.';
-        if (['MARKDOWN_PREVIEW', 'PDF'].includes(id) && platform === 'darwin') row.limitation = 'Clicks and keys in the page are checked only on Windows.';
+        if (['MARKDOWN_EDITOR', 'MARKDOWN_PREVIEW', 'PDF'].includes(id) && platform === 'darwin') row.limitation = 'Clicks and keys in the page are checked only on Windows.';
       }
       if (row.skip) row.status = 'skipped';
       return row;

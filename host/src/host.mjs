@@ -1025,6 +1025,8 @@ const services = {
   MainThreadConsole: { $logExtensionHostMessage: event => { log(printed(event.arguments)); } },
   MainThreadErrors: { $onUnexpectedError: runtime.unexpected },
   MainThreadTelemetry: { $publicLog() {}, $publicLog2() {} },
+  // Comments for agents, which belong to Chat.
+  MainThreadAgentEditorComments: { $createAgentEditorComments() {}, $addComment() {}, $deleteComment() {}, $disposeAgentEditorComments() {} },
   // Registration notifications sent by the host at startup.
   ...embeddings.services,
   ...related.services,

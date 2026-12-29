@@ -88,7 +88,7 @@ The app knows [all languages of VS Code](docs/languages.md), with their colors. 
 - [JavaScript and TypeScript](docs/typescript.md)
 - [HTML, CSS, SCSS, Less and Emmet](docs/web-languages.md)
 - [JSON](docs/json.md), also with schemas from the web
-- [Markdown](docs/markdown.md), with a preview
+- [Markdown](docs/markdown.md), with a preview and an editor that looks like it
 - [PHP](docs/built-in-extensions.md#php)
 
 Other languages get this from an extension. The guides to [definitions and references](docs/definitions.md), [symbols, parameters and names](docs/symbols.md) and [refactoring](docs/refactoring.md) work for all of them. A file [gets its language](docs/language-detection.md) from its name or its text. Click the language in the status bar to change it.

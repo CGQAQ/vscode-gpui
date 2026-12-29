@@ -1,5 +1,14 @@
 # Milestones
 
+## 0.875.0
+
+Write Markdown in its finished form, with the [Markdown Editor](docs/markdown.md#write-in-the-finished-page) of VS Code.
+
+- Run **Reopen Editor With…** on a Markdown or text file and choose **Markdown Editor**. Headings, tables, lists, formulas, pictures and [diagrams](docs/markdown.md#diagrams) look as in the preview, and you type right there. The marks of Markdown show only where the cursor is.
+- Undo, saving, links, suggestions, **F2** and pasted pictures work as in the text. A bar at the side shows what changed since the last commit.
+- The app is about 2 MB larger for it.
+- On macOS, WebKit lacks a part that this editor writes with, so the app brings its own. We could not try that on a Mac yet.
+
 ## 0.874.0
 
 [Pages of extensions](docs/extension-ui.md#what-pages-store) keep what they store.

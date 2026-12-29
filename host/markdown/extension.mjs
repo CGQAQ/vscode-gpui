@@ -12,6 +12,8 @@ import { VsCodeOutputLogger } from 'upstream/logging';
 import { MarkdownItEngine } from 'upstream/markdownEngine';
 import { getMarkdownExtensionContributions } from 'upstream/markdownExtensions';
 import { MdDocumentRenderer } from 'upstream/preview/documentRenderer';
+import { createSharedLinkPresentationService, registerLinkPresentationProvider } from 'upstream/preview/linkPresentation/linkPresentationService';
+import { MarkdownEditorProvider } from 'upstream/preview/markdownEditorProvider';
 import { MarkdownPreviewManager } from 'upstream/preview/previewManager';
 import { ExtensionContentSecurityPolicyArbiter } from 'upstream/preview/security';
 import { githubSlugifier } from 'upstream/slugify';
@@ -29,6 +31,21 @@ class Engine extends MarkdownItEngine {
   }
 }
 
+/** The editor for Markdown in its finished form, as extension.shared.ts registers it. */
+function registerEditor(context, opener, contributions, logger, telemetry) {
+  const links = createSharedLinkPresentationService(logger);
+  const provider = new MarkdownEditorProvider(context.extensionUri, context.globalState, opener, contributions, logger,
+    (href, from) => links.openLink(href, from), telemetry);
+  const more = ['rename', 'triggerSuggest', 'zoomIn', 'zoomOut', 'resetZoom'].map(name => 'markdown.editor.' + name);
+  const own = context.extension.packageJSON.contributes.commands.filter(command => command.$generated).map(({ command }) => command);
+  return vscode.Disposable.from(links, registerLinkPresentationProvider(links), provider,
+    vscode.window.onDidChangeWindowState(({ focused }) => { if (focused) links.refresh(); }),
+    ...[...own, ...more].map(id => vscode.commands.registerCommand(id, () => provider.executeCommand(id))),
+    vscode.window.registerCustomEditorProvider(MarkdownEditorProvider.viewType, provider, {
+      webviewOptions: { retainContextWhenHidden: true }, supportsMultipleEditorsPerDocument: true,
+    }));
+}
+
 export function activate(context) {
   const { subscriptions } = context;
   const contributions = getMarkdownExtensionContributions(context);
@@ -38,10 +55,12 @@ export function activate(context) {
   const security = new ExtensionContentSecurityPolicyArbiter(context.globalState, context.workspaceState);
   const commands = new CommandManager();
   const renderer = new MdDocumentRenderer(engine, context, security, contributions, logger);
-  const previews = new MarkdownPreviewManager(renderer, logger, contributions, new MdLinkOpener(client), context.workspaceState);
+  const opener = new MdLinkOpener(client);
+  const previews = new MarkdownPreviewManager(renderer, logger, contributions, opener, context.workspaceState);
   const telemetry = { sendTelemetryEvent() {}, dispose() {} };
   subscriptions.push(contributions, logger, previews,
     registerMarkdownCommands(commands, previews, telemetry, security, engine),
+    registerEditor(context, opener, contributions, logger, telemetry),
     registerDiagnosticSupport(markdownLanguageIds, commands),
     registerFileReferences(client),
     registerResourceDropOrPasteSupport(markdownLanguageIds, engine),

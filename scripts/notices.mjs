@@ -22,6 +22,8 @@ const notices = [
   'vscode-json-languageservice, vscode-markdown-languageservice, markdown-it,',
   'picomatch, vscode-uri and vscode-languageserver-textdocument (MIT).',
   'Their npm packages include license texts.',
+  'The Markdown Editor uses @vscode/markdown-editor, KaTeX, micromark and other packages. Their licenses are in',
+  'Resources/host/dist/markdown/markdown-editor-out/ThirdPartyNotices.txt.',
   'jschardet (LGPL 2.1 or later) is unmodified, in a folder of its own that you can replace:',
   'Resources/host/node_modules/jschardet. Its source is on https://github.com/aadsm/jschardet.',
   'The CSS and HTML formatters include js-beautify (MIT). See the CSS formatter source',

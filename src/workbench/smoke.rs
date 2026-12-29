@@ -1758,6 +1758,7 @@ pub(crate) fn run(cx: &mut App) {
         || std::env::var_os("CODE_GPUI_MARKDOWN_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_MARKDOWN_PREVIEW_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_MARKDOWN_EDITING_PROBE").is_some()
+        || std::env::var_os("CODE_GPUI_MARKDOWN_EDITOR_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_HTML_EMBEDDED_PROBE").is_some();
     if !builtin {
         let vsix = project.path().join("inspector.vsix");
@@ -1817,6 +1818,9 @@ pub(crate) fn run(cx: &mut App) {
     }
     if std::env::var_os("CODE_GPUI_MARKDOWN_EDITING_PROBE").is_some() {
         markdown_editing_probe::prepare(&root);
+    }
+    if std::env::var_os("CODE_GPUI_MARKDOWN_EDITOR_PROBE").is_some() {
+        markdown_editor_probe::prepare(&root);
     }
     if std::env::var_os("CODE_GPUI_EMMET_PROBE").is_some() {
         fs::create_dir_all(root.join(".vscode")).unwrap();
@@ -3057,6 +3061,8 @@ mod machine_probe;
 mod map_headers_probe;
 #[path = "smoke/markdown_editing.rs"]
 mod markdown_editing_probe;
+#[path = "smoke/markdown_editor.rs"]
+mod markdown_editor_probe;
 #[path = "smoke/markdown_preview.rs"]
 mod markdown_preview_probe;
 #[path = "smoke/menu_key.rs"]
@@ -12618,6 +12624,11 @@ async fn exercise(
 
     if std::env::var_os("CODE_GPUI_MARKDOWN_EDITING_PROBE").is_some() {
         markdown_editing_probe::exercise(&view, cx, &root, draw, key).await;
+        return;
+    }
+
+    if std::env::var_os("CODE_GPUI_MARKDOWN_EDITOR_PROBE").is_some() {
+        markdown_editor_probe::exercise(&view, cx, &root, draw, key).await;
         return;
     }
 
