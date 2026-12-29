@@ -275,8 +275,53 @@ impl Terminal {
         cx.notify();
     }
 
-    /// The bar next to the command someone went to.
+    /// Scroll to a command and put a frame around it. False if its lines are
+    /// gone.
+    pub fn show_command(&mut self, command: &Command, cx: &mut Context<Self>) -> bool {
+        if self.full_screen() {
+            return false;
+        }
+        let mut walk = std::mem::take(&mut self.walk);
+        let mut buffer = self.buffer();
+        let place = extent(&mut buffer);
+        let there = command.first_line() >= place.oldest;
+        if there {
+            let line = walk.show(command.typed(), place);
+            buffer.scroll_to(line);
+        }
+        drop(buffer);
+        self.walk = walk;
+        cx.notify();
+        there
+    }
+
+    /// No command has a frame any longer. The terminal goes back to a line.
+    pub fn leave_command(&mut self, view: Option<u64>, cx: &mut Context<Self>) {
+        self.walk = Default::default();
+        if let Some(view) = view {
+            self.buffer().scroll_to(view);
+        }
+        cx.notify();
+    }
+
+    /// The bar next to the command someone went to, or a frame around it.
     pub(super) fn marked_row(&self, buffer: &Buffer, cx: &App) -> Option<Div> {
+        let accent = rgb(crate::theme::palette(cx).accent);
+        if let Some(lines) = self.walk.whole() {
+            let (view, rows) = (buffer.view(), u64::from(buffer.screen().size().0));
+            let row = |line: u64| line.saturating_sub(view).min(rows) as u16;
+            let (first, end) = (row(lines.start), row(lines.end));
+            return (first < end).then(|| {
+                div()
+                    .absolute()
+                    .left_0()
+                    .right_0()
+                    .top(self.top_of(first))
+                    .h(self.look.cell.height * f32::from(end - first))
+                    .border_1()
+                    .border_color(accent)
+            });
+        }
         let line = self.walk.line()?.checked_sub(buffer.view())?;
         let row = u16::try_from(line).ok()?;
         (row < buffer.screen().size().0).then(|| {
@@ -286,7 +331,7 @@ impl Terminal {
                 .top(self.top_of(row))
                 .h(self.look.cell.height)
                 .w(px(5.))
-                .bg(rgb(crate::theme::palette(cx).accent))
+                .bg(accent)
         })
     }
 

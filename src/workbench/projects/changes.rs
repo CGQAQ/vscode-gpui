@@ -456,6 +456,7 @@ impl Workbench {
                     | Picker::ExternalShell
                     | Picker::TerminalProfile(_)
                     | Picker::Terminal(_)
+                    | Picker::Runs(_)
                     | Picker::Repositories(_)
                     | Picker::ActiveRepository(_)
                     | Picker::GraphRepository(_)

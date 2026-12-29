@@ -370,7 +370,16 @@ Links to files open in the window of the terminal, and the views in the main win
 
 **Run Recent Command** (Ctrl+Alt+R) lists the commands of this terminal, then those of earlier sessions, then the history of the shell itself. Enter runs one again. With Alt+Enter you can change it first. **Go to Recent Directory** (Ctrl+G on Windows and Linux) does the same for folders.
 
-**Copy Last Command**, **Copy Last Command Output** and **Copy Last Command and Output** put them on the clipboard. **Clear Previous Session History** forgets the commands and folders of earlier sessions. It leaves the history of the shell alone.
+While you move through the list, the terminal shows the command of the row with a frame around it. Escape brings you back to where you were. The buttons of a row do more:
+
+- **Pin command** keeps it on top of the list, for this folder and this shell. Folders have pins, too.
+- **View Command Output** opens what the command printed as a text. The list stays open.
+- **Remove from Command History** forgets a command or a folder of earlier sessions.
+- **Open File** shows the history file of the shell.
+
+A command has to contain what you type. With **Fuzzy search** in the box, the first letters of its words are enough: `gc` finds `git checkout`.
+
+**Copy Last Command**, **Copy Last Command Output** and **Copy Last Command and Output** put them on the clipboard. **Clear Previous Session History** forgets the commands and folders of earlier sessions. It leaves the history of the shell alone, and what you pinned.
 
 Code GPUI keeps the last 100 commands and folders in your user data, and the folders of [other computers](remote.md#terminals) apart from yours. `terminal.integrated.shellIntegration.history` sets another number, up to 10000. With `0` it keeps none.
 

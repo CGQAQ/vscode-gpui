@@ -27,6 +27,7 @@ pub(super) mod notes;
 pub(super) mod offers;
 pub(super) mod preferences;
 pub(super) mod profiles;
+pub(super) mod recent;
 pub(super) mod sessions;
 pub(super) mod signs;
 pub(super) mod skip;

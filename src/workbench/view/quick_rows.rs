@@ -198,6 +198,7 @@ impl Workbench {
                     match &self.picker {
                         Some(Picker::Commands) => "Remove from Recently Used",
                         Some(Picker::Browser(menu)) => menu.tip(),
+                        Some(Picker::Runs(_)) => "Remove from Command History",
                         _ => "Remove from Recently Opened",
                     },
                 ),
@@ -240,6 +241,29 @@ impl Workbench {
                     "choice-zero",
                     icons.get("index-zero", icons::JSON),
                     "Toggle Zero-Based Offset",
+                ),
+                Button::Pin => (
+                    "choice-pin",
+                    icons.get("pin", icons::drawn('\u{eb2b}')),
+                    "Pin command",
+                ),
+                Button::Unpin => (
+                    "choice-unpin",
+                    icons.get("pinned", icons::drawn('\u{eba0}')),
+                    "Pinned command",
+                ),
+                Button::Output => (
+                    "choice-output",
+                    icons.get("terminal-command-history-output", icons::drawn('\u{eb9d}')),
+                    "View Command Output",
+                ),
+                Button::File => (
+                    "choice-file",
+                    icons.get(
+                        "terminal-command-history-open-file",
+                        icons::drawn('\u{ea94}'),
+                    ),
+                    "Open File",
                 ),
             };
             let checked = button == Button::Zero && self.quick.stored.zero_offset;

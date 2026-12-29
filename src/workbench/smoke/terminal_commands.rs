@@ -1,6 +1,7 @@
 //! Commands of terminals and their keys: scrolling, selections, commands the
 //! shell told about, names, groups, and text that comes from an editor.
 use super::{pairs_probe::*, *};
+use crate::workbench::quick_access::Button;
 use gpui::{AsyncApp, ClipboardItem};
 use std::{cell::RefCell, rc::Rc};
 
@@ -237,9 +238,50 @@ pub(super) async fn exercise(
         [row("cat  notes", "/tmp exitCode: 2"), row("make", "/work")]
     );
     draw(cx, "terminal-recent-commands");
+    // The terminal shows the command of the row, and goes back after it.
+    let before = scrolled(cx);
+    press(cx, "down");
+    assert!(scrolled(cx) > before);
+    let text = term.read_with(cx, |term, _| term.contents());
+    assert!(text.contains("$ make"), "{text}");
+    draw(cx, "terminal-recent-shown");
+    press(cx, "escape");
+    assert_eq!(scrolled(cx), before);
+    press(cx, "ctrl-alt-r");
     press(cx, "down");
     press(cx, "alt-enter");
     assert_eq!(took(), "make");
+    assert_eq!(scrolled(cx), 0);
+    // What a command printed opens behind the list.
+    press(cx, "ctrl-alt-r");
+    let tap = |cx: &mut AsyncApp, row: usize, button: Button| {
+        view.downgrade()
+            .update_in(cx, |app, w, cx| {
+                let buttons = app.quick_buttons(&app.choices[row]);
+                assert!(buttons.contains(&button), "{buttons:?}");
+                app.press_quick_button(row, button, w, cx);
+            })
+            .unwrap();
+        draw(cx, "");
+    };
+    tap(cx, 0, Button::Output);
+    wait_for!(|app: &Workbench, _: &App| {
+        let tab = app.tabs.get(app.active);
+        matches!(tab, Some(Tab::Virtual(doc)) if doc.text.as_ref() == "one\ntwo\n")
+    });
+    view.read_with(cx, |app, _| {
+        let title = app.tabs[app.active].title().to_string();
+        assert!(title.starts_with("cat  notes... "), "{title}");
+        assert!(app.picks_recent_command());
+    });
+    draw(cx, "terminal-recent-output");
+    // The first letters of words only fit when asked for.
+    typing(cx, "cn");
+    assert_eq!(titles(cx), []);
+    view.update(cx, |app, cx| app.toggle_loose_runs(cx));
+    assert_eq!(titles(cx), [row("cat  notes", "/tmp exitCode: 2")]);
+    draw(cx, "terminal-recent-loose");
+    press(cx, "escape");
     press(cx, "ctrl-alt-r");
     press(cx, "enter");
     assert_eq!(took(), "cat  notes\r");
@@ -376,9 +418,43 @@ pub(super) async fn exercise(
     assert_eq!(titles(cx), [row("cat  notes", ""), row("make", "")]);
     let group = view.read_with(cx, |app, _| app.choices[0].group.clone());
     assert_eq!(group.as_deref(), Some("previous session"));
+    // One can be on top of the list, and another one gone.
+    let groups = |cx: &mut AsyncApp| {
+        view.read_with(cx, |app, _| {
+            let rows = app.choices.iter();
+            rows.map(|row| (row.title.clone(), row.group.clone().unwrap_or_default()))
+                .map(|(title, group)| format!("{group}:{title}"))
+                .collect::<Vec<_>>()
+        })
+    };
+    let written = async |cx: &mut AsyncApp| {
+        let time = Duration::from_millis(300);
+        cx.background_executor().timer(time).await;
+    };
+    tap(cx, 1, Button::Pin);
+    let all = ["pinned:make", "previous session:cat  notes", ":make"];
+    assert_eq!(groups(cx), all);
+    view.read_with(cx, |app, _| assert_eq!(app.selected, 1));
+    draw(cx, "terminal-recent-pinned");
+    written(cx).await;
+    press(cx, "escape");
+    press(cx, "ctrl-alt-r");
+    assert_eq!(groups(cx), all);
+    typing(cx, "A");
+    assert_eq!(groups(cx), all[1..]);
+    typing(cx, "");
+    tap(cx, 1, Button::Forget);
+    assert_eq!(groups(cx), ["pinned:make", "previous session:make"]);
+    written(cx).await;
     press(cx, "escape");
     let id = "workbench.action.terminal.clearPreviousSessionHistory";
     run(cx, id, Value::Null);
+    press(cx, "ctrl-alt-r");
+    assert_eq!(groups(cx), ["pinned:make"]);
+    tap(cx, 0, Button::Unpin);
+    assert_eq!(groups(cx), [""; 0]);
+    written(cx).await;
+    press(cx, "escape");
     press(cx, "ctrl-alt-r");
     assert!(toast(cx).unwrap().starts_with("No commands to show"));
     run(cx, "workbench.action.terminal.killAll", Value::Null);

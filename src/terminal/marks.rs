@@ -54,6 +54,11 @@ impl Command {
         self.input.is_some()
     }
 
+    /// The row of its prompt, which no other command of the terminal has.
+    pub fn first_line(&self) -> u64 {
+        self.prompt
+    }
+
     /// The row where its text begins.
     pub(super) fn row(&self) -> Line {
         self.input.map_or(self.prompt, |(line, _)| line)
@@ -433,6 +438,8 @@ pub(super) struct Walk {
     at: Place,
     /// Where a selection began.
     from: Option<Place>,
+    /// The first line after a command that is shown as a whole.
+    end: Option<Line>,
 }
 
 /// The lines of a terminal, and which ones are in view.
@@ -472,8 +479,25 @@ impl Walk {
         }
     }
 
+    /// The lines of a command that is shown as a whole.
+    pub fn whole(&self) -> Option<Range<Line>> {
+        Some(self.line()?..self.end?)
+    }
+
+    /// Show these lines, with some of what is above them.
+    pub fn show(&mut self, lines: Range<Line>, extent: Extent) -> Line {
+        *self = Self {
+            at: Place::At(lines.start),
+            from: None,
+            end: Some(lines.end),
+        };
+        // What stays on top of the terminal must not cover them.
+        above(lines.start, extent)
+    }
+
     /// Go to the command above or below. The result is the first line to show.
     pub fn command(&mut self, up: bool, select: bool, lines: &[Line], extent: Extent) -> Line {
+        self.end = None;
         self.keep(select);
         // Someone may have scrolled in the meantime. What is in view counts.
         let scrolled = match self.at {
@@ -511,12 +535,14 @@ impl Walk {
     /// Go to the command that has its prompt on this line.
     pub fn go(&mut self, line: Line, extent: Extent) -> Line {
         self.from = None;
+        self.end = None;
         self.at = Place::At(line);
         reveal(line, extent)
     }
 
     /// Go one line up or down.
     pub fn line_by_line(&mut self, up: bool, select: bool, extent: Extent) -> Line {
+        self.end = None;
         self.keep(select);
         let line = match (self.at, up) {
             (Place::Top, true) => return extent.oldest,
@@ -552,6 +578,10 @@ fn reveal(line: Line, extent: Extent) -> Line {
     if extent.shows(line) {
         return extent.view;
     }
+    above(line, extent)
+}
+
+fn above(line: Line, extent: Extent) -> Line {
     let above = Line::from(extent.rows / 4);
     line.saturating_sub(above).max(extent.oldest)
 }
@@ -737,6 +767,17 @@ mod tests {
     }
 
     #[test]
+    fn a_command_is_shown_as_a_whole_until_someone_goes_on() {
+        let mut walk = Walk::default();
+        assert_eq!(walk.show(50..52, extent(100)), 45);
+        assert_eq!(walk.whole(), Some(50..52));
+        // Also when it is in view already.
+        assert_eq!(walk.show(50..51, extent(50)), 45);
+        assert_eq!(walk.command(true, false, &[10, 50, 104], extent(45)), 5);
+        assert_eq!((walk.line(), walk.whole()), (Some(10), None));
+    }
+
+    #[test]
     fn walks_from_command_to_command_and_past_the_ends() {
         let lines = [10, 50, 104];
         let mut walk = Walk::default();
@@ -760,7 +801,7 @@ mod tests {
         // The first line has a command too.
         let mut walk = Walk {
             at: Place::Top,
-            from: None,
+            ..Default::default()
         };
         assert_eq!(walk.command(false, false, &[0, 50], extent(0)), 0);
         assert_eq!(walk.line(), Some(0));

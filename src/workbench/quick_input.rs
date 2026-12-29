@@ -143,6 +143,7 @@ impl Workbench {
         self.preview_choice(cx);
         self.preview_theme_row(cx);
         self.preview_terminal_link(cx);
+        self.preview_run(cx);
         self.custom_symbol_preview(cx);
         self.listed_signal();
         self.focus_live();

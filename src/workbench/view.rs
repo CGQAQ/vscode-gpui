@@ -2337,6 +2337,7 @@ impl Workbench {
             .children(self.quick_field_buttons(picker, host::ButtonPlace::Input, cx))
             .children(paths.map(|dialog| self.path_accept(dialog, cx)))
             .children(paths.and_then(|dialog| self.path_local(dialog, cx)))
+            .children(self.runs_button(picker, cx))
             .when(matches!(picker, Picker::Themes), |s| {
                 s.child(self.theme_button(cx))
             });

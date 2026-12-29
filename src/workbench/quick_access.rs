@@ -709,6 +709,9 @@ impl Workbench {
         if let Some(Picker::Browser(menu)) = &self.picker {
             return menu.buttons(choice);
         }
+        if let Some(Picker::Runs(menu)) = &self.picker {
+            return menu.buttons(choice);
+        }
         let Some(mode) = self.quick_mode() else {
             return vec![];
         };
@@ -752,6 +755,9 @@ impl Workbench {
         match (button, row) {
             (_, _) if matches!(self.picker, Some(Picker::Browser(_))) => {
                 self.press_page_button(choice.index, button, w, cx);
+            }
+            (_, _) if matches!(self.picker, Some(Picker::Runs(_))) => {
+                self.press_run_button(choice.index, button, w, cx);
             }
             (Button::Zero, _) => {
                 self.change_stored(|state| state.zero_offset ^= true, cx);
@@ -1061,6 +1067,13 @@ pub(super) enum Button {
     /// The page of an extension.
     Page,
     Zero,
+    /// Keep a command on top of the list, or no longer.
+    Pin,
+    Unpin,
+    /// What a command printed.
+    Output,
+    /// The file that a list comes from.
+    File,
 }
 
 #[cfg(test)]

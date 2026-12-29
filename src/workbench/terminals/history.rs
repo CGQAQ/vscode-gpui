@@ -45,7 +45,24 @@ pub(in crate::workbench) struct Stored {
     /// The folders of other computers, by their names.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub elsewhere: BTreeMap<String, Vec<String>>,
+    /// The first one is the oldest.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub pinned: Vec<Pin>,
 }
+
+/// A command or a folder at the top of its list.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub(in crate::workbench) struct Pin {
+    /// The folders of a window.
+    place: String,
+    shell: String,
+    text: String,
+    #[serde(default)]
+    folder: bool,
+}
+
+/// How many bytes pinned commands can have.
+const PINS: usize = FULL / 4;
 
 impl Stored {
     /// The folders of a computer. Without a name it is this one.
@@ -73,6 +90,43 @@ impl Stored {
             known.insert(0, folder);
         }
         self.keep(most);
+    }
+
+    /// Forget all but what is pinned.
+    pub fn clear(&mut self) {
+        let pinned = std::mem::take(&mut self.pinned);
+        *self = Self {
+            pinned,
+            ..Default::default()
+        };
+    }
+
+    pub fn pins(&self, place: &str, shell: &str, folder: bool) -> Vec<String> {
+        let own = |pin: &&Pin| pin.place == place && pin.shell == shell && pin.folder == folder;
+        let pins = self.pinned.iter().filter(own);
+        pins.map(|pin| pin.text.clone()).collect()
+    }
+
+    pub fn pin(&mut self, place: &str, shell: &str, folder: bool, text: &str, on: bool) {
+        let pin = Pin {
+            place: place.to_owned(),
+            shell: shell.to_owned(),
+            text: text.to_owned(),
+            folder,
+        };
+        self.pinned.retain(|old| *old != pin);
+        if on {
+            self.pinned.push(pin);
+        }
+        // The oldest ones make room.
+        let mut room = PINS;
+        let fits = |pin: &&Pin| {
+            let size = pin.place.len() + 2 * pin.text.len() + 60;
+            room = room.saturating_sub(size);
+            room > 0
+        };
+        let count = self.pinned.iter().rev().take_while(fits).count();
+        self.pinned.drain(..self.pinned.len() - count);
     }
 
     /// Forget the oldest ones.
@@ -215,9 +269,9 @@ fn tail(path: &Path) -> Option<(Vec<u8>, bool)> {
     Some((bytes, start > 0))
 }
 
-/// The name of the history file of a shell, and its commands, newest first. Only
+/// The name of the history file of a shell, its path and its commands, newest first. Only
 /// a thread that may wait can ask for one of another computer.
-pub(super) fn of_shell(shell: Shell, place: &Place) -> Option<(String, Vec<String>)> {
+pub(super) fn of_shell(shell: Shell, place: &Place) -> Option<(String, PathBuf, Vec<String>)> {
     let (label, path) = place.file(shell)?;
     let (tail, more) = tail(&path)?;
     let mut commands = read(shell, &String::from_utf8_lossy(&tail));
@@ -229,7 +283,7 @@ pub(super) fn of_shell(shell: Shell, place: &Place) -> Option<(String, Vec<Strin
     let mut seen = HashSet::new();
     commands.retain(|command| seen.insert(command.clone()));
     commands.reverse();
-    Some((label.to_owned(), commands))
+    Some((label.to_owned(), path, commands))
 }
 
 /// The commands in a history file, in the order in which they ran.
@@ -371,6 +425,29 @@ mod tests {
     }
 
     #[test]
+    fn pins_stay_when_the_rest_is_forgotten() {
+        let mut state = Stored::default();
+        state.add(vec![entry("ls")], vec!["/a".into()], None, 100);
+        for text in ["ls", "make", "ls"] {
+            state.pin("here", "bash", false, text, true);
+        }
+        state.pin("here", "bash", true, "/a", true);
+        state.pin("there", "bash", false, "pwd", true);
+        assert_eq!(state.pins("here", "bash", false), ["make", "ls"]);
+        assert_eq!(state.pins("here", "bash", true), ["/a"]);
+        assert!(state.pins("here", "zsh", false).is_empty());
+        state.pin("here", "bash", false, "make", false);
+        state.keep(0);
+        assert_eq!(state.commands.len(), 0);
+        state.clear();
+        assert_eq!(state.pins("here", "bash", false), ["ls"]);
+        assert_eq!(state.pinned.len(), 3);
+        // A long one takes the place of older ones.
+        state.pin("here", "bash", false, &"x".repeat(PINS / 2 - 40), true);
+        assert_eq!(state.pinned.len(), 1);
+    }
+
+    #[test]
     fn the_setting_decides_how_many_stay() -> Result<()> {
         let count = |value| {
             limit(&Settings {
@@ -464,11 +541,12 @@ mod tests {
         let long = format!("{}\nmake\nls", "x".repeat(TAIL));
         let files = [("/home/me/.bash_history", "make\nls\n"), (&*kept, &*long)];
         let _computer = crate::remote::fake::Fake::computer("test+shells", &files);
-        let (label, commands) = of_shell(Shell::Bash, &unix).unwrap();
+        let (label, path, commands) = of_shell(Shell::Bash, &unix).unwrap();
+        assert!(path.ends_with(".bash_history"));
         assert_eq!(label, "~/.bash_history");
         assert_eq!(commands, ["ls", "make"]);
         // The first line of the last part isn't whole.
-        assert_eq!(of_shell(Shell::Pwsh, &windows).unwrap().1, ["ls", "make"]);
+        assert_eq!(of_shell(Shell::Pwsh, &windows).unwrap().2, ["ls", "make"]);
         assert_eq!(of_shell(Shell::Zsh, &unix), None);
     }
 

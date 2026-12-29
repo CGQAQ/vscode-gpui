@@ -1,5 +1,16 @@
 # Milestones
 
+## 0.850.0
+
+Find a command of the terminal again.
+
+- While you move through [the list of recent commands](docs/terminal.md#run-a-command-again), the terminal scrolls to each of them and draws a frame around it. Escape brings you back to where you were.
+- Pin commands and folders. They stay on top of the list in this folder, also after a restart.
+- See what a command printed as a text of its own, or open the history file of the shell.
+- Remove single commands and folders of earlier sessions from the list.
+- A command has to contain what you type, as in VS Code. With **Fuzzy search**, the first letters of its words are enough.
+- **Run Recent Command** opens a terminal if there is none.
+
 ## 0.849.0
 
 Lists find names as VS Code does.

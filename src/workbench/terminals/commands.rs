@@ -1,6 +1,6 @@
 //! Commands for the terminals of the panel and those in editors.
-use super::{history, variables::Values, *};
-use crate::terminal::{Command, Listed, sequence};
+use super::{variables::Values, *};
+use crate::terminal::{Listed, sequence};
 use gpui::{App, ClipboardItem};
 use gpui_kit::component::RopeExt as _;
 use std::rc::Rc;
@@ -40,8 +40,6 @@ enum Run {
 pub(super) enum Kind {
     Name,
     Sequence,
-    Command,
-    Folder,
     Join,
     Icon,
     Color,
@@ -78,16 +76,9 @@ pub(in crate::workbench) struct Menu {
 
 impl Menu {
     pub fn prompt(&self) -> &'static str {
-        let mac = cfg!(target_os = "macos");
         match self.kind {
             Kind::Name => "Enter terminal name",
             Kind::Sequence => "Enter sequence to send (supports \\n, \\r, \\xAB)",
-            Kind::Command if mac => "Select a command to run (hold Option-key to edit the command)",
-            Kind::Command => "Select a command to run (hold Alt-key to edit the command)",
-            Kind::Folder if mac => {
-                "Select a directory to go to (hold Option-key to edit the command)"
-            }
-            Kind::Folder => "Select a directory to go to (hold Alt-key to edit the command)",
             Kind::Join => "",
             Kind::Icon => "Select an icon for the terminal",
             Kind::Color => "Select a color for the terminal",
@@ -120,9 +111,9 @@ impl Menu {
         }
     }
 
-    /// The newest commands and links stay first while someone types.
+    /// The newest links stay first while someone types.
     pub fn keeps_order(&self) -> bool {
-        matches!(self.kind, Kind::Command | Kind::Folder | Kind::Link)
+        matches!(self.kind, Kind::Link)
     }
 
     pub fn choices(&self, mut add: impl FnMut(usize, &str, &str)) {
@@ -151,12 +142,10 @@ impl Menu {
         }
     }
 
-    /// `edit` leaves the command in the prompt instead of running it.
     pub fn submit(
         mut self,
         item: Option<usize>,
         typed: &str,
-        edit: bool,
         app: &mut Workbench,
         w: &mut Window,
         cx: &mut Context<Workbench>,
@@ -208,137 +197,11 @@ impl Menu {
                 }
                 cx.notify();
             }
-            (Kind::Command | Kind::Folder, Some(row)) => {
-                let folder = matches!(self.kind, Kind::Folder);
-                term.update(cx, |term, cx| match folder {
-                    true => term.enter_folder(&row.text, !edit, cx),
-                    false => term.run_command(row.text, !edit, cx),
-                });
-                if edit {
-                    w.focus(&term.focus_handle(cx), cx);
-                }
-            }
             (kind, row) => {
                 app.answer_tool(self.id, kind, row.map(|row| row.text), typed, w, cx);
             }
         }
     }
-}
-
-/// One line that shows the breaks of a command, but no wide gaps.
-fn one_line(text: &str) -> String {
-    let mut out = String::new();
-    let mut gap = String::new();
-    for ch in text.replace("\r\n", "\n").replace('\n', "\u{23ce}").chars() {
-        if ch.is_whitespace() {
-            gap.push(ch);
-            continue;
-        }
-        out.push_str(if gap.chars().count() > 2 {
-            "\u{22ef}"
-        } else {
-            &gap
-        });
-        gap.clear();
-        out.push(ch);
-    }
-    out
-}
-
-/// A folder below the one of the user begins with `~`.
-fn near_home(folder: &str, home: Option<&Path>) -> String {
-    let rest = home.and_then(|home| Path::new(folder).strip_prefix(home).ok());
-    let separator = if folder.contains('\\') { '\\' } else { '/' };
-    rest.map_or_else(
-        || folder.to_owned(),
-        |rest| format!("~{separator}{}", rest.display()),
-    )
-}
-
-/// Shells of Windows do not always write a folder in the same way.
-fn same_folder(one: &str, other: &str, windows: bool) -> bool {
-    let plain = |text: &str| text.replace('\\', "/").to_lowercase();
-    one == other || windows && plain(one) == plain(other)
-}
-
-/// The rows for commands: this session, earlier ones, then what the shell
-/// keeps. Every command is in the list once.
-fn command_rows(
-    running: Option<String>,
-    commands: &[Command],
-    earlier: Vec<String>,
-    file: Option<(String, Vec<String>)>,
-    home: Option<&Path>,
-) -> Vec<Row> {
-    let mut rows: Vec<Row> = vec![];
-    let mut seen = std::collections::HashSet::new();
-    let mut add = |text: &str, detail: String, group: Option<&str>| -> bool {
-        let text = text.trim();
-        let new = !text.is_empty() && seen.insert(text.to_owned());
-        if new {
-            rows.push(Row {
-                title: one_line(text),
-                detail,
-                group: group.map(str::to_owned),
-                text: text.to_owned(),
-                other: None,
-            });
-        }
-        new
-    };
-    let mut group = Some("current session");
-    if let Some(running) = running
-        && add(&running, String::new(), group)
-    {
-        group = None;
-    }
-    for command in commands.iter().rev() {
-        let folder = command.folder.as_deref();
-        let mut detail = folder.map_or(String::new(), |folder| near_home(folder, home));
-        match command.code {
-            Some(-1) => detail.push_str(" failed"),
-            Some(code) if code != 0 => detail += &format!(" exitCode: {code}"),
-            _ => {}
-        }
-        if add(command.text(), detail.trim().to_owned(), group) {
-            group = None;
-        }
-    }
-    let mut group = Some("previous session");
-    for text in earlier {
-        if add(&text, String::new(), group) {
-            group = None;
-        }
-    }
-    let (label, texts) = file.unwrap_or_default();
-    let mut group = Some(label.as_str());
-    for text in texts {
-        if add(&text, String::new(), group) {
-            group = None;
-        }
-    }
-    rows
-}
-
-fn folder_rows(current: Vec<String>, earlier: Vec<String>, windows: bool) -> Vec<Row> {
-    let mut rows: Vec<Row> = vec![];
-    for (texts, name) in [(current, "current session"), (earlier, "previous session")] {
-        let mut group = Some(name.to_owned());
-        for text in texts {
-            let known = |row: &Row| same_folder(&row.text, &text, windows);
-            if rows.iter().any(known) {
-                continue;
-            }
-            rows.push(Row {
-                title: text.clone(),
-                detail: String::new(),
-                group: group.take(),
-                text,
-                other: None,
-            });
-        }
-    }
-    rows
 }
 
 impl Workbench {
@@ -510,11 +373,7 @@ impl Workbench {
             "runRecentCommand" => self.pick_recent_command(w, cx),
             "goToRecentDirectory" => self.pick_recent_folder(w, cx),
             "clearPreviousSessionHistory" => {
-                let cleared = settings::profile()
-                    .and_then(|dir| history::change(&dir, |state| *state = Default::default()));
-                if let Err(error) = cleared {
-                    self.message("error", format!("{error:#}"), cx);
-                }
+                self.clear_earlier_runs(cx);
             }
             _ => {
                 return self.terminal_tool(name, arg, w, cx) || self.run_in_current(name, w, cx);
@@ -848,117 +707,6 @@ impl Workbench {
         }
         self.ask_terminal(id, Kind::Join, rows, "", w, cx);
     }
-
-    /// Keep what the shell told about for later sessions.
-    pub(super) fn keep_history(&mut self, term: &Entity<Terminal>, cx: &mut Context<Self>) {
-        let news = term.read(cx).news();
-        self.terminal_wrote(term, !news.commands.is_empty(), cx);
-        let term = term.read(cx);
-        if news == Default::default() {
-            return;
-        }
-        let shell = term.shell().name();
-        let place = term.authority().map(str::to_owned);
-        self.signal_ended(&news.codes, cx);
-        let commands = news.commands.into_iter().map(|text| history::Entry {
-            text,
-            shell: shell.to_owned(),
-        });
-        let commands = commands.collect();
-        let most = history::limit(&self.settings);
-        if let Ok(dir) = settings::profile() {
-            cx.background_spawn(async move {
-                let _ = history::change(&dir, |state| {
-                    state.add(commands, news.folders, place.as_deref(), most);
-                });
-            })
-            .detach();
-        }
-    }
-
-    fn earlier(&self) -> history::Stored {
-        let stored = settings::profile().and_then(|dir| history::stored(&dir));
-        let mut stored = stored.unwrap_or_default();
-        stored.keep(history::limit(&self.settings));
-        stored
-    }
-
-    pub(in crate::workbench) fn picks_recent_command(&self) -> bool {
-        matches!(&self.picker, Some(Picker::Terminal(menu)) if matches!(menu.kind, Kind::Command))
-    }
-
-    fn pick_recent_command(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        let Some(id) = self.current_terminal_id() else {
-            return;
-        };
-        let term = self.terminals.panes[&id].terminal.read(cx);
-        let (shell, place) = (term.shell(), history::Place::of(term));
-        if !term.is_far() {
-            let file = place.and_then(|place| history::of_shell(shell, &place));
-            return self.offer_recent_commands(id, file, w, cx);
-        }
-        // The file of the shell is on the other computer.
-        let file = async move { history::of_shell(shell, &place?) };
-        let file = cx.background_spawn(file);
-        cx.spawn_in(w, async move |app, cx| {
-            let file = file.await;
-            app.update_here(cx, |app, w, cx| {
-                if app.current_terminal_id() == Some(id) {
-                    app.offer_recent_commands(id, file, w, cx);
-                }
-            })
-            .ok();
-        })
-        .detach();
-    }
-
-    /// `file` is what the shell itself has kept.
-    fn offer_recent_commands(
-        &mut self,
-        id: Id,
-        file: Option<(String, Vec<String>)>,
-        w: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let term = self.terminals.panes[&id].terminal.read(cx);
-        let shell = term.shell();
-        let home = match term.is_far() {
-            true => (term.home_there()).map(|home| crate::remote::label(&home).into()),
-            false => std::env::home_dir(),
-        };
-        let earlier = self.earlier().commands.into_iter();
-        let earlier = earlier.filter(|entry| entry.shell == shell.name());
-        let rows = command_rows(
-            term.running(),
-            &term.commands(),
-            earlier.map(|entry| entry.text).collect(),
-            file,
-            home.as_deref(),
-        );
-        if rows.is_empty() {
-            let text = "No commands to show. Shells with shell integration tell which ones ran.";
-            return self.message("info", text, cx);
-        }
-        self.ask_terminal(id, Kind::Command, rows, "", w, cx);
-    }
-
-    fn pick_recent_folder(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        let Some(id) = self.current_terminal_id() else {
-            return;
-        };
-        let term = self.terminals.panes[&id].terminal.read(cx);
-        let mut current = term.folders();
-        current.reverse();
-        // Each computer has folders of its own.
-        let mut earlier = self.earlier();
-        let earlier = std::mem::take(earlier.folders_of(term.authority()));
-        let rows = folder_rows(current, earlier, term.on_windows());
-        if rows.is_empty() {
-            let text = "No directories to show. Shells with shell integration tell where they are.";
-            return self.message("info", text, cx);
-        }
-        self.ask_terminal(id, Kind::Folder, rows, "", w, cx);
-    }
 }
 
 /// What conditions of key bindings can ask about terminals.
@@ -1031,70 +779,5 @@ impl Workbench {
         let shell = term.map_or("", |term| term.shell().name());
         keys.push(("terminalShellType", shell.to_owned()));
         Keys(keys)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn shows_commands_in_one_line() {
-        assert_eq!(
-            one_line("a  b\nc    d\r\n e "),
-            "a  b\u{23ce}c\u{22ef}d\u{23ce} e"
-        );
-    }
-
-    #[test]
-    fn lists_every_command_once_with_the_newest_first() {
-        let texts = |texts: &[&str]| texts.iter().map(|text| (*text).to_owned()).collect();
-        let command = |text: &str, code| Command::ran(text, code, "/a");
-        let commands = [
-            command("ls", Some(0)),
-            command("make", Some(2)),
-            command("", None),
-            command("ls ", Some(-1)),
-        ];
-        let file = ("~/.bash_history".to_owned(), texts(&["old", "make"]));
-        let rows = command_rows(
-            Some("top".into()),
-            &commands,
-            texts(&["ls", "git log"]),
-            Some(file),
-            None,
-        );
-        let shown: Vec<_> = rows
-            .iter()
-            .map(|row| {
-                let group = row.group.as_deref().unwrap_or("");
-                (row.title.as_str(), row.detail.as_str(), group)
-            })
-            .collect();
-        assert_eq!(
-            shown,
-            [
-                ("top", "", "current session"),
-                ("ls", "/a failed", ""),
-                ("make", "/a exitCode: 2", ""),
-                ("git log", "", "previous session"),
-                ("old", "", "~/.bash_history"),
-            ]
-        );
-        assert!(command_rows(None, &[], vec![], None, None).is_empty());
-        let folders = folder_rows(texts(&["/b", "/a"]), texts(&["/a", "/c"]), false);
-        let shown: Vec<_> = folders.iter().map(|row| row.text.as_str()).collect();
-        assert_eq!(shown, ["/b", "/a", "/c"]);
-        assert_eq!(folders[2].group.as_deref(), Some("previous session"));
-    }
-
-    #[test]
-    fn folders_look_as_their_computer_writes_them() {
-        let home = Some(Path::new("/home/me"));
-        assert_eq!(near_home("/home/me/work", home), "~/work");
-        assert_eq!(near_home("/home/you", home), "/home/you");
-        assert_eq!(near_home("/home/me/work", None), "/home/me/work");
-        assert!(same_folder("C:\\a", "c:/A", true));
-        assert!(same_folder("/a", "/a", false) && !same_folder("/a", "/A", false));
     }
 }

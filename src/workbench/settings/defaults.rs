@@ -83,6 +83,20 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.show_text_at(uri, title, language, text, Default::default(), w, cx);
+    }
+
+    #[expect(clippy::too_many_arguments, reason = "Each of them is plain.")]
+    pub(in crate::workbench) fn show_text_at(
+        &mut self,
+        uri: &str,
+        title: &str,
+        language: &str,
+        text: String,
+        placement: host::Placement,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let version = self.virtual_editor(uri).map_or(1, |doc| doc.version + 1);
         let label = host::VirtualLabel {
             model: virtual_editor::NATIVE,
@@ -105,7 +119,7 @@ impl Workbench {
             version,
             anchor: None,
             active_position: None,
-            placement: Default::default(),
+            placement,
         };
         self.virtual_document(event, w, cx);
     }

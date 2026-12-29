@@ -58,6 +58,8 @@ pub(super) enum Picker {
     RemoveFolder,
     TerminalProfile(Box<terminals::profiles::Menu>),
     Terminal(Box<terminals::commands::Menu>),
+    /// Commands or folders of earlier.
+    Runs(Box<terminals::recent::Menu>),
     /// Where signs of commands show.
     Signs(terminals::signs::Places),
     ViewLocation(Box<view_locations::Menu>),
@@ -178,6 +180,7 @@ impl Picker {
             Self::Modes(menu) => menu.prompt(),
             Self::TerminalProfile(menu) => menu.prompt(),
             Self::Terminal(menu) => menu.prompt(),
+            Self::Runs(menu) => menu.prompt(),
             Self::Signs(_) => terminals::signs::Places::TITLE,
             Self::ViewLocation(menu) => menu.prompt(),
             Self::TerminalFolder(_) => "Select the working directory for the new terminal",
@@ -363,6 +366,12 @@ impl Workbench {
                 cx.notify();
                 return;
             }
+            Some(Picker::Runs(menu)) => {
+                self.focus_again(window, cx);
+                self.end_runs(&menu, cx);
+                cx.notify();
+                return;
+            }
             Some(Picker::Encoding(menu)) => menu.reply(self, false),
             Some(Picker::Pdf(menu)) => menu.stop(cx),
             Some(Picker::Eol(menu)) => menu.reply(self, false),
@@ -438,6 +447,7 @@ impl Workbench {
             Picker::Path(_) => return self.list_paths(cx),
             Picker::NewFile(_) => return self.list_new_files(cx),
             Picker::Browser(_) => return self.list_pages(cx),
+            Picker::Runs(_) => return self.list_runs(cx),
             _ => {}
         }
         if self.filter_match(cx)
@@ -1148,7 +1158,8 @@ impl Workbench {
                 }
             }
             Picker::TerminalProfile(menu) => menu.submit(item, self, window, cx),
-            Picker::Terminal(menu) => menu.submit(item, &query, how.side, self, window, cx),
+            Picker::Terminal(menu) => menu.submit(item, &query, self, window, cx),
+            Picker::Runs(menu) => self.choose_run(*menu, item, how.side, window, cx),
             Picker::ViewLocation(menu) => menu.submit(item, self, window, cx),
             Picker::TerminalFolder(destination) => {
                 if let Some(index) = item {
