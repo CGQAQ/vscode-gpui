@@ -105,7 +105,8 @@ test('Notebook previews choose bounded raster or Markdown alternatives and prese
     { text: 'intro', mime: 'text/plain' }, { text: 'fallback', mime: png.mime, data: png.base64 },
     { text: '[text/markdown]', mime: markdown.mime, data: markdown.base64 },
     // Without the built-in renderer, nothing can show these.
-    { text: '<script>alert(1)</script>', mime: 'text/html' }, { text: '[image/svg+xml]', mime: 'image/svg+xml' },
+    { text: '<script>alert(1)</script>', mime: 'text/html' },
+    { text: 'No renderer could be found for mimetype "image/svg+xml", but one might be available on the Marketplace.', mime: 'image/svg+xml', lacks: true },
     { text: '[image/jpeg]' }, { text: '[text/markdown]' },
   ]);
   assert.deepEqual(cells[0].previews.map(part => part.choices), [undefined, 2, undefined, undefined, undefined, undefined, undefined]);
@@ -114,6 +115,35 @@ test('Notebook previews choose bounded raster or Markdown alternatives and prese
   assert.deepEqual(update.previews, cells[0].previews);
   while (update.running) update = (await h.next('notebook')).event;
   assert.equal(update.previews, undefined);
+  await h.stop();
+});
+
+test('Outputs for extensions of Jupyter lead to them', async t => {
+  const p = project(t);
+  const path = join(p.root, 'plots.gpnb');
+  const item = (mime, value) => ({ mime, base64: Buffer.from(value).toString('base64') });
+  const plot = item('application/vnd.plotly.v1+json', '{}');
+  const outputs = [[plot, item('text/plain', 'Figure()')], [item('application/x-riddle', '?'), item('text/plain', 'riddle')]];
+  writeFileSync(path, JSON.stringify({ cells: [{ language: 'plaintext', text: '', outputs }] }));
+  const h = await launch(t, p, extension);
+  h.send({ type: 'notebook', op: 'open', path });
+  const { event: { cells: [cell], id } } = await h.next('notebook');
+  assert.deepEqual(cell.previews.map(({ text, choices, lacks }) => [text, choices, lacks]),
+    [['Figure()', 2, undefined], ['riddle', 2, undefined]]);
+  const forms = async index => {
+    h.send({ type: 'notebook', op: 'output', id, view: id, handle: 0, action: 'pick', output: cell.previews[index].id });
+    return h.next('pick');
+  };
+  const riddle = await forms(1);
+  assert.deepEqual(riddle.items.map(({ label, detail }) => [label, detail]),
+    [['text/plain', 'Built-in'], ['application/x-riddle', 'renderer not available']]);
+  h.result(riddle, 0);
+  const menu = await forms(0);
+  assert.equal(menu.items.length, 3);
+  assert.equal(menu.items[2].label, 'Install additional renderers from the marketplace');
+  h.result(menu, menu.items[2].handle);
+  const { id: command, arg } = await h.next('nativeCommand');
+  assert.deepEqual([command, arg], ['workbench.extensions.search', '@id:ms-toolsai.jupyter']);
   await h.stop();
 });
 

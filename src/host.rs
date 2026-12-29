@@ -2415,6 +2415,11 @@ pub enum Event {
     Formatters(Formatters),
     SelectProductIconTheme,
     ExtensionRuntime(ExtensionRuntime),
+    /// An extension can't start, because it needs another one.
+    MissingExtension {
+        id: String,
+        needs: String,
+    },
     RuntimeInfo {
         extensions: Vec<Running>,
     },

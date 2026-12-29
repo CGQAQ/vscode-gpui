@@ -1,5 +1,13 @@
 # Milestones
 
+## 0.852.0
+
+Help when an extension is missing.
+
+- If an extension can't start because it needs another one, a message says which one is missing. **Install and Reload** gets it from Open VSX, after the usual questions, and loads the window again. If the other one is there but did not load, the message offers **Reload Window**.
+- [An output of a notebook](docs/notebooks.md#outputs) that nothing here can show says so. **Search Marketplace** looks for extensions that can.
+- **Change Presentation** offers **Install additional renderers from the marketplace** for charts, maps and other outputs that the extensions for Jupyter can show.
+
 ## 0.851.0
 
 The Settings page says more about each setting.

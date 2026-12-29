@@ -125,6 +125,14 @@ function toModel(book, cell) {
     source: cell.source.split(/\r\n|\r|\n/), eol: cell.source.includes('\r\n') ? '\r\n' : '\n' };
 }
 
+/** Outputs that the extensions for Jupyter can show, as in VS Code. */
+const ofJupyter = new Set(['application/geo+json', 'application/vdom.v1+json', 'application/vnd.dataresource+json',
+  'application/vnd.plotly.v1+json', 'application/vnd.vega.v2+json', 'application/vnd.vega.v3+json',
+  'application/vnd.vega.v4+json', 'application/vnd.vega.v5+json', 'application/vnd.vegalite.v1+json',
+  'application/vnd.vegalite.v2+json', 'application/vnd.vegalite.v3+json', 'application/vnd.vegalite.v4+json',
+  'application/x-nteract-model-debug+json', 'image/svg+xml', 'text/latex', 'text/vnd.plotly.v1+html',
+  'application/vnd.jupyter.widget-view+json', 'application/vnd.code.notebook.error']);
+
 export function createNotebooks({ ext, features, execute, activate, send, request, saveAsPrompt, report, dispatch, extensions, far, configuration, saveSetting, menusChanged,
   putCell, syncCells, kernelFile, files, closeTab, setContext, storage, variableMenu, sourceMenu, isDebugging, problems }) {
   const serializers = new Map();
@@ -1026,10 +1034,14 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
     if (action === 'preview') return reply({ part: outputs.alone(book, cell, view, group, { bytes: richBudget }) });
     if (action !== 'pick') return;
     const { ways, current } = outputs.ways(book, cell, view, group);
-    const result = await request({ type: 'pick', placeholder: 'Select mimetype to render for current output',
-      items: ways.map((way, i) => ({ handle: i, label: way.mime, picked: way === current,
-        description: way === current ? 'Currently Active' : undefined,
-        detail: way.missing ? 'renderer not available' : way.name ?? 'Built-in' })) });
+    const items = ways.map((way, i) => ({ handle: i, label: way.mime, picked: way === current,
+      description: way === current ? 'Currently Active' : undefined,
+      detail: way.missing ? 'renderer not available' : way.name ?? 'Built-in' }));
+    if (ways.some(way => way.missing && ofJupyter.has(way.mime))) {
+      items.push({ handle: ways.length, label: 'Install additional renderers from the marketplace' });
+    }
+    const result = await request({ type: 'pick', placeholder: 'Select mimetype to render for current output', items });
+    if (result.ok && result.value === ways.length) return void execute('workbench.extensions.search', ['@id:ms-toolsai.jupyter']);
     const way = ways[result.value], now = outputs.find(cell, group.id);
     if (!result.ok || !way || way === current || book.closed || !book.cells.includes(cell) || !now) return;
     if (!book.editors.has(view)) return;

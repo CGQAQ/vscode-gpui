@@ -179,6 +179,7 @@ impl Workbench {
                 "CODE_GPUI_DIAGRAMS_PROBE",
                 "CODE_GPUI_FORMULAS_PROBE",
                 "CODE_GPUI_LANGUAGE_DETECTION_PROBE",
+                "CODE_GPUI_MISSING_EXTENSIONS_PROBE",
                 "CODE_GPUI_NOTEBOOK_EDITORS_PROBE",
                 "CODE_GPUI_NOTEBOOK_FILES_PROBE",
                 "CODE_GPUI_NOTEBOOK_FIND_PROBE",
@@ -1142,6 +1143,7 @@ impl Workbench {
             Event::ExtensionRuntime(runtime) => {
                 self.extension_runtime.insert(runtime.id.to_ascii_lowercase(), runtime);
             }
+            Event::MissingExtension { id, needs } => self.lacks_extension(&id, &needs, cx),
             Event::Ready {
                 brackets,
                 comments,

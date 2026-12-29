@@ -1,7 +1,9 @@
 //! The messages of a window: what its list keeps, which of them show up on
 //! their own, and what the bell tells.
 use super::text::Text;
-use crate::workbench::{PathBuf, distant::way::Step, saving::conflict::Fix, terminals};
+use crate::workbench::{
+    PathBuf, distant::way::Step, gallery::needs, saving::conflict::Fix, terminals,
+};
 use std::{
     collections::VecDeque,
     time::{Duration, Instant},
@@ -81,6 +83,8 @@ pub enum Act {
     SendThere(Vec<String>),
     /// Shows the extension with this ID in the Extensions view.
     Find(String),
+    /// Helps an extension that needs another one.
+    Need(needs::Help),
     /// Shows the app in this language.
     Speak(String),
     /// An answer for a program in a terminal.

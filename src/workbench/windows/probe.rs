@@ -26,6 +26,7 @@ mod extension_sets;
 mod files;
 mod layouts;
 mod links;
+mod missing_extensions;
 mod mixed_folders;
 mod notebooks;
 mod options;
@@ -190,6 +191,8 @@ pub(in crate::workbench) fn run(project: tempfile::TempDir, cx: &mut App) {
                 starting::exercise(project.path(), cx).await;
             } else if std::env::var_os("CODE_GPUI_DEVELOPMENT_WINDOW_PROBE").is_some() {
                 development::exercise(project.path(), cx).await;
+            } else if std::env::var_os("CODE_GPUI_MISSING_EXTENSIONS_PROBE").is_some() {
+                missing_extensions::exercise(project.path(), cx).await;
             } else if std::env::var_os("CODE_GPUI_APP_LINKS_PROBE").is_some() {
                 links::exercise(project.path(), cx).await;
             } else if std::env::var_os("CODE_GPUI_SCENARIOS_PROBE").is_some() {

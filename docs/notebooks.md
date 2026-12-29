@@ -100,12 +100,13 @@ A cell shows up to 500 outputs, one below the other.
 - In the stack of an error, the number of a line leads to that line in its cell or file.
 - PNG and JPEG images, with [their color profiles](images.md), Markdown and LaTeX are drawn by the app, with [formulas](markdown.md#formulas) and [diagrams](markdown.md#diagrams). An image can have up to 8 MiB and 4096 × 4096 pixels, and a text up to 256 KiB. When you compare notebooks, formulas and diagrams in outputs show their source.
 - HTML, SVG and JavaScript run in a page of their own, like the outputs of [extension renderers](#extension-renderers). They need a trusted workspace. Up to eight pages are open at a time, those nearest to what you see. Others show their text.
+- If nothing here can show an output, it says so. **Search Marketplace** below it looks on Open VSX for extensions that can.
 
 Move the mouse over an output and click **…**, or right-click it, for its actions. With the keyboard, go into the outputs and press **Tab** until **…** has a frame, then **Enter**:
 
 | Action | What it does |
 | --- | --- |
-| **Change Presentation** | Show the output in another form, if it has several. Outputs that come later take this form too, until the notebook closes. |
+| **Change Presentation** | Show the output in another form, if it has several. Outputs that come later take this form too, until the notebook closes. If there is a form that the extensions for Jupyter can show, the last entry finds them. |
 | **Copy Cell Output** | Copy its text or image |
 | **Open Cell Output in Text Editor** | Open all of its text in a new editor |
 | **Save Image** | Save a PNG, JPEG or SVG image as a file |

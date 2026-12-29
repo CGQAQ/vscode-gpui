@@ -56,6 +56,9 @@ pub struct Preview {
     /// How many ways there are to show it.
     #[serde(default)]
     pub choices: usize,
+    /// Whether nothing here can show it. The text says so.
+    #[serde(default)]
+    pub lacks: bool,
     /// What the output says itself about scrolling.
     pub scrolls: Option<bool>,
     /// The name and message of an error with a stack.

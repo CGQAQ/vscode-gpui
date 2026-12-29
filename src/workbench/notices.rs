@@ -479,6 +479,7 @@ impl Workbench {
             }
             (Act::Speak(locale), _) => self.switch_language(Some(locale), w, cx),
             (Act::Find(id), _) => self.show_extension(&id, w, cx),
+            (Act::Need(help), _) => self.help_extension(help, w, cx),
             (Act::SendThere(ids), _) => {
                 self.copy_extensions(installs::there::Aim::There, ids, w, cx);
             }

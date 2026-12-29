@@ -104,6 +104,19 @@ test('startup information carries sorted marks and what each extension took', as
   await h.stop();
 });
 
+test('an extension that needs a missing one asks the window for help', async t => {
+  const p = project(t);
+  const lonely = extension(p, 'lonely', { displayName: 'Lonely', extensionDependencies: ['other.base'],
+    activationEvents: ['*'] }, 'exports.activate = () => {};');
+  const h = await launch(t, p, lonely);
+  const { id, needs } = await h.next('missingExtension');
+  assert.deepEqual([id, needs], ['sample.lonely', 'other.base']);
+  h.send({ type: 'runtimeInfo' });
+  const { extensions: [lost] } = await h.next('runtimeInfo');
+  assert.deepEqual([lost.id, lost.status], ['sample.lonely', 'Activation failed']);
+  await h.stop(/.*(other\.base|lonely).*/gm);
+});
+
 test('runtime errors keep the extension active while activation errors mark it failed', async t => {
   const { h, run } = await start(t);
   run('error');

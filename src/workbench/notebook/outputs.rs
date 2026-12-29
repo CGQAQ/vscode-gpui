@@ -403,6 +403,18 @@ fn printed(
     )
 }
 
+/// A link to extensions that can show outputs of this type.
+fn finds_renderer(mime: &str, place: &Place, face: &Face, cx: &mut Context<Workbench>) -> Div {
+    let query = format!("@tag:notebookRenderer {mime}");
+    let link = link(place.id("renderers"), say("Search Marketplace"), cx);
+    let link = link.on_click(cx.listener(move |app, _, w, cx| {
+        cx.stop_propagation();
+        app.search_for_extensions(&query, w, cx);
+    }));
+    let link = parts::by_key(face.keys, place.id("renderers"), link, cx);
+    row().py(px(4.)).text_size(px(12.)).child(link)
+}
+
 /// The name and message of an error, and its stack on request.
 fn short_error(
     (header, stack): (&SharedString, &Printed),
@@ -471,7 +483,11 @@ fn output(
         return div().relative().child(text).children(mark);
     }
     match &part.output {
-        Output::Text(text) => printed(text, part, place, face, scrolls, cx),
+        Output::Text(text) => {
+            let search = part.lacks.as_ref();
+            let search = search.map(|mime| finds_renderer(mime, place, face, cx));
+            printed(text, part, place, face, scrolls, cx).children(search)
+        }
         Output::Error(header, stack) if face.options.short_errors && !header.is_empty() => {
             short_error((header, stack), part, place, face, cx)
         }

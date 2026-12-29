@@ -250,6 +250,7 @@ VS Code also knows names of publishers that stand for several, such as `microsof
 
 ## Extensions that need each other
 
+- If an extension can't start because it needs one that isn't installed, a message names both. **Install and Reload** looks that one up on Open VSX and asks before it installs anything. Then the window loads again.
 - **Extensions: Install Missing Dependencies** finds what your installed extensions need and don't have. You confirm before their IDs go to Open VSX, and again before anything is installed.
 - If you uninstall an extension that others need, the question names all of them. **Uninstall All** removes them together.
 - If you uninstall a pack, choose **Uninstall All** to remove its extensions too, or **Uninstall Only the Pack** to keep them.

@@ -57,6 +57,8 @@ pub(super) struct Gallery {
     pub missing: Vec<String>,
     pub installing: Option<String>,
     pub pending_install: Option<installs::PendingInstall>,
+    /// The window loads again once this extension is installed.
+    pub awaited: Option<String>,
     pub turned_on: Option<installs::TurnedOn>,
     pub next: Option<usize>,
     limits: limits::Limits,
@@ -118,6 +120,7 @@ impl Gallery {
             missing: vec![],
             installing: None,
             pending_install: None,
+            awaited: None,
             turned_on: None,
             next: None,
             limits: Default::default(),

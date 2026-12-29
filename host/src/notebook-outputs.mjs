@@ -148,8 +148,10 @@ export function createOutputs({ renderers, reader, displayOrder }) {
     for (const way of ways) {
       const item = items.find(({ mime }) => mime === way.mime);
       const size = item.valueBytes.byteLength;
+      if (way.missing && way.mime.startsWith('text/')) return { ...part, mime: way.mime, text: decode(item) };
       if (way.missing) {
-        return { ...part, mime: way.mime, text: way.mime.startsWith('text/') ? decode(item) : fallback(group) };
+        const text = `No renderer could be found for mimetype "${way.mime}", but one might be available on the Marketplace.`;
+        return { ...part, mime: way.mime, lacks: true, text };
       }
       if (size > (native.get(way.mime) ?? Infinity) && !way.id) continue;
       if (way.id) {
@@ -196,8 +198,8 @@ export function createOutputs({ renderers, reader, displayOrder }) {
       }
     }
     output = output.trimEnd();
-    const simple = ({ mime, renderer, data, choices, cut, scrolls }) =>
-      (!mime || mime === 'text/plain') && !renderer && !data && !choices && !cut && scrolls === undefined;
+    const simple = ({ mime, renderer, data, choices, cut, scrolls, lacks }) =>
+      (!mime || mime === 'text/plain') && !renderer && !data && !choices && !cut && !lacks && scrolls === undefined;
     if (!parts.length || (parts.length === 1 && simple(parts[0]) && parts[0].text.length <= maxPlain)) return { output };
     return { output, previews: parts };
   }

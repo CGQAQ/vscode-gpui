@@ -63,6 +63,8 @@ pub(super) struct Part {
     pub scrolls: Option<bool>,
     /// Whether the host has more of the text.
     pub cut: bool,
+    /// The type of an output that nothing here can show.
+    pub lacks: Option<SharedString>,
     /// Whether the stack is shown below a short error.
     pub open: bool,
     /// Whether to show it although it is empty.
@@ -318,6 +320,7 @@ impl Part {
             choices: item.choices > 1,
             scrolls: item.scrolls,
             cut: item.cut,
+            lacks: item.lacks.then(|| item.mime.clone().into()),
             open: false,
             forced: false,
             scroll,
@@ -369,6 +372,7 @@ impl Part {
             choices: self.choices,
             scrolls: self.scrolls,
             cut: self.cut,
+            lacks: self.lacks.clone(),
             open: false,
             forced: false,
             scroll,

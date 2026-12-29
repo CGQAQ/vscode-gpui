@@ -75,7 +75,7 @@ export function createExtensionRuntime({ extensions, ext, send, report, hosts, i
     return running.get(key);
   }
 
-  function fail(id, error, activation) {
+  function fail(id, error, activation, missing) {
     const item = entry(id);
     if (activation) item.status = 'Activation failed';
     else item.errors++;
@@ -93,6 +93,8 @@ export function createExtensionRuntime({ extensions, ext, send, report, hosts, i
     // A timer can fail many times a second.
     if (!activation && (again || quiet.has(error.stack))) return;
     item.reported = Date.now();
+    // The window knows more about the other extension, and can offer help.
+    if (missing) return send({ type: 'missingExtension', id: id.value, needs: label(missing) });
     const failure = new Error(id.value + ': ' + error.message);
     if (!activation && error.stack) failure.stack = error.stack;
     report(failure);
@@ -168,7 +170,7 @@ export function createExtensionRuntime({ extensions, ext, send, report, hosts, i
         });
         publish(item);
       },
-      $onExtensionActivationError: (id, error) => fail(id, error, true),
+      $onExtensionActivationError: (id, error, missing) => fail(id, error, true, missing?.dependency),
       $onExtensionRuntimeError: (id, error) => fail(id, error, false),
       $setPerformanceMarks(snapshot) {
         marks = snapshot.filter(m => m?.name && Number.isFinite(m.startTime)).slice(0, 4096)

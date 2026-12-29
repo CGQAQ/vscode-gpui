@@ -125,6 +125,8 @@ export const probes = [
     'Verified a start with options and a file that is not there yet, and further starts that add, remove and replace folders, open standard input, and print a report.'],
   ['layout', 'DEVELOPMENT_WINDOW', 'windows/probe/development.rs',
     'Verified the window of an extension that somebody works on: its title, a new start after a change, its own list of folders, and tests that end it with their result.'],
+  ['extensions', 'MISSING_EXTENSIONS', 'windows/probe/missing_extensions.rs',
+    'Verified help for what is missing: an extension that needs another one starts after its installation and a reload, and an output without a renderer leads to a search.'],
   ['layout', 'REMOTE_WINDOWS', 'windows/probe/computers.rs',
     'Verified windows for another computer from the command line and the recent list, their extension, name and trust, a restart, and the way back to this computer.'],
   ['layout', 'REMOTE_CHANGES', 'windows/probe/computer_files.rs',

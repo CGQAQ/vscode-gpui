@@ -373,6 +373,7 @@ impl Workbench {
             );
             return;
         }
+        self.gallery.awaited = None;
         let updates = self.is_anywhere(&label);
         if !(self.takes_extensions() && !updates) && !self.can_restart_host(cx) {
             return;
@@ -717,6 +718,11 @@ impl Workbench {
                 let before = std::mem::replace(&mut self.installed, paths);
                 self.offer_language(&before, cx);
                 self.gallery.profile = pending.next;
+                let awaited = self.gallery.awaited.take();
+                if awaited.is_some_and(|id| roots.iter().any(|root| root.eq_ignore_ascii_case(&id)))
+                {
+                    cx.defer_here(w, |app, w, cx| app.windows_command(windows::RELOAD, w, cx));
+                }
                 if updates == 0
                     && let Some(root) = roots.first()
                 {

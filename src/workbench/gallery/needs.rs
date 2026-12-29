@@ -1,9 +1,44 @@
 //! Extensions that need each other: what is missing, and what goes when one
 //! of them goes.
 use super::*;
-use crate::host::Extension;
+use crate::{
+    host::Extension,
+    workbench::notices::{
+        model::{Act, Button, Level, Notice},
+        text::Text,
+    },
+};
 
 pub(in crate::workbench) const INSTALL: &str = "workbench.extensions.installMissingDependencies";
+
+/// What a message about a missing extension offers.
+#[derive(Clone, Debug, PartialEq)]
+pub(in crate::workbench) enum Help {
+    /// Installs this extension, then loads the window again.
+    Install(String),
+    Reload,
+}
+
+/// What to say if an extension can't start without another one, and what
+/// helps. `known` is the name of that one if it is here.
+fn lack(own: &str, needs: &str, known: Option<&str>) -> (String, Option<(&'static str, Help)>) {
+    let start = format!("Cannot activate the '{own}' extension because it depends on");
+    if let Some(known) = known {
+        let text = format!(
+            "{start} the '{known}' extension, which is not loaded. Would you like to reload the window to load the extension?"
+        );
+        return (text, Some(("Reload Window", Help::Reload)));
+    }
+    match registry::split(needs).filter(|(publisher, _)| *publisher != "vscode") {
+        Some((publisher, name)) => (
+            format!(
+                "{start} the '{name}' extension from '{publisher}', which is not installed. Would you like to install the extension and reload the window?"
+            ),
+            Some(("Install and Reload", Help::Install(needs.to_owned()))),
+        ),
+        None => (format!("{start} an unknown '{needs}' extension."), None),
+    }
+}
 
 /// Those that directly or indirectly need one of these.
 fn dependents<'a>(gone: &[&str], all: &[&'a Extension]) -> Vec<&'a str> {
@@ -110,6 +145,46 @@ impl Workbench {
         ids.map(str::to_owned).collect()
     }
 
+    /// An extension can't start, because it needs another one.
+    pub(in crate::workbench) fn lacks_extension(
+        &mut self,
+        id: &str,
+        needs: &str,
+        cx: &mut Context<Self>,
+    ) {
+        let name = |id: &str| self.local_info(id).map(|ext| &*ext.name);
+        let (text, help) = lack(name(id).unwrap_or(id), needs, name(needs));
+        let Some((label, help)) = help else {
+            return self.message("error", text, cx);
+        };
+        let text = phrase(&text).into_owned();
+        self.log_as(output::ERROR, text.clone());
+        let buttons = vec![Button {
+            label: say(label).to_owned(),
+            act: Act::Need(help),
+        }];
+        let notice = Notice::new(Level::Error, Text::plain(text)).with_buttons(buttons);
+        self.post(notice, cx);
+    }
+
+    pub(in crate::workbench) fn help_extension(
+        &mut self,
+        help: Help,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let id = match help {
+            Help::Reload => return self.windows_command(windows::RELOAD, w, cx),
+            Help::Install(id) => id,
+        };
+        let busy = self.gallery.installing.is_some();
+        let title = "Look up the missing extensions?";
+        self.look_up(title, &id, vec![id.clone()], "", w, cx);
+        if !busy && self.gallery.installing.is_some() {
+            self.gallery.awaited = Some(id);
+        }
+    }
+
     pub(super) fn install_missing(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         let ids = self.missing_dependencies();
         if ids.is_empty() {
@@ -148,6 +223,26 @@ pub(in crate::workbench) fn nested<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn messages_name_what_helps() {
+        let (text, help) = lack("Tool", "other.base", None);
+        assert_eq!(
+            text,
+            "Cannot activate the 'Tool' extension because it depends on the 'base' extension from 'other', which is not installed. Would you like to install the extension and reload the window?"
+        );
+        let install = Help::Install("other.base".into());
+        assert_eq!(help, Some(("Install and Reload", install)));
+        let (text, help) = lack("Tool", "other.base", Some("The Base"));
+        assert!(text.contains("the 'The Base' extension, which is not loaded."));
+        assert_eq!(help, Some(("Reload Window", Help::Reload)));
+        // Parts of VS Code and wrong names are in no registry.
+        for id in ["vscode.sign-in", "nothing"] {
+            let (text, help) = lack("Tool", id, None);
+            assert!(text.ends_with(&format!("an unknown '{id}' extension.")));
+            assert_eq!(help, None);
+        }
+    }
 
     fn extension(id: &str, needs: &[&str]) -> Extension {
         let value =
