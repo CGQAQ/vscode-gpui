@@ -1,4 +1,5 @@
 // The values that the window shows below scopes and watched expressions.
+import { isChanged } from './changes.mjs';
 
 /** So many values of a long list come at once. */
 const PART = 100;
@@ -21,18 +22,27 @@ export function visibleValues(variables) {
 
 export const isReadOnly = hint => !!hint?.attributes?.includes('readOnly') || !!hint?.lazy;
 
-/** What the window needs to know about a value, besides its name. */
-export function describe(value) {
-  const lazy = !!value.presentationHint?.lazy;
+/** The number of the place that a value names, such as that of a function. */
+export const placeOf = value => value.valueLocationReference > 0 ? value.valueLocationReference : undefined;
+
+/** What the window needs to know about a value, besides its name. Escape sequences can be styles. */
+export function describe(value, isStyled = false) {
+  const { lazy: isLazy, kind, visibility } = value.presentationHint ?? {}, lazy = !!isLazy;
+  const text = String(value.value ?? value.result ?? '');
   return {
-    value: String(value.value ?? value.result ?? ''),
+    value: text,
     // The children of a lazy value are only the way to the real one.
     reference: lazy ? 0 : value.part || value.variablesReference || 0,
     type: typeof value.type === 'string' && value.type ? value.type : undefined,
     evaluateName: typeof value.evaluateName === 'string' && value.evaluateName ? value.evaluateName : undefined,
     lazy: lazy || undefined,
     memory: typeof value.memoryReference === 'string' && value.memoryReference ? value.memoryReference : undefined,
+    ...(placeOf(value) && { location: placeOf(value) }),
     ...(value.failed && { failed: true }),
+    ...(isChanged(value) && { changed: true }),
+    ...(isStyled && text.includes('\x1b') && { styled: true }),
+    // The debugger or the language has made it, and not the program.
+    ...(value.name && (kind === 'virtual' || visibility === 'internal') && { quiet: true }),
   };
 }
 

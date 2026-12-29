@@ -51,6 +51,12 @@ function adapter({ configuration, name }) {
           const numbers = Array.from({ length: count }, (_, at) => ({ name: String(first + at), value: String(first + at), variablesReference: 0 }));
           return respond({ variables: args.filter ? numbers : [...rows, ...numbers] });
         }
+        case 'locations': return respond(configuration.places[args.locationReference]);
+        // The program has gone on, and its values are others.
+        case 'become':
+          respond({});
+          Object.assign(configuration, args);
+          return stop(1);
         case 'setVariable':
           seen.push(['set', args]);
           return respond({ value: args.value });
@@ -100,6 +106,7 @@ exports.activate = context => {
     }),
     vscode.commands.registerCommand('session.seen', () => show({ seen: seen.splice(0), live })),
     vscode.commands.registerCommand('session.end', body => { vscode.debug.activeDebugSession.customRequest('end', body); }),
+    vscode.commands.registerCommand('session.become', values => { vscode.debug.activeDebugSession.customRequest('become', values); }),
     vscode.commands.registerCommand('session.say', (event, body) => { vscode.debug.activeDebugSession.customRequest('say', { event, body }); }),
     vscode.commands.registerCommand('session.print', (...bodies) => vscode.debug.activeDebugSession.customRequest('print', bodies)),
     vscode.commands.registerCommand('session.test', config => {

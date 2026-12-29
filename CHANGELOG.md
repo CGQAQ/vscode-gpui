@@ -1,5 +1,15 @@
 # Milestones
 
+## 0.865.0
+
+You see [what a step has changed](docs/debugging.md#variables-watch-and-call-stack) in the debugger.
+
+- Values in **Variables** and **Watch** that are not the same as before the last step have a colored background, as in VS Code. Until now you had to remember them.
+- Ctrl and a click on a value, or ⌘ and a click on macOS, opens the page or the file that it names. A function opens at its code if the debugger knows where it is, in the Debug Console too.
+- Names that a debugger adds, such as `[[Prototype]]`, are paler than the names of your program.
+- Values can have colors if the debugger sends them. Until now you saw the characters for the colors.
+- A row shows the first 1,024 characters of a very long value, so the lists stay fast. **Copy Value** still has all of it.
+
 ## 0.864.0
 
 A debugger can [tell how far it is](docs/debugging.md#long-work).

@@ -2,7 +2,7 @@
 //! stack trace.
 use super::*;
 use regex::Regex;
-use std::sync::LazyLock;
+use std::{rc::Rc, sync::LazyLock};
 
 /// Looking for links in longer lines takes too long.
 const LONGEST: usize = 2000;
@@ -11,6 +11,8 @@ const LONGEST: usize = 2000;
 pub(in crate::workbench) enum Target {
     Web(String),
     File(PathBuf, Option<Pos>),
+    /// The debugger knows where the value is. Without a session it is the one in front.
+    Value(Option<String>, i64),
 }
 
 pub(in crate::workbench) type Links = Vec<(Range<usize>, Target)>;
@@ -112,7 +114,50 @@ pub(super) fn find(
     found
 }
 
+/// What has no link of its own leads to the place of the value.
+pub(in crate::workbench) fn fill(links: &Links, length: usize, target: &Target) -> Links {
+    let mut all = Links::new();
+    let mut end = 0;
+    for (range, own) in links {
+        if end < range.start {
+            all.push((end..range.start, target.clone()));
+        }
+        all.push((range.clone(), own.clone()));
+        end = range.end;
+    }
+    if end < length {
+        all.push((end..length, target.clone()));
+    }
+    all
+}
+
 impl Workbench {
+    /// Links in the text of a value, and the one to the place of the value.
+    pub(in crate::workbench) fn value_links(
+        &self,
+        text: &str,
+        location: Option<i64>,
+        session: Option<&str>,
+    ) -> Rc<Links> {
+        let known = self.debug.value_links.borrow().get(text).cloned();
+        let links = known.unwrap_or_else(|| {
+            let (links, all) = self.debug_links(text);
+            let links = Rc::new(links);
+            if all {
+                let mut known = self.debug.value_links.borrow_mut();
+                known.insert(text.to_owned(), links.clone());
+            }
+            links
+        });
+        match location {
+            Some(id) => {
+                let target = Target::Value(session.map(str::to_owned), id);
+                Rc::new(fill(&links, text.len(), &target))
+            }
+            None => links,
+        }
+    }
+
     /// Links in a text of the program that runs, and whether that are all. On
     /// another computer some files are not known at first.
     pub(in crate::workbench) fn debug_links(&self, text: &str) -> (Links, bool) {
@@ -134,6 +179,9 @@ impl Workbench {
             Target::File(path, place) => {
                 self.open_file(path, *place, window, cx);
             }
+            Target::Value(session, id) => self.send(json!({
+                "type":"debug", "action":"locate", "session":session, "id":id,
+            })),
             // Anyone can write an address into a text.
             Target::Web(url) => {
                 if self.opens_port(url, window, cx) {
@@ -208,6 +256,19 @@ mod tests {
             [("./a.js:3".to_owned(), Target::File(near, at(2, 0)))]
         );
         assert_eq!(named("ftp://host/a.js", &[]), []);
+    }
+
+    #[test]
+    fn the_rest_of_a_value_leads_to_its_place() {
+        let web = |range| (range, Target::Web("https://x.dev".into()));
+        let value = |range| (range, Target::Value(None, 4));
+        let target = Target::Value(None, 4);
+        assert_eq!(fill(&vec![], 5, &target), [value(0..5)]);
+        assert_eq!(fill(&vec![], 0, &target), []);
+        let links = vec![web(2..4), web(4..6)];
+        let all = [value(0..2), web(2..4), web(4..6), value(6..9)];
+        assert_eq!(fill(&links, 9, &target), all);
+        assert_eq!(fill(&vec![web(0..3)], 3, &target), [web(0..3)]);
     }
 
     #[test]

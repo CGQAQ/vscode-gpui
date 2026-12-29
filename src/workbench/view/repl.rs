@@ -1,9 +1,10 @@
-mod line;
+pub(super) mod line;
 use super::*;
 use crate::workbench::{
     locale::Textarea,
     menus::{items::flag, rows::RowMenu},
     repl::{Key, Line, Look, Tone},
+    view::debug::values::{Holder, ValueText},
 };
 use gpui::{HighlightStyle, MouseMoveEvent, StyledText};
 use gpui_kit::component::Sizable;
@@ -50,7 +51,11 @@ impl Workbench {
         let words = match &value {
             None => self.console_text(id, line, cx),
             Some(value) => {
-                let [name, kind, text] = self.value_text(value.item, None, colors.panel, cx);
+                let session = line.tree.as_ref().map(|tree| tree.session.as_str());
+                let of = Holder::Console(session);
+                let ValueText {
+                    name, kind, text, ..
+                } = self.value_text(value.item, of, colors.panel, cx);
                 let shows_kind = value.item.kind.is_some() && self.shows_types();
                 let parts = row().gap(px(4.)).child(name);
                 let parts = parts.when(shows_kind, |s| s.child(kind)).child(text);

@@ -230,7 +230,11 @@ pub(in crate::workbench) fn shorten(text: &str, runs: &Runs) -> Option<(String, 
     shorten_to(text, runs, LONGEST)
 }
 
-pub(super) fn shorten_to(text: &str, runs: &Runs, longest: usize) -> Option<(String, Runs)> {
+pub(in crate::workbench) fn shorten_to(
+    text: &str,
+    runs: &Runs,
+    longest: usize,
+) -> Option<(String, Runs)> {
     // Each line can go to its end, or to the place of the first letter that is too much.
     let end_of = |line: &str| {
         // Letters outside of the usual ones count twice in VS Code.

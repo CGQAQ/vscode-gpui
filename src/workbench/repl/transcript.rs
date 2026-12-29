@@ -81,6 +81,8 @@ pub(in crate::workbench) struct Line {
     /// What the debugger calls the type of the value.
     pub kind: Option<String>,
     pub place: Option<Place>,
+    /// The number of the place that the value names, and the session that knows it.
+    pub leads: Option<(String, i64)>,
     pub tree: Option<Box<Tree>>,
     pub links: OnceCell<Rc<Links>>,
     pub count: usize,
@@ -271,6 +273,7 @@ impl Transcript {
         let line = Line {
             tone,
             place: output.source.clone(),
+            leads: output.location.map(|id| (session.to_owned(), id)),
             stream: output.stream.clone(),
             ..Line::default()
         };

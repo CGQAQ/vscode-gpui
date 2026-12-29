@@ -1,6 +1,7 @@
 //! Variables and Watch as lists with a chosen row. The numbers of values
 //! change with every pause, so a row is known by the names that lead to it.
 use super::*;
+use crate::workbench::repl::ansi::{self, Pen};
 use gpui::KeyDownEvent;
 use list::List;
 use std::collections::HashSet;
@@ -58,6 +59,15 @@ impl ValueRow<'_> {
 }
 
 impl Variable {
+    /// Take the escape sequences out of a new value. They are only for the eyes.
+    pub(in crate::workbench) fn settle(mut self) -> Self {
+        if self.styled && self.raw.is_none() {
+            let (plain, _) = ansi::read(&self.value, &mut Pen::default());
+            self.raw = Some(std::mem::replace(&mut self.value, plain));
+        }
+        self
+    }
+
     /// Its name and value, as Code - OSS copies them.
     pub(in crate::workbench) fn said(&self) -> String {
         match self.name.as_str() {
@@ -154,6 +164,7 @@ impl Debugger {
 
     /// New values from the debugger. What the user closed stays closed.
     pub(super) fn receive_variables(&mut self, parent: i64, items: Vec<Variable>) {
+        let items = items.into_iter().map(Variable::settle).collect();
         self.replace_variables(parent, Some(items));
     }
 

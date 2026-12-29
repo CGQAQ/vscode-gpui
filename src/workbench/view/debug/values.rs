@@ -6,12 +6,23 @@ use crate::workbench::debug::{
 };
 use crate::workbench::list_commands::{List, ROW};
 use crate::workbench::menus::{items::Facts, rows::tools};
-use crate::workbench::view::shown_rows::shown_rows;
-use gpui::{ClickEvent, IntoElement as _, StyledText};
-use std::ops::Range;
+use crate::workbench::repl::ansi::{self, Pen, Runs};
+use crate::workbench::view::{
+    repl::line::{link_tip, linked, look},
+    shown_rows::shown_rows,
+};
+use gpui::{Animation, AnimationExt as _, AnyElement, ClickEvent, IntoElement as _, StyledText};
+use std::{ops::Range, time::Duration};
 
 /// How long the menu waits for a debugger, in milliseconds.
 const ANSWER: u64 = 2000;
+
+/// How much of a value a row shows.
+const LONGEST: usize = 1024;
+/// Of a very long text only the start is looked at.
+const ENOUGH: usize = 16 * LONGEST;
+/// How long a value that has changed shines.
+const SHINES: Duration = Duration::from_secs(1);
 
 static EYE: LazyLock<Vec<u8>> = LazyLock::new(|| icons::codicon('\u{ea70}').unwrap());
 static BYTES: LazyLock<Vec<u8>> = LazyLock::new(|| icons::codicon('\u{eae8}').unwrap());
@@ -65,6 +76,38 @@ fn is_number(text: &str) -> bool {
         text.trim_start_matches(['+', '-']) == "Infinity"
             || !text.contains(has_word) && text.parse::<f64>().is_ok()
     })
+}
+
+/// Who shows a value.
+pub(in crate::workbench::view) enum Holder<'a> {
+    Pane(Pane),
+    /// The session that knows the value.
+    Console(Option<&'a str>),
+}
+
+pub(in crate::workbench::view) struct ValueText {
+    pub name: Stateful<Div>,
+    pub kind: Stateful<Div>,
+    pub text: Stateful<Div>,
+    pub has_links: bool,
+}
+
+/// A value as a row shows it, and the parts with a style.
+fn shorten(item: &host::debug::Variable) -> (String, Runs) {
+    let start = |text: &str| text[..text.floor_char_boundary(ENOUGH)].to_owned();
+    let (text, runs) = match &item.raw {
+        Some(raw) => ansi::read(&start(raw), &mut Pen::default()),
+        None => (start(&item.value), Runs::new()),
+    };
+    ansi::shorten_to(&text, &runs, LONGEST).unwrap_or((text, runs))
+}
+
+/// How bright the ground of a changed value is, as in Code - OSS.
+fn brightness(part: f32) -> f32 {
+    match part {
+        ..0.05 => part / 0.05 * 0.9,
+        _ => 0.9 - (part - 0.05) / 0.95 * 0.6,
+    }
 }
 
 impl Workbench {
@@ -122,10 +165,14 @@ impl Workbench {
     pub(in crate::workbench::view) fn value_text(
         &self,
         item: &host::debug::Variable,
-        list: Option<List>,
+        holder: Holder,
         surface: u32,
-        cx: &gpui::App,
-    ) -> [Stateful<Div>; 3] {
+        cx: &mut Context<Self>,
+    ) -> ValueText {
+        let (list, session) = match holder {
+            Holder::Pane(pane) => (Some(List::Values(pane)), None),
+            Holder::Console(session) => (None, session),
+        };
         let shows_type = self.shows_types();
         let kind = item.kind.as_ref().filter(|_| shows_type);
         let part = |id: &'static str| div().id(id).min_w_0().truncate();
@@ -145,23 +192,66 @@ impl Workbench {
             0 => 0,
             count => count + 2,
         };
-        let look = match item.failed {
+        let tone = match item.failed {
             true => "debugTokenExpression.error",
             false => color_of(item.kind.as_deref(), &item.value),
         };
-        [
-            part("name")
-                .flex_shrink_0()
-                .max_w(gpui::relative(0.6))
-                .text_color(color("debugTokenExpression.name"))
-                .child(StyledText::new(name).with_highlights(marks(0, &item.name))),
-            part("type")
-                .text_color(color("debugTokenExpression.type"))
-                .when_some(kind, |s, kind| s.child(format!("{kind} ="))),
-            part("value").text_color(color(look)).child(
-                StyledText::new(item.value.clone()).with_highlights(marks(after, &item.value)),
-            ),
-        ]
+        let plain = color(tone);
+        let (text, runs) = shorten(item);
+        let links = match item.failed {
+            true => Rc::default(),
+            false => self.value_links(&text, item.location, session),
+        };
+        let styles = (runs.iter())
+            .map(|(range, style)| (range.clone(), look(style, plain.into(), surface, cx)));
+        let styles = gpui::combine_highlights(styles, marks(after, &text));
+        let words = StyledText::new(text).with_highlights(styles.collect::<Vec<_>>());
+        let name = part("name")
+            .flex_shrink_0()
+            .max_w(gpui::relative(0.6))
+            .text_color(color("debugTokenExpression.name"))
+            .when(item.quiet, |s| s.opacity(0.5))
+            .child(StyledText::new(name).with_highlights(marks(0, &item.name)));
+        let kind = part("type")
+            .text_color(color("debugTokenExpression.type"))
+            .when_some(kind, |s, kind| s.child(format!("{kind} =")));
+        let has_links = !links.is_empty();
+        let words = match has_links {
+            true => linked("words".into(), words, &links, cx).into_any_element(),
+            false => words.into_any_element(),
+        };
+        let words = match item.changed && !item.failed && list.is_some() {
+            true => self.shining(words, surface, cx),
+            false => words,
+        };
+        let text = part("value")
+            .text_color(plain)
+            .when(has_links, |s| s.hover(|s| s.underline()))
+            .child(words);
+        ValueText {
+            name,
+            kind,
+            text,
+            has_links,
+        }
+    }
+
+    /// A value that is another one than when the program stopped before.
+    fn shining(&self, words: AnyElement, surface: u32, cx: &gpui::App) -> AnyElement {
+        let color = theme::named(cx, "debugView.valueChangedHighlight", surface);
+        let color = gpui::Hsla::from(rgb(color));
+        let words = div().min_w_0().truncate().child(words);
+        let (since, count) = self.debug.renewed;
+        let is_new = since.is_some_and(|since| since.elapsed() < SHINES);
+        if !is_new || cx.reduce_motion() {
+            return words.bg(color.opacity(brightness(1.))).into_any_element();
+        }
+        let shines = words.with_animation(
+            ("shines", count),
+            Animation::new(SHINES),
+            move |words, part| words.bg(color.opacity(brightness(part))),
+        );
+        shines.into_any_element()
     }
 
     fn value_row(
@@ -180,18 +270,25 @@ impl Workbench {
             ..
         } = row_;
         let (parent, expands) = (*parent, item.expands());
+        let list = &self.debug.tree(pane).list;
+        let is_chosen = list.chosen.as_ref() == Some(trail);
+        let ValueText {
+            name,
+            kind,
+            text,
+            has_links,
+        } = self.value_text(item, Holder::Pane(pane), colors.sidebar, cx);
+        let value = text.font_family(fonts::mono(cx)).text_size(px(12.));
         let mut tip = item.name.clone();
         if !item.value.is_empty() {
-            tip = format!("{tip}: {}", item.value);
+            tip = format!("{tip}: {}", shorten(item).0);
         }
         if let Some(kind) = &item.kind {
             tip = format!("{tip}\n{kind}");
         }
-        let list = &self.debug.tree(pane).list;
-        let is_chosen = list.chosen.as_ref() == Some(trail);
-        let [name, kind, value] =
-            self.value_text(item, Some(List::Values(pane)), colors.sidebar, cx);
-        let value = value.font_family(fonts::mono(cx)).text_size(px(12.));
+        if has_links {
+            tip = format!("{tip}\n{}", link_tip());
+        }
         let has_kind = item.kind.is_some() && self.shows_types();
         let click = trail.clone();
         let menu = trail.clone();
@@ -378,6 +475,10 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         self.choose_value(pane, trail.clone(), window, cx);
+        // That is for links.
+        if window.modifiers().secondary(cx) {
+            return;
+        }
         let rows = self.debug.value_rows(pane);
         let Some(row) = rows.iter().find(|row| row.trail == *trail) else {
             return;

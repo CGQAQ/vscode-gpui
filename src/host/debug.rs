@@ -319,6 +319,20 @@ pub struct Variable {
     pub lazy: bool,
     /// Where its bytes are, in the words of the debugger.
     pub memory: Option<String>,
+    /// It was another one when the program stopped before.
+    #[serde(default)]
+    pub changed: bool,
+    /// The debugger or the language has made it, and not the program.
+    #[serde(default)]
+    pub quiet: bool,
+    /// The number of its place in the program, such as the lines of a function.
+    pub location: Option<i64>,
+    /// Its escape sequences are colors and other styles.
+    #[serde(default)]
+    pub styled: bool,
+    /// The value with its escape sequences. `value` has none of them.
+    #[serde(skip)]
+    pub raw: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
@@ -441,6 +455,8 @@ pub struct Output {
     pub styled: bool,
     /// The line of the program that wrote it.
     pub source: Option<Place>,
+    /// The number of the place that the value names.
+    pub location: Option<i64>,
 }
 
 /// A line of a file, or of a text that only the debugger has.
@@ -685,6 +701,10 @@ pub enum Update {
     },
     AddWatch {
         expression: String,
+    },
+    /// The user wants to see this place.
+    Place {
+        place: Place,
     },
     Copy {
         text: String,

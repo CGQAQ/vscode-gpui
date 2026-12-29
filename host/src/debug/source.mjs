@@ -145,8 +145,17 @@ export function debugSources({ docs, send, request, extensions, folders, session
     }
   }
 
+  /** Show where the function or the object behind a value is in the program. */
+  async function locate(session, locationReference) {
+    const fail = text => send({ type: 'message', level: 'warn', text });
+    if (!session || session.stopping) return fail("No debugger available, can not send 'locations'");
+    const place = session.console.place(await session.request('locations', { locationReference }) ?? {});
+    if (!place) return fail('The debugger does not know this place.');
+    session.publish({ kind: 'place', place });
+  }
+
   return {
-    add, revealSource, openPrinted,
+    add, revealSource, openPrinted, locate,
     createLoadedSources: session => loadedSources({ session, docs, send, request, load, sourceInfo, folders }),
   };
 }

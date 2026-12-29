@@ -129,6 +129,12 @@ Drag an expression in Watch up or down to change the order.
 
 A list with more than 100 values shows them in parts, such as `[0..99]`, if your debugger knows how long the list is. Open the part that you want to see. If a debugger sends more than 10,000 values at once, the last row says how many are left out.
 
+After a step, values that are not the same as before have a colored background. It is bright for a moment and stays until the next step.
+
+Hold Ctrl, or ⌘ on macOS, and click a value to open what it names: a page, a file with its line, or the code of a function if your debugger knows where it is. The Debug Console has the same links.
+
+Names that the program doesn't have itself, such as `[[Prototype]]`, are paler than the others.
+
 Some values run code when they are read. They show an eye. Click it to see the value.
 
 | Setting | What it does |

@@ -1,7 +1,7 @@
 // What the Debug Console shows of one session: the output of the program, the
 // answers to what the user typed, and the values inside of both.
 import { sourceFile, sourceInfo, sourceName } from './source.mjs';
-import { Lists, describe, remark, resolveLazy } from './values.mjs';
+import { Lists, describe, placeOf, remark, resolveLazy } from './values.mjs';
 
 const STREAMS = ['stderr', 'console'];
 const GROUPS = ['start', 'startCollapsed', 'end'];
@@ -32,7 +32,7 @@ export class ConsoleLines {
   }
 
   /** The line of the program that wrote something. */
-  #place({ source, line, column }) {
+  place({ source, line, column }) {
     if (!source || !line) return;
     const generated = sourceInfo(source, this.#session.id);
     const { computer } = this.#session;
@@ -45,11 +45,11 @@ export class ConsoleLines {
 
   /** The values inside of another one, or why there are none. */
   async #values(reference) {
-    const ask = (command, args) => this.#session.request(command, args);
+    const ask = (command, args) => this.#session.request(command, args), isStyled = this.#session.isStyled(false);
     try {
       const values = (await this.#lists.inside(reference)).map(value => resolveLazy(ask, value).catch(() => value));
       const real = this.#lists.learn(await Promise.all(values));
-      return real.map(value => ({ name: String(value.name ?? ''), ...describe(value) }));
+      return real.map(value => ({ name: String(value.name ?? ''), ...describe(value, isStyled) }));
     } catch (error) {
       return [{ name: '', ...describe(remark(error.message)) }];
     }
@@ -59,7 +59,7 @@ export class ConsoleLines {
     const { output, category, group, variablesReference } = body;
     const text = typeof output === 'string' ? output : '';
     const line = {
-      stream: STREAMS.includes(category) ? category : 'stdout', source: this.#place(body),
+      stream: STREAMS.includes(category) ? category : 'stdout', source: this.place(body),
       styled: this.#session.isStyled(true) || undefined,
     };
     if (category === 'important' && text) this.#send({ type: 'message', level: 'info', text });
@@ -72,10 +72,12 @@ export class ConsoleLines {
     this.#inOrder(async () => {
       const values = await inside;
       // The debugger often has a better text for a single value, with colors.
-      if (text && values.length < 2) return this.#publish({ text, reference: values[0]?.reference, ...line });
+      if (text && values.length < 2) {
+        return this.#publish({ text, reference: values[0]?.reference, location: values[0]?.location, ...line });
+      }
       line.styled = this.#session.isStyled(false) || undefined;
-      for (const { value, type, reference, evaluateName, failed } of values) {
-        this.#publish({ ...line, text: value, value: true, type, reference, expression: evaluateName, failed });
+      for (const { value, type, reference, evaluateName, failed, location } of values) {
+        this.#publish({ ...line, text: value, value: true, type, reference, location, expression: evaluateName, failed });
       }
     });
   }
@@ -88,7 +90,7 @@ export class ConsoleLines {
       const reply = await this.#session.request('evaluate', { expression, frameId, context: 'repl' });
       if (reply) this.#lists.learn([reply]);
       const { value, type, reference } = describe(reply ?? {});
-      line = { text: value, type, reference, styled: this.#session.isStyled(false) || undefined };
+      line = { text: value, type, reference, location: placeOf(reply ?? {}), styled: this.#session.isStyled(false) || undefined };
     } catch (error) {
       line = { text: error.message, failed: true };
     }

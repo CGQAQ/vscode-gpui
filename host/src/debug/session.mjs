@@ -7,6 +7,7 @@ import { exceptionInfo } from './exception-info.mjs';
 import { disassemble, readMemory } from './instructions.mjs';
 import { completionArgs, consoleItems, consoleTriggers } from './console.mjs';
 import { hostLanguage } from '../localization.mjs';
+import { Changes } from './changes.mjs';
 import { ConsoleLines } from './console-lines.mjs';
 import { Threads } from './threads.mjs';
 import { inlineScopes } from './inline-values.mjs';
@@ -64,6 +65,7 @@ export class Session {
   #localSources = new Map();
   #capabilities = {};
   #variables = new Map();
+  #changes = new Changes();
   #lists = new Lists((command, args) => this.request(command, args));
   #scopes = new Map();
   #watches = new Map();
@@ -283,6 +285,7 @@ export class Session {
       linesStartAt1: true, columnsStartAt1: true, pathFormat: 'path', supportsVariableType: true, supportsVariablePaging: true,
       supportsRunInTerminalRequest: true, supportsArgsCanBeInterpretedByShell: true, supportsStartDebuggingRequest: true,
       supportsMemoryReferences: true, supportsMemoryEvent: true, supportsInvalidatedEvent: true, supportsProgressReporting: true,
+      supportsANSIStyling: true,
     });
     this.#capabilities = capabilities ?? {};
     this.registerModes(this.#capabilities.breakpointModes);
@@ -678,6 +681,7 @@ export class Session {
     stop.levels = Math.max(PAGE_SIZE, this.#frames.length);
     this.#variables.clear();
     this.#lists.clear();
+    this.#changes.begin();
     this.#watches.clear();
     this.menus.begin();
     this.publish({ kind: 'stack', frames: this.#frames.map(frame => ({ ...frame, menu: this.menus.frame(frame) })), selected: id, context: this.context, more: this.#more, reveal, stopped, quiet,
@@ -702,7 +706,10 @@ export class Session {
     const { scopes = [] } = await this.request('scopes', { frameId: id });
     if (epoch !== this.#epoch) return;
     this.#lists.learn(scopes);
-    for (const { name, variablesReference, expensive } of scopes) this.#scopes.set(variablesReference, { name, variablesReference, expensive });
+    for (const [index, { name, variablesReference, expensive }] of scopes.entries()) {
+      this.#scopes.set(variablesReference, { name, variablesReference, expensive });
+      this.#changes.name(variablesReference, ['scope', name, index].join('\0'));
+    }
     this.publish({ kind: 'variables', parent: 0, items: scopes.map(scope => ({
       name: scope.name, value: '', reference: scope.variablesReference,
     })) });
@@ -759,7 +766,7 @@ export class Session {
       visible = this.#lists.learn(await Promise.all(visible.map(v => resolveLazy(this.#ask, v).catch(() => v))));
       if (epoch !== this.#epoch) return;
     }
-    this.#publishValues(reference, visible);
+    this.#publishValues(reference, this.#changes.inside(reference, visible));
   }
 
   #ask = (command, args) => this.request(command, args);
@@ -797,8 +804,9 @@ export class Session {
   #publishValues(reference, visible) {
     this.#variables.set(reference, visible);
     const readsMemory = this.#capabilities.supportsReadMemoryRequest;
+    const isStyled = this.isStyled(false);
     const items = visible.map(v => ({
-      name: v.name, ...describe(v), editable: !!this.#variableRequest(reference, v),
+      name: v.name, ...describe(v, isStyled), editable: !!this.#variableRequest(reference, v),
       menu: this.menus.variable(this, v, readsMemory), watchMenu: this.menus.watched(this, v, 'variable', readsMemory),
     }));
     if (this.focused()) this.visualizers.decorate(this, reference, items, visible, this.#thread,
@@ -853,15 +861,17 @@ export class Session {
 
   async watch({ context, expression }) {
     if (!context || context !== this.context || typeof expression !== 'string' || !expression.trim()) return;
-    const token = {};
+    const token = {}, path = ['watch', expression].join('\0');
     this.#watches.set(expression, token);
     let item;
     try {
-      const response = await resolveLazy(this.#ask,
+      const found = await resolveLazy(this.#ask,
         await this.request('evaluate', { expression, frameId: this.#frame, context: 'watch' }));
+      if (context !== this.context || this.#watches.get(expression) !== token) return;
+      const response = this.#changes.look(path, found);
       this.#lists.learn([response]);
       item = {
-        name: expression, ...describe({ ...response, evaluateName: undefined }), evaluated: true,
+        name: expression, ...describe({ ...response, evaluateName: undefined }, this.isStyled(false)), evaluated: true,
         editable: !!this.#capabilities.supportsSetExpression && !isReadOnly(response.presentationHint),
         watchMenu: this.menus.watched(this, response, 'expression', this.#capabilities.supportsReadMemoryRequest),
       };
@@ -870,6 +880,7 @@ export class Session {
       item = { name: expression, value: error.message, reference: 0, failed: true };
     }
     if (context !== this.context || this.#watches.get(expression) !== token) return;
+    if (item.failed) this.#changes.look(path, item);
     token.editable = item.editable;
     token.evaluated = item.evaluated;
     this.publish({ kind: 'watch', context, item });

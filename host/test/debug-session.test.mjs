@@ -228,6 +228,75 @@ test('a long list comes in parts, and a very long one in parts of parts', async 
   await f.h.stop();
 });
 
+test('values that are others than at the last stop are marked', async t => {
+  const box = (width, depth) => ({ 1: { names: ['box', 'same', 'same', 'late'], of: {
+    box: { value: 'Box', variablesReference: 2 + depth }, late: { value: String(width), presentationHint: { visibility: 'internal' } },
+  } }, [2 + depth]: { names: ['width', 'name'], of: { width: { value: width + '\x1b[0m' }, name: { value: 'long '.repeat(40) + width } } } });
+  const f = await fixture(t, [{ name: 'App', stops: true, can: { supportsANSIStyling: true }, scopes: { Locals: { variablesReference: 1 } }, lists: box(1, 0),
+    inside: { it: { result: 'one' } } }]);
+  await f.start();
+  let { context } = await f.update('stack');
+  const inside = async parent => (await f.update('variables', update => update.parent === parent)).items;
+  const marks = items => items.map(item => !!item.changed);
+  const watch = async () => {
+    f.send('watch', { expression: 'it', context });
+    return (await f.update('watch')).item;
+  };
+  const open = async parent => {
+    f.send('variables', { id: parent });
+    return inside(parent);
+  };
+  // Nothing is new at the first stop.
+  let locals = await inside(1);
+  assert.deepEqual(marks(locals), [false, false, false, false]);
+  assert.deepEqual(locals.map(item => [item.styled, item.quiet]), [[], [], [], [null, true]].map(([a, b]) => [a ?? undefined, b]));
+  const first = await open(2);
+  assert.deepEqual([marks(first), first[0].styled], [[false, false], true]);
+  assert.equal((await watch()).changed, undefined);
+  const step = async values => {
+    f.h.send({ type: 'command', id: 'session.become', args: [values] });
+    ({ context } = await f.update('stack'));
+    return inside(1);
+  };
+  // The numbers of values are others, and the names are not.
+  assert.deepEqual(marks(await step({ lists: box(2, 5), inside: { it: { result: 'two' } } })), [false, false, false, true]);
+  assert.deepEqual(marks(await open(7)), [true, true]);
+  assert.equal((await watch()).changed, true);
+  // Only what has changed since.
+  assert.equal((await watch()).changed, undefined);
+  assert.deepEqual(marks(await step({ lists: box(2, 0) })), [false, false, false, false]);
+  assert.deepEqual(marks(await open(2)), [false, false]);
+  await f.h.stop();
+});
+
+test('a value leads to its place in the program', async t => {
+  const f = await fixture(t, [{ name: 'App', stops: true, scopes: { Locals: { variablesReference: 1 } },
+    lists: { 1: { names: ['run', 'plain'], of: { run: { valueLocationReference: 8 }, plain: { valueLocationReference: 0 } } } },
+    inside: { run: { valueLocationReference: 9 } }, places: { 9: { source: { name: 'made.js', sourceReference: 3 }, line: 4 }, 10: {} } }]);
+  f.rows[0].places[8] = { source: { path: f.p.path }, line: 2, column: 5 };
+  f.write(f.rows);
+  await f.start();
+  await f.update('stack');
+  const { session, context } = await f.update('console', update => update.context);
+  const { items } = await f.update('variables', update => update.parent === 1);
+  assert.deepEqual(items.map(item => item.location), [8, undefined]);
+  f.send('locate', { id: 8 });
+  const { place } = await f.update('place');
+  assert.deepEqual([place.path, place.line, place.column], [f.p.path, 2, 5]);
+  f.send('repl', { expression: 'run', context });
+  const { location } = await f.update('output', update => update.value);
+  assert.equal(location, 9);
+  // This one is in a text that only the debugger has.
+  f.send('locate', { id: 9, session });
+  const { place: made } = await f.update('place');
+  assert.deepEqual([made.name, made.line, made.column, !!made.uri, made.path], ['made.js', 4, 1, true, undefined]);
+  f.send('locate', { id: 10 });
+  assert.equal((await f.h.next('message')).text, 'The debugger does not know this place.');
+  f.send('locate', { id: 9, session: 'gone' });
+  assert.match((await f.h.next('message')).text, /^No debugger available/);
+  await f.h.stop();
+});
+
 test('the long work of a debugger has a bar, then a message, and can be cancelled', async t => {
   const f = await fixture(t, [{ name: 'App', can: { supportsCancelRequest: true } }]);
   await f.start();

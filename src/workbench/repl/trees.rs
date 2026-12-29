@@ -128,6 +128,7 @@ impl Tree {
     }
 
     pub fn receive(&mut self, reference: i64, items: Vec<Variable>) {
+        let items = items.into_iter().map(Variable::settle).collect();
         self.values.insert(reference, items);
         self.arrange();
     }

@@ -861,6 +861,7 @@ export function createDebug({ ext, extensions, configuration, docs, computer = h
           items: [{ name: '', value: text, reference: 0, failed: true }] });
       }
       case 'openSource': return sources.openPrinted(event);
+      case 'locate': return sources.locate(event.session ? sessions.get(event.session) : active, event.id);
       case 'evaluate': {
         const session = active;
         if (!session) return;

@@ -2,7 +2,7 @@
 //! place that wrote it, or a value inside of it.
 use super::*;
 use crate::workbench::{
-    debug::links::Links,
+    debug::links::{Links, Target, fill},
     repl::{
         Tone,
         ansi::{Effect, Ink, Style},
@@ -32,7 +32,12 @@ fn ink(ink: Ink, surface: u32, cx: &App) -> Hsla {
 
 /// How a style looks. There is nothing here for text that blinks, and all of
 /// it has the same font and size.
-fn look(style: &Style, plain: Hsla, surface: u32, cx: &App) -> HighlightStyle {
+pub(in crate::workbench::view) fn look(
+    style: &Style,
+    plain: Hsla,
+    surface: u32,
+    cx: &App,
+) -> HighlightStyle {
     let ink = |color: Option<Ink>| color.map(|color| ink(color, surface, cx));
     let has = |effect| style.has(effect);
     let light = match (has(Effect::Hidden), has(Effect::Dim)) {
@@ -61,10 +66,37 @@ fn look(style: &Style, plain: Hsla, surface: u32, cx: &App) -> HighlightStyle {
     }
 }
 
+/// What the tip of a link says.
+pub(in crate::workbench::view) fn link_tip() -> String {
+    let key = if cfg!(target_os = "macos") {
+        "Cmd"
+    } else {
+        "Ctrl"
+    };
+    format!("{key} + click to follow link")
+}
+
 /// The name of the file and the line, as in Code - OSS.
 pub(super) fn place_label(place: &Place) -> String {
     let name = place.name.rsplit(['/', '\\']).next().unwrap_or_default();
     format!("{name}:{}", place.line)
+}
+
+/// Links open with the key that also opens them in the terminal.
+pub(in crate::workbench::view) fn linked(
+    id: gpui::ElementId,
+    words: StyledText,
+    links: &Rc<Links>,
+    cx: &mut Context<Workbench>,
+) -> InteractiveText {
+    let ranges = links.iter().map(|(range, _)| range.clone()).collect();
+    let (app, targets) = (cx.weak_entity(), links.clone());
+    InteractiveText::new(id, words).on_click(ranges, move |at, w, cx| {
+        if w.modifiers().secondary(cx) {
+            let target = &targets[at].1;
+            let _ = app.update(cx, |app, cx| app.open_debug_link(target, w, cx));
+        }
+    })
 }
 
 impl Workbench {
@@ -100,10 +132,14 @@ impl Workbench {
             ..HighlightStyle::default()
         };
         let links = line.links.get().cloned().unwrap_or_else(|| {
-            let (links, all) = match line.tone {
+            let (mut links, all) = match line.tone {
                 Tone::Typed | Tone::Note => (Links::new(), true),
                 _ => self.debug_links(text),
             };
+            if let Some((session, id)) = &line.leads {
+                let target = Target::Value(Some(session.clone()), *id);
+                links = fill(&links, text.len(), &target);
+            }
             let links = Rc::new(links);
             if all {
                 let _ = line.links.set(links.clone());
@@ -125,24 +161,12 @@ impl Workbench {
         if links.is_empty() {
             return holder.child(words).into_any_element();
         }
-        let ranges: Vec<_> = links.iter().map(|(range, _)| range.clone()).collect();
-        let (app, targets, spots) = (cx.weak_entity(), links.clone(), ranges.clone());
-        let words = InteractiveText::new(("console-text", id), words)
-            .on_click(ranges, move |at, w, cx| {
-                if w.modifiers().secondary(cx) {
-                    let target = &targets[at].1;
-                    let _ = app.update(cx, |app, cx| app.open_debug_link(target, w, cx));
-                }
-            })
-            .tooltip(move |at, w, cx| {
-                let key = if cfg!(target_os = "macos") {
-                    "Cmd"
-                } else {
-                    "Ctrl"
-                };
-                let tip = Tooltip::new(format!("{key} + click to follow link"));
-                (spots.iter().any(|range| range.contains(&at))).then(|| tip.build(w, cx))
-            });
+        let spots: Vec<_> = links.iter().map(|(range, _)| range.clone()).collect();
+        let words = linked(("console-text", id).into(), words, &links, cx);
+        let words = words.tooltip(move |at, w, cx| {
+            let tip = Tooltip::new(link_tip());
+            (spots.iter().any(|range| range.contains(&at))).then(|| tip.build(w, cx))
+        });
         holder.child(words).into_any_element()
     }
 

@@ -135,6 +135,10 @@ pub(super) struct Debugger {
     pub known: std::cell::RefCell<there::Known>,
     pub values: values::Tree,
     pub watch: values::Tree,
+    /// The links in the texts of values, since the last step.
+    value_links: std::cell::RefCell<HashMap<String, Rc<links::Links>>>,
+    /// When the values got new, and how often.
+    pub renewed: (Option<std::time::Instant>, u64),
     /// The list of values that a command without a target means.
     pub last_pane: values::Pane,
     pub stack: list::List<stack::StackRow>,
@@ -817,6 +821,7 @@ impl Workbench {
                 self.refresh_watches();
             }
             Update::Watch { context, item } => {
+                let item = item.settle();
                 if self.debug.context.as_ref() == Some(&context) {
                     self.watched(&item, cx);
                 }
@@ -828,6 +833,7 @@ impl Workbench {
                 return self.reopen_values();
             }
             Update::AddWatch { expression } => return self.watch_text(&expression, window, cx),
+            Update::Place { place } => return self.open_console_place(&place, window, cx),
             Update::Copy { text } => return self.copy_text(text, cx),
             Update::Output {
                 session,

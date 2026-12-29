@@ -59,6 +59,8 @@ impl Debugger {
         self.context = None;
         self.variables.clear();
         self.asked.clear();
+        self.value_links.borrow_mut().clear();
+        self.renewed = (Some(std::time::Instant::now()), self.renewed.1 + 1);
         for item in &mut self.watches {
             *item = Variable::pending(std::mem::take(&mut item.name));
         }
