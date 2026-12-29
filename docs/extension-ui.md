@@ -51,6 +51,18 @@ Right-click a page to cut, copy or paste. Extensions can add their own entries f
 
 An extension can also show a file in an editor of its own. If it can do that, **Go to Symbol in Editor**, **Go to Line** and the breadcrumbs work there too.
 
+### Pages on Linux
+
+On Linux, a browser on your computer draws the pages: Chromium, Google Chrome, Microsoft Edge, Brave, Vivaldi, or another one made of Chromium. Firefox can't do it. This also counts for the Markdown preview, outputs of notebooks, PDF files, sound and videos.
+
+The browser has no window of its own. It also has a profile of its own, which goes away with the last page. So pages don't see your cookies and history, and your browser doesn't see the pages.
+
+If there is no such browser, a page says so. Install one, and choose **Try Again** in the page. To use a certain browser, set `CODE_GPUI_BROWSER` to the path of its program before you start Code GPUI.
+
+- Screen readers can't read these pages.
+- The tools for developers don't open for them.
+- We have only tried this with Microsoft Edge on Windows. If a page stays empty on your computer, [tell us](../CONTRIBUTING.md) which system and browser you have.
+
 ## Use the status bar
 
 Entries of extensions have icons between their words, and tooltips with links. Some are there before their extension runs. A click starts it.

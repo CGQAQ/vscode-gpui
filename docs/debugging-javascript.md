@@ -126,7 +126,7 @@ A snapshot lists the kinds of objects. **Shallow Size** is what the objects take
 
 Expand a kind to see its objects, the biggest first, and an object to see what it holds. To find out why an object is still there, choose **Objects show what holds them** above the table.
 
-Snapshots of up to 512 MB open. On Linux there are no pages of extensions, so profiles are taken and saved there, but open as text.
+Snapshots of up to 512 MB open. On Linux, profiles need a [browser that draws pages](extension-ui.md#pages-on-linux).
 
 ## What is missing
 

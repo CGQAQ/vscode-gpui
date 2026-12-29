@@ -246,32 +246,29 @@ pub(super) async fn exercise(
 
     // The command of a container opens it, and closes the panel again.
     execute(cx, PAGE);
-    #[cfg(any(target_os = "macos", windows))]
-    {
-        wait_for!(|app: &Workbench, _: &App| {
-            app.on_screen("page.view") && app.view_page("page.view").is_some()
-        });
-        draw(cx, "panel-containers-page");
-        assert_eq!(open(cx), "page.view");
-        assert!(panel_focused(cx));
-        execute(cx, "wide.count");
-        wait_for!(|app: &Workbench, _: &App| app.stack_badge(&app.stack_of("page.view")) == 1);
-        execute(cx, PAGE);
-        wait_for!(|app: &Workbench, _: &App| !app.bottom_visible);
-        // The page can come back with and without the keyboard.
-        execute(cx, "page.showQuietly");
-        wait_for!(|app: &Workbench, _: &App| app.on_screen("page.view"));
-        draw(cx, "");
-        assert!(!panel_focused(cx));
-        execute(cx, "page.show");
-        for _ in 0..200 {
-            if panel_focused(cx) {
-                break;
-            }
-            (cx.background_executor().timer(Duration::from_millis(25))).await;
+    wait_for!(|app: &Workbench, _: &App| {
+        app.on_screen("page.view") && app.view_page("page.view").is_some()
+    });
+    draw(cx, "panel-containers-page");
+    assert_eq!(open(cx), "page.view");
+    assert!(panel_focused(cx));
+    execute(cx, "wide.count");
+    wait_for!(|app: &Workbench, _: &App| app.stack_badge(&app.stack_of("page.view")) == 1);
+    execute(cx, PAGE);
+    wait_for!(|app: &Workbench, _: &App| !app.bottom_visible);
+    // The page can come back with and without the keyboard.
+    execute(cx, "page.showQuietly");
+    wait_for!(|app: &Workbench, _: &App| app.on_screen("page.view"));
+    draw(cx, "");
+    assert!(!panel_focused(cx));
+    execute(cx, "page.show");
+    for _ in 0..200 {
+        if panel_focused(cx) {
+            break;
         }
-        assert!(panel_focused(cx));
+        (cx.background_executor().timer(Duration::from_millis(25))).await;
     }
+    assert!(panel_focused(cx));
 
     // A condition brings a container and takes it away.
     execute(cx, "wide.later");

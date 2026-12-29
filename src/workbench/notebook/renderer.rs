@@ -20,10 +20,10 @@ const BUILT_IN: &str = "vscode.builtin-renderer";
 
 fn html(built_in: bool) -> String {
     let script = include_str!("renderer.js");
-    let origin = if cfg!(windows) {
-        "https://vscode-resource.local"
-    } else {
+    let origin = if cfg!(target_os = "macos") {
         "vscode-resource:"
+    } else {
+        "https://vscode-resource.local"
     };
     let policy = if built_in {
         format!(
@@ -129,7 +129,6 @@ pub(super) struct Browser {
     /// The settings and fonts that the page knows.
     look: Value,
     /// The editor that shows it.
-    #[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
     view: String,
     _receive: Task<()>,
     _focus: Subscription,
@@ -148,7 +147,6 @@ impl Browser {
     }
 
     /// Show the page in a window, with what is in it.
-    #[cfg(any(target_os = "macos", windows))]
     fn enter(
         &mut self,
         app: &WeakEntity<Workbench>,
@@ -214,7 +212,7 @@ impl Browser {
         Workbench::watch_output_files(&panel, info.token.clone(), cx);
         #[cfg(target_os = "macos")]
         panel.reserve::<Cmd>();
-        #[cfg(windows)]
+        #[cfg(not(target_os = "macos"))]
         panel.reserve_history();
         let preloads: Vec<_> = info
             .preloads
@@ -665,7 +663,6 @@ impl Notebook {
 
     /// Show the pages with outputs in a window. The one with a tab of its own
     /// goes `alone`.
-    #[cfg(any(target_os = "macos", windows))]
     pub(in crate::workbench) fn enter(
         &mut self,
         alone: bool,

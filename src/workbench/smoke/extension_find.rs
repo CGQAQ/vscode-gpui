@@ -176,7 +176,6 @@ pub(super) async fn exercise(
     assert_eq!(state(cx), None);
 
     // A page loads again and still knows what it has saved.
-    #[cfg(any(windows, target_os = "macos"))]
     {
         fn loaded(app: &Workbench, count: usize) -> bool {
             let mut channels = app.channels.items.values();

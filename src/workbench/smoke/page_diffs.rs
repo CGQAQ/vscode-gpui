@@ -121,7 +121,7 @@ pub(super) async fn exercise(
         }};
     }
     let picture = async |cx: &mut AsyncApp, side: usize, name: &str| {
-        #[cfg(windows)]
+        #[cfg(drawn_pages)]
         {
             let (tell, told) = async_channel::bounded(1);
             let path = format!("target/smoke/{name}-page.png");

@@ -23,7 +23,7 @@ impl Workbench {
         cx.notify();
     }
 
-    #[cfg(all(feature = "smoke", windows))]
+    #[cfg(all(drawn_pages, feature = "smoke"))]
     pub(in crate::workbench) fn has_large_video(&self) -> bool {
         self.auxiliary
             .windows

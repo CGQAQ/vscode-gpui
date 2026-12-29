@@ -164,8 +164,7 @@ pub(super) async fn run(
                 [page, (f32::from(w.viewport_size().width) - 300.) / 2.]
             })
             .unwrap();
-        // Linux has no pages.
-        if (page - expected).abs() < 4. || cfg!(target_os = "linux") {
+        if (page - expected).abs() < 4. {
             break;
         }
         assert!(turn < 300, "page {page} instead of {expected}");

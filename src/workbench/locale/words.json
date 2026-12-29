@@ -1608,6 +1608,7 @@
 "Continue":[[375,"continue"],[568,"miContinue"],[571,"continueDebug"],[585,"continue"]],
 "Continue Extension Bisect":[[1047,"title.isBad"]],
 "Continue process":[[967,"SIGCONT"]],
+"Control":[[16,"ctrlKey.long"]],
 "Convert Indentation to Spaces":[[75,"indentationToSpaces"],[755,"convertIndentationToSpaces"]],
 "Convert Indentation to Tabs":[[75,"indentationToTabs"],[755,"convertIndentationToTabs"]],
 "Copied":[[1,"copyButton.copied"],[386,"interactive.copyItem.copied"],[386,"interactive.copyItem.copiedAriaLabel"],[433,"copiedPluginPath"]],

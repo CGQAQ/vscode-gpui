@@ -12,7 +12,7 @@ use crate::{
     disk,
     document::Stamp,
     remote, theme,
-    webview::{Far, Offline, Panel, far_address, file_address},
+    webview::{Far, Offline, Panel, far_address, file_address, shows_files},
     workbench::bound::{Here as _, UpdateHere as _},
 };
 use gpui::{
@@ -180,12 +180,10 @@ impl EventEmitter<Event> for Player {}
 
 impl Focusable for Player {
     fn focus_handle(&self, cx: &App) -> FocusHandle {
-        #[cfg(any(target_os = "macos", windows))]
-        if let Some(panel) = &self.panel {
-            return panel.focus_handle(cx);
+        match &self.panel {
+            Some(panel) => panel.focus_handle(cx),
+            None => self.focus.clone(),
         }
-        let _ = cx;
-        self.focus.clone()
     }
 }
 
@@ -256,7 +254,6 @@ impl Player {
     }
 
     /// Tell the page whether it is above the editors, where Escape leaves it.
-    #[cfg(any(target_os = "macos", windows))]
     pub fn tell_size(&self, large: bool) {
         if let Some(panel) = self.panel.as_ref().filter(|_| self.options.grows) {
             let _ = panel.post_message(&json!({"large": large}));
@@ -310,7 +307,6 @@ impl Player {
         let entered = self.panel.as_mut().map(|panel| panel.enter(w, cx));
         self.window = Some(here);
         // It was large only in the other window.
-        #[cfg(any(target_os = "macos", windows))]
         self.tell_size(false);
         if let Some(Err(error)) = entered {
             self.trouble = Some(error.to_string().into());
@@ -474,9 +470,8 @@ impl Player {
             (Some(html), None) => self.open(&html, w, cx),
             (None, _) => Err(anyhow::anyhow!(failure(self.options.kind))),
         };
-        #[cfg(target_os = "macos")]
         let shown = shown.and_then(|()| match &self.panel {
-            Some(panel) if pdf => {
+            Some(panel) if pdf && shows_files() => {
                 let address = address(&self.path, self.version);
                 panel.show_file(&address.map(|(_, address)| address).unwrap_or_default())
             }
@@ -644,9 +639,9 @@ fn address(path: &Path, version: u64) -> Option<(&'static str, String)> {
 
 fn page(path: &Path, options: Options, version: u64, list: bool) -> Option<String> {
     let (origin, address) = address(path, version)?;
-    // WebKit can look for text only in a file that is a page of its own. This
+    // Other browsers than WebView2 need a file that is a page of its own. This
     // page is there until the file comes.
-    if cfg!(target_os = "macos") && options.kind == Kind::Pdf {
+    if shows_files() && options.kind == Kind::Pdf {
         return Some("<!DOCTYPE html>".into());
     }
     // The address of a file has no quotes or angle brackets.
@@ -749,20 +744,14 @@ mod tests {
         assert_eq!(Found::read(&path, Kind::Pdf).pdf, (false, false));
     }
 
-    #[cfg(any(target_os = "macos", windows))]
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(windows)]
     #[test]
     fn a_pdf_page_has_no_scripts() {
-        let path = if cfg!(windows) {
-            "C:/a/b.pdf"
-        } else {
-            "/a/b.pdf"
-        };
         let options = Options {
             kind: Kind::Pdf,
             ..Default::default()
         };
-        let html = page(Path::new(path), options, 3, true).unwrap();
+        let html = page(Path::new("C:/a/b.pdf"), options, 3, true).unwrap();
         assert!(html.contains("/a/b.pdf?version=3\"></iframe>"), "{html}");
         assert!(!html.contains("script"));
         for left in ["NONCE", "ORIGIN", "SOURCE"] {
@@ -770,7 +759,6 @@ mod tests {
         }
     }
 
-    #[cfg(any(target_os = "macos", windows))]
     #[test]
     fn pages_only_get_their_file() {
         let path = if cfg!(windows) {
@@ -812,7 +800,6 @@ mod tests {
         assert!(page(Path::new("a.mp3"), options, 1, false).is_none());
     }
 
-    #[cfg(any(target_os = "macos", windows))]
     #[test]
     fn pages_only_get_their_files_of_another_computer() {
         let path = remote::path("test+box", "/a & b/my \"clip\"#1.mp4").unwrap();

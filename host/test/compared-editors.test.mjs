@@ -5,7 +5,6 @@ import { test } from 'node:test';
 import { fileUri, launch, project } from './helpers.mjs';
 import { gitWindow } from './git-window.mjs';
 
-const pages = { skip: process.platform === 'linux' && 'Linux has no view for web pages' };
 
 const extension = resolve('test/sheets-fixture');
 
@@ -59,7 +58,7 @@ async function dirty(h, id) {
   }
 }
 
-test('vscode.diff asks for the editor of an extension that wants to compare', pages, async t => {
+test('vscode.diff asks for the editor of an extension that wants to compare', async t => {
   const { h, path, original, modified } = await setup(t, 'a.sheet', 'new');
   const types = (await h.next('editorTypes')).types.filter(type => type.from === 'Sheets');
   assert.deepEqual(types.map(type => type.compares), [3, 0, 3]);
@@ -87,7 +86,7 @@ test('both sides have a page, and the texts go with the comparison', async t => 
   await h.stop();
 });
 
-test('contents that are no text open in an editor that only an extension has', pages, async t => {
+test('contents that are no text open in an editor that only an extension has', async t => {
   const { h, path, original, modified } = await setup(t, 'a.grid', Uint8Array.of(0, 4));
   h.send({ type: 'command', id: 'vscode.diff', args: [past('/a.grid'), local(path)] });
   const diff = await h.next('customDiff');
@@ -126,7 +125,7 @@ test('a side that cannot be shown says why, and the other one stays', async t =>
   await h.stop();
 });
 
-test('settings choose the editor of comparisons', pages, async t => {
+test('settings choose the editor of comparisons', async t => {
   const { h, path } = await setup(t, 'a.sheet', 'new', {
     'workbench.diffEditorAssociations': { '*.big.sheet': 'default', '*': 'sheets.none', '*.one': 'sheets.grid' },
     'workbench.editorAssociations': { '*.two': 'sheets.text', '*.three': 'sheets.grid' },

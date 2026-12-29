@@ -1,6 +1,6 @@
 # PDF files
 
-PDF files open in the viewer of the system. On Windows this is the one of WebView2. Its bar has buttons for the outline, the zoom, the page, the rotation and two pages side by side. On macOS it is the one of WebKit, which shows its buttons when you move the mouse over the end of the page. Right-click the document there for the zoom and two pages side by side. Click in the document to scroll it with the keys. The viewer asks for the password of a protected file.
+PDF files open in the viewer of the system. On Windows this is the one of WebView2. Its bar has buttons for the outline, the zoom, the page, the rotation and two pages side by side. On macOS it is the one of WebKit, which shows its buttons when you move the mouse over the end of the page. Right-click the document there for the zoom and two pages side by side. Click in the document to scroll it with the keys. The viewer asks for the password of a protected file. On Linux it is the viewer of an [installed browser](extension-ui.md#pages-on-linux).
 
 Code GPUI shows the file again when another program has changed it, and waits until the file is complete. It then starts at the first page.
 
@@ -10,7 +10,7 @@ Code GPUI shows the file again when another program has changed it, and waits un
 
 `F3` and `Shift+F3` go to the next and the previous match of the last text without the input. On macOS these are `⌘G` and `⇧⌘G`.
 
-On macOS only the current match is marked, and nothing says how many there are.
+On macOS only the current match is marked, and nothing says how many there are. On Linux you can't look for text yet.
 
 ## Copies and text
 

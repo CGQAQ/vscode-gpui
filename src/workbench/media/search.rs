@@ -72,7 +72,8 @@ impl Workbench {
 
     /// The command palette lists these for a PDF file.
     pub(in crate::workbench) fn pdf_command_listed(&self, id: &str, cx: &gpui::App) -> bool {
-        let finds = cfg!(any(target_os = "macos", windows));
+        // A browser without a window has no search for its documents.
+        let finds = cfg!(target_os = "macos") || cfg!(windows) && !crate::webview::shows_files();
         !handles(id) || self.active_pdf(cx).is_some() && (finds || id == SAVE_AS)
     }
 

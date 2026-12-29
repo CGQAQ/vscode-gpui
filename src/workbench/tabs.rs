@@ -440,7 +440,6 @@ impl Workbench {
         let focus = w.focused(cx).filter(|_| {
             placement.preserve_focus
                 && !self.tabs.get(previous).is_some_and(|tab| {
-                    #[cfg(any(target_os = "macos", windows))]
                     if let Some(pane) = tab.pane() {
                         return pane.panel.focus_handle(cx).is_focused(w);
                     }

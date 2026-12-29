@@ -2114,6 +2114,13 @@ impl Workbench {
                     };
                     pane.follow(cx.weak_entity(), window, cx);
                     pane.offer_find();
+                    // The new page gets the keyboard if the old one had it.
+                    let old = side.map(|ix| &self.views[ix]);
+                    let old = old.or_else(|| self.tabs[tab?].pane());
+                    let had = old.is_some_and(|pane| {
+                        pane.panel.focus_handle(cx).is_focused(window)
+                    });
+                    let focus = pane.panel.focus_handle(cx);
                     if let Some(ix) = side {
                         self.views[ix] = pane;
                     } else if let Some(ix) = tab {
@@ -2133,6 +2140,9 @@ impl Workbench {
                     } else {
                         self.tabs.push(Tab::Web(Box::new(pane)));
                         self.place_tab(self.tabs.len() - 1, placement, window, cx);
+                    }
+                    if had {
+                        window.focus(&focus, cx);
                     }
                 }
             }

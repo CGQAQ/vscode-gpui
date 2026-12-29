@@ -31,10 +31,8 @@ pub(super) fn configure(pane: &WebPane) {
         pane.panel.reserve::<Undo>();
         pane.panel.reserve::<Redo>();
     }
-    #[cfg(windows)]
+    #[cfg(not(target_os = "macos"))]
     pane.panel.reserve_history();
-    #[cfg(not(any(target_os = "macos", windows)))]
-    let _ = pane;
 }
 
 impl Tab {
@@ -230,11 +228,6 @@ impl Workbench {
         }
     }
 
-    // Linux has no pages, so nobody gets to the end of this there.
-    #[cfg_attr(
-        not(any(target_os = "macos", windows)),
-        allow(unreachable_code, unused_mut, unused_variables)
-    )]
     pub(super) fn attach_custom(
         &mut self,
         pane: WebPane,

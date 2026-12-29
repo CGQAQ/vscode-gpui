@@ -12,6 +12,8 @@ While the window serves a screen reader, the status bar shows **Screen Reader Op
 
 A screen reader finds names for the tabs, the side bars, the panel, the menus, the status bar and its items, buttons, links, notifications, pictures and terminals. In lists it reads the row at the cursor, with its place, its level and whether it is open: in the menus at the top, in the views of the side bars and the panel, in views of extensions, in the list of terminals, in the notification center, in settings and keyboard shortcuts, in breadcrumbs, in the places of a peek, in the steps of a [walkthrough](welcome.md), and in the processes, instructions and bytes of the [debugger](debugging.md) and of the Process Explorer. In a notebook it reads the chosen cell with its first line, and outputs are shown in [a form that can be read](notebooks.md#outputs) if they have one. A tab also says that the file is modified, pinned or a preview, and in which group it is.
 
+On Linux, a screen reader finds nothing in the [pages of extensions](extension-ui.md#pages-on-linux) and in the preview of Markdown.
+
 Some lists leave the keyboard in a text: the Command Palette and other lists of choices, and suggestions, also those of a terminal, of the debug console and of the address bar of a browser tab. There the window itself says the chosen row, such as `walk, function, 1 of 2`. It does the same for the line at the cursor of a comparison, such as `let a = 2;, line 4, added`, for the chosen comment between the lines, and for the matches when you replace in files.
 
 Rows of buttons are toolbars with a name, such as `Explorer actions`. A row of buttons is [one stop for Tab](window.md), and so are the [buttons of the chosen row](lists.md#use-the-buttons-of-a-row) of a list.

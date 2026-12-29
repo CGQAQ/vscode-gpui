@@ -2,7 +2,7 @@
 //! bar, hints with hovers and links, the middle button, lines around the
 //! cursor. Then other editors for a comparison, and one that comes back.
 use super::{hovers_probe::says, *};
-use crate::workbench::{browsers, media::Kind};
+use crate::workbench::media::Kind;
 use gpui::{
     AsyncApp, InputEvent, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
     Pixels, PlatformInput, Point, point,
@@ -505,27 +505,25 @@ pub(super) async fn exercise(
     wait_for!(|app: &Workbench, _: &App| shown(app) == "text");
 
     // An extension compares its files in pages.
-    if browsers::HERE {
-        compare(cx, "a.sheet", "b.sheet");
-        wait_for!(|app: &Workbench, _: &App| shown(app) == "pages");
-        run(cx, "openWith");
-        assert_eq!(
-            rows(cx)[..2],
-            [
-                row("Text Editor", ""),
-                row("Sheet - Sheets", "Active and Default")
-            ]
-        );
-        choose(cx, "Text Editor");
-        wait_for!(|app: &Workbench, _: &App| shown(app) == "text");
-        draw(cx, "compared-sheet-text");
-        run(cx, "openWith");
-        choose(cx, "Sheet - Sheets");
-        wait_for!(|app: &Workbench, _: &App| {
-            let ix = app.front_index();
-            shown(app) == "pages" && app.pages_in(ix).iter().all(Option::is_some)
-        });
-    }
+    compare(cx, "a.sheet", "b.sheet");
+    wait_for!(|app: &Workbench, _: &App| shown(app) == "pages");
+    run(cx, "openWith");
+    assert_eq!(
+        rows(cx)[..2],
+        [
+            row("Text Editor", ""),
+            row("Sheet - Sheets", "Active and Default")
+        ]
+    );
+    choose(cx, "Text Editor");
+    wait_for!(|app: &Workbench, _: &App| shown(app) == "text");
+    draw(cx, "compared-sheet-text");
+    run(cx, "openWith");
+    choose(cx, "Sheet - Sheets");
+    wait_for!(|app: &Workbench, _: &App| {
+        let ix = app.front_index();
+        shown(app) == "pages" && app.pages_in(ix).iter().all(Option::is_some)
+    });
     println!(
         "Verified comparisons to read: marks of a name and beside the scroll bar, hints with hovers and links, the middle button, lines around the cursor, other editors for a comparison, and closed ones that come back."
     );

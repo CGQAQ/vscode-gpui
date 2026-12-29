@@ -2,7 +2,6 @@
 // Must agree with the window, which decides the same for its own comparisons
 // in `src/workbench/custom/choice.rs`.
 import { comparedRank, comparesImages, isShown, matches } from './custom-editors.mjs';
-import { hasTabs } from './uri-openers.mjs';
 
 const rules = 'workbench.editorAssociations';
 
@@ -38,8 +37,6 @@ function choose(editors, settings, uri, binary) {
  * the modified file is better than none.
  */
 export function comparingEditor({ editors, settings, original, modified, binary }) {
-  // Linux has no view for web pages.
-  if (!hasTabs) return;
   const id = choose(editors, settings, modified, binary);
   return binary || !original || !id || choose(editors, settings, original) === id ? id : undefined;
 }

@@ -177,7 +177,7 @@ pub(super) async fn exercise(
     wait_for!(|app: &Workbench, cx: &App| player(app, cx)
         .is_some_and(|player| player.read(cx).panel().is_some()));
     draw(cx, "remote-media-pdf");
-    #[cfg(windows)]
+    #[cfg(drawn_pages)]
     for (color, name) in [
         (pdf_probe::BLUE, "remote-media-pdf"),
         (pdf_probe::GREEN, "remote-media-pdf-again"),

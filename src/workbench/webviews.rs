@@ -144,7 +144,7 @@ impl WebPane {
 
     /// Without this the page keeps the keys of find for itself.
     pub(super) fn offer_find(&self) {
-        #[cfg(windows)]
+        #[cfg(not(target_os = "macos"))]
         if self.searchable {
             self.panel.reserve_find(self.shown_find().is_some());
         }

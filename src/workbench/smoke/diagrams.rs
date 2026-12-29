@@ -170,7 +170,7 @@ pub(super) async fn exercise(
             "document.querySelector('svg').textContent.includes('Good?')",
         )
         .await;
-    #[cfg(windows)]
+    #[cfg(drawn_pages)]
     {
         let scale = "+/scale\\(([\\d.]+)\\)/.exec(document.querySelector('.mermaid-content, .mermaid-wrapper > div').style.transform)?.[1]";
         alone
@@ -203,7 +203,7 @@ pub(super) async fn exercise(
         .await;
     side.until(cx, "[...document.querySelectorAll('.mermaid svg')].every(it => it.getBoundingClientRect().height > 60)").await;
     draw(cx, "diagrams-preview");
-    #[cfg(windows)]
+    #[cfg(drawn_pages)]
     {
         for part in 0..3 {
             side.until(cx, &format!("(scrollTo(0, {part} * 700), true)"))

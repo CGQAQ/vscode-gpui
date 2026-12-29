@@ -41,7 +41,7 @@ impl Page<'_> {
         })
     }
 
-    async fn ask(&self, cx: &mut AsyncApp, js: &str) -> Value {
+    pub async fn ask(&self, cx: &mut AsyncApp, js: &str) -> Value {
         let (tx, rx) = async_channel::bounded(1);
         self.with(cx, |pane| {
             let answer = move |text| {
@@ -65,13 +65,13 @@ impl Page<'_> {
         panic!("{js}: {}", self.ask(cx, text).await);
     }
 
-    #[cfg(windows)]
+    #[cfg(drawn_pages)]
     async fn devtools(&self, cx: &mut AsyncApp, method: &str, params: Value) -> Value {
         let reply = self.with(cx, |pane| pane.panel.devtools(method, &params).unwrap());
         serde_json::from_str(&reply.recv().await.unwrap()).unwrap()
     }
 
-    #[cfg(windows)]
+    #[cfg(drawn_pages)]
     pub async fn picture(&self, cx: &mut AsyncApp, name: &str) {
         use base64::Engine;
         let shot = self.devtools(cx, "Page.captureScreenshot", json!({})).await;
@@ -81,12 +81,12 @@ impl Page<'_> {
         fs::write(format!("target/smoke/{name}.png"), bytes).unwrap();
     }
 
-    #[cfg(windows)]
+    #[cfg(drawn_pages)]
     pub async fn click(&self, cx: &mut AsyncApp, element: &str, count: usize) {
         self.press(cx, element, "left", count).await;
     }
 
-    #[cfg(windows)]
+    #[cfg(drawn_pages)]
     async fn press(&self, cx: &mut AsyncApp, element: &str, button: &str, count: usize) {
         let place = format!(
             "(() => {{ const at = {element}.getBoundingClientRect(); return [at.x + Math.min(4, at.width / 2), at.y + at.height / 2]; }})()"
@@ -101,7 +101,7 @@ impl Page<'_> {
         }
     }
 
-    #[cfg(windows)]
+    #[cfg(drawn_pages)]
     pub async fn menu(&self, cx: &mut AsyncApp, element: &str) -> menus::Shown {
         let view = self.view;
         view.update(cx, |app, _| app.contributions.shown = None);
@@ -152,7 +152,7 @@ pub(super) async fn exercise(
         });
         draw(cx, "");
     };
-    #[cfg(windows)]
+    #[cfg(drawn_pages)]
     let line = |app: &Workbench| {
         let doc = app.tabs.get(app.active).and_then(Tab::doc);
         doc.map(|doc| doc.selection.1.line)
@@ -210,7 +210,7 @@ pub(super) async fn exercise(
     )
     .await;
     draw(cx, "markdown-preview-side");
-    #[cfg(windows)]
+    #[cfg(drawn_pages)]
     side.picture(cx, "markdown-preview-page").await;
     let icon = |app: &Workbench, _: &App| {
         let pane = &app.tabs[app.panel_index(&side.id).unwrap()].pane().unwrap();
@@ -271,7 +271,7 @@ pub(super) async fn exercise(
     )
     .await;
 
-    #[cfg(windows)]
+    #[cfg(drawn_pages)]
     {
         // A double click opens the source at that line.
         let third = guide()
@@ -331,7 +331,7 @@ pub(super) async fn exercise(
         choose(cx, &items[1].1);
         wait_for!(|a: &Workbench, _: &App| a.image_index(&dot).is_some());
         draw(cx, "markdown-preview-image");
-        assert!(view.read_with(cx, |app, _| app.toast.is_none()));
+        view.read_with(cx, |app, _| assert_eq!(app.toast, None));
         key(cx, "cmd-w");
         wait_for!(|a: &Workbench, _: &App| a.image_index(&dot).is_none());
     }
@@ -356,7 +356,7 @@ pub(super) async fn exercise(
     }
     wait_for!(|a: &Workbench, _: &App| find(a) == Some(true));
     draw(cx, "markdown-preview-find");
-    #[cfg(windows)]
+    #[cfg(drawn_pages)]
     side.picture(cx, "markdown-preview-found").await;
     key(cx, "z");
     wait_for!(|a: &Workbench, _: &App| find(a) == Some(false));

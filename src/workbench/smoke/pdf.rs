@@ -71,7 +71,7 @@ fn active<'a>(app: &'a Workbench, cx: &'a App) -> Option<&'a Entity<Player>> {
 }
 
 /// Pictures of the window leave out what the page looks like.
-#[cfg(windows)]
+#[cfg(drawn_pages)]
 pub(super) mod page {
     use super::*;
     use image::RgbaImage;
@@ -140,7 +140,7 @@ pub(super) async fn exercise(
     cx: &mut AsyncApp,
     root: &Path,
     draw: impl Fn(&mut AsyncApp, &str),
-    #[cfg_attr(target_os = "linux", allow(unused_variables))] key: impl Fn(&mut AsyncApp, &'static str),
+    key: impl Fn(&mut AsyncApp, &'static str),
 ) {
     let root = &workspace::canonicalize(root).unwrap();
     let path = root.join("book.pdf");
@@ -161,6 +161,7 @@ pub(super) async fn exercise(
         draw(cx, "");
     };
 
+    let finds = !cfg!(target_os = "linux") && !(cfg!(windows) && crate::webview::shows_files());
     open(cx, &path);
     view.read_with(cx, |app, cx| {
         let Some(Tab::Image(tab)) = app.tabs.get(app.active) else {
@@ -172,14 +173,14 @@ pub(super) async fn exercise(
             Some("vscode.pdfPreview")
         );
         assert!(app.pdf_command_listed(search::SAVE_AS, cx));
-        assert!(app.pdf_command_listed(search::FIND, cx));
+        assert_eq!(app.pdf_command_listed(search::FIND, cx), finds);
         assert!(!app.image_command_listed(media::ZOOM_IN, cx));
     });
     wait_until!(view, cx, |app: &Workbench, cx: &App| active(app, cx)
         .is_some_and(|player| player.read(cx).panel().is_some()));
     draw(cx, "pdf");
 
-    #[cfg(windows)]
+    #[cfg(drawn_pages)]
     {
         use crate::webview::{Offline, Panel};
         use image::RgbaImage;
@@ -257,80 +258,84 @@ pub(super) async fn exercise(
             view.read_with(cx, |app, _| app.explorer.shown.contains(&LINK.into()))
         );
 
-        // Finding text goes to it. The list stays for the next match.
-        let ask = |cx: &mut AsyncApp, text: &'static str| {
+        // A browser without a window has no search for its documents.
+        if finds {
+            // Finding text goes to it. The list stays for the next match.
+            let ask = |cx: &mut AsyncApp, text: &'static str| {
+                view.downgrade()
+                    .update_in(cx, |app, w, cx| {
+                        app.query
+                            .update(cx, |query, cx| query.set_value(text, w, cx));
+                        app.filter(cx);
+                    })
+                    .unwrap();
+                draw(cx, "");
+            };
+            let choose = |cx: &mut AsyncApp, ix: usize| {
+                view.downgrade()
+                    .update_in(cx, |app, w, cx| app.choose(ix, w, cx))
+                    .unwrap();
+                draw(cx, "");
+            };
+            let detail = |app: &Workbench| app.choices.first().map(|row| row.detail.clone());
+            key(cx, "ctrl-f");
+            view.read_with(cx, |app, _| {
+                assert!(matches!(app.picker, Some(Picker::Pdf(_))))
+            });
+            ask(cx, "page 8");
+            wait_until!(view, cx, |app: &Workbench, _: &App| detail(app).as_deref()
+                == Some("1 of 1"));
+            draw(cx, "pdf-find");
+            wait_color!("pdf-find", RED);
+            ask(cx, "Page");
+            wait_until!(view, cx, |app: &Workbench, _: &App| detail(app)
+                .is_some_and(
+                    |text| text.ends_with(" of 8") && !text.starts_with('0')
+                ));
+            // The page takes the focus for a new search, but gives it back.
+            cx.background_executor().timer(Duration::from_secs(1)).await;
+            draw(cx, "");
             view.downgrade()
                 .update_in(cx, |app, w, cx| {
-                    app.query
-                        .update(cx, |query, cx| query.set_value(text, w, cx));
-                    app.filter(cx);
+                    assert!(matches!(app.picker, Some(Picker::Pdf(_))));
+                    assert!(app.query.focus_handle(cx).is_focused(w));
                 })
                 .unwrap();
+            let first = view.read_with(cx, |app, _| detail(app)).unwrap();
+            let number: usize = first.split(' ').next().unwrap().parse().unwrap();
+            let second = Some(format!("{} of 8", number % 8 + 1));
+            choose(cx, 0);
+            wait_until!(view, cx, |app: &Workbench, _: &App| detail(app) == second);
+            choose(cx, 1);
+            wait_until!(view, cx, |app: &Workbench, _: &App| detail(app).as_ref()
+                == Some(&first));
+            ask(cx, "nowhere");
+            wait_until!(view, cx, |app: &Workbench, cx: &App| match &app.picker {
+                Some(Picker::Pdf(menu)) =>
+                    app.choices.is_empty() && menu.message(cx) == "No results",
+                _ => false,
+            });
+            ask(cx, "Page");
+            wait_until!(view, cx, |app: &Workbench, _: &App| !app.choices.is_empty());
+            key(cx, "escape");
+            let found = |app: &Workbench, cx: &App| active(app, cx).unwrap().read(cx).found();
+            view.read_with(cx, |app, cx| {
+                assert!(app.picker.is_none());
+                assert_eq!(found(app, cx), None);
+            });
+            // The next match follows without the input.
+            key(cx, "f3");
+            wait_until!(view, cx, |app: &Workbench, cx: &App| found(app, cx)
+                .is_some());
+            // The new search tells its first match, and goes to the next one.
+            cx.background_executor().timer(Duration::from_secs(1)).await;
             draw(cx, "");
-        };
-        let choose = |cx: &mut AsyncApp, ix: usize| {
-            view.downgrade()
-                .update_in(cx, |app, w, cx| app.choose(ix, w, cx))
-                .unwrap();
-            draw(cx, "");
-        };
-        let detail = |app: &Workbench| app.choices.first().map(|row| row.detail.clone());
-        key(cx, "ctrl-f");
-        view.read_with(cx, |app, _| {
-            assert!(matches!(app.picker, Some(Picker::Pdf(_))))
-        });
-        ask(cx, "page 8");
-        wait_until!(view, cx, |app: &Workbench, _: &App| detail(app).as_deref()
-            == Some("1 of 1"));
-        draw(cx, "pdf-find");
-        wait_color!("pdf-find", RED);
-        ask(cx, "Page");
-        wait_until!(view, cx, |app: &Workbench, _: &App| detail(app)
-            .is_some_and(
-                |text| text.ends_with(" of 8") && !text.starts_with('0')
-            ));
-        // The page takes the focus for a new search, but gives it back.
-        cx.background_executor().timer(Duration::from_secs(1)).await;
-        draw(cx, "");
-        view.downgrade()
-            .update_in(cx, |app, w, cx| {
-                assert!(matches!(app.picker, Some(Picker::Pdf(_))));
-                assert!(app.query.focus_handle(cx).is_focused(w));
-            })
-            .unwrap();
-        let first = view.read_with(cx, |app, _| detail(app)).unwrap();
-        let number: usize = first.split(' ').next().unwrap().parse().unwrap();
-        let second = Some(format!("{} of 8", number % 8 + 1));
-        choose(cx, 0);
-        wait_until!(view, cx, |app: &Workbench, _: &App| detail(app) == second);
-        choose(cx, 1);
-        wait_until!(view, cx, |app: &Workbench, _: &App| detail(app).as_ref()
-            == Some(&first));
-        ask(cx, "nowhere");
-        wait_until!(view, cx, |app: &Workbench, cx: &App| match &app.picker {
-            Some(Picker::Pdf(menu)) => app.choices.is_empty() && menu.message(cx) == "No results",
-            _ => false,
-        });
-        ask(cx, "Page");
-        wait_until!(view, cx, |app: &Workbench, _: &App| !app.choices.is_empty());
-        key(cx, "escape");
-        let found = |app: &Workbench, cx: &App| active(app, cx).unwrap().read(cx).found();
-        view.read_with(cx, |app, cx| {
-            assert!(app.picker.is_none());
-            assert_eq!(found(app, cx), None);
-        });
-        // The next match follows without the input.
-        key(cx, "f3");
-        wait_until!(view, cx, |app: &Workbench, cx: &App| found(app, cx)
-            .is_some());
-        // The new search tells its first match, and goes to the next one.
-        cx.background_executor().timer(Duration::from_secs(1)).await;
-        draw(cx, "");
-        let before = view.read_with(cx, found);
-        key(cx, "shift-f3");
-        wait_until!(view, cx, |app: &Workbench, cx: &App| found(app, cx)
-            != before);
-        view.read_with(cx, |app, _| assert!(app.picker.is_none()));
+            let before = view.read_with(cx, found);
+            key(cx, "shift-f3");
+            wait_until!(view, cx, |app: &Workbench, cx: &App| found(app, cx)
+                != before);
+            view.read_with(cx, |app, _| assert!(app.picker.is_none()));
+        }
 
         // Nothing left the computer, but another page would have.
         let picture = |name: &str| format!(r#"<img src="{address}/{name}">"#);
@@ -454,7 +459,7 @@ pub(super) async fn exercise(
         let player = active(app, cx).unwrap().read(cx);
         player.trouble().is_none() && player.panel().is_some()
     });
-    #[cfg(windows)]
+    #[cfg(drawn_pages)]
     {
         draw(cx, "");
         cx.background_executor().timer(Duration::from_secs(1)).await;
@@ -469,7 +474,7 @@ pub(super) async fn exercise(
         app.settings.user["workbench.editorAssociations"] = serde_json::json!({"*.pdf": "default"});
         assert_eq!(app.opens_as_media(&notes), None);
     });
-    #[cfg(windows)]
+    #[cfg(drawn_pages)]
     {
         open(cx, &notes);
         wait_until!(view, cx, |app: &Workbench, cx: &App| {

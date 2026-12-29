@@ -1,5 +1,6 @@
 //! Extension panels share the same resource policy and message bridge on
-//! WKWebView and WebView2. Each platform hosts the browser in a GPUI element.
+//! WKWebView, WebView2 and an installed browser. Each platform hosts the browser
+//! in a GPUI element.
 use anyhow::Result;
 use gpui::{AnyElement, App, Window};
 use serde_json::Value;
@@ -55,7 +56,6 @@ pub struct Access {
 
 /// What a page of the app itself gets. It never has the internet.
 #[derive(Clone, Default)]
-#[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
 pub struct Offline {
     pub scripts: bool,
     pub roots: Vec<PathBuf>,
@@ -140,21 +140,35 @@ mod inspector;
 #[cfg(target_os = "macos")]
 #[path = "webview/mac.rs"]
 mod mac;
-#[cfg(any(target_os = "macos", windows))]
 #[path = "webview/panel.rs"]
 mod panel;
-#[cfg(any(target_os = "macos", windows))]
+#[cfg(native_pages)]
 #[cfg_attr(target_os = "macos", path = "webview/pdf_mac.rs")]
 #[cfg_attr(windows, path = "webview/pdf.rs")]
 #[allow(dead_code)] // The standalone example does not look for text.
 mod pdf;
-#[cfg(any(target_os = "macos", windows))]
 #[path = "webview/ports.rs"]
 mod ports;
+#[path = "webview/shown.rs"]
+mod shown;
+#[allow(unused_imports)] // The standalone example has no such pages.
+pub use shown::shows_files;
+#[cfg(drawn_pages)]
+#[path = "webview/drawn.rs"]
+mod drawn;
+#[cfg(all(drawn_pages, native_pages, feature = "smoke"))]
+#[allow(unused_imports)]
+pub use drawn::INSTEAD;
+#[cfg(drawn_pages)]
+#[allow(unused_imports)] // The standalone example has no clipboard of its own.
+pub use drawn::PageClipboard;
+#[cfg(all(drawn_pages, feature = "smoke"))]
+#[allow(unused_imports)]
+pub use drawn::{HIDDEN, alive};
 #[cfg(windows)]
 #[path = "webview/windows.rs"]
 mod windows;
-#[cfg(any(target_os = "macos", windows))]
+#[cfg(native_pages)]
 #[allow(unused_imports)]
 pub use pdf::Finder;
 #[cfg(windows)]
@@ -167,7 +181,6 @@ pub use dom::WITHOUT_NATIVE_BOXES;
 #[cfg(all(windows, feature = "smoke"))]
 #[allow(unused_imports)] // The standalone example has no find widget.
 pub use panel::WITHOUT_NATIVE_FIND;
-#[cfg(any(target_os = "macos", windows))]
 #[allow(unused_imports)]
 pub use panel::{Panel, Search, far_address, file_address};
 
@@ -185,156 +198,4 @@ pub enum Clipboard {
     Cut,
     Copy,
     Paste,
-}
-
-#[cfg(not(any(target_os = "macos", windows)))]
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Search {
-    Text,
-    Next,
-    Previous,
-}
-
-#[cfg(not(any(target_os = "macos", windows)))]
-#[allow(dead_code)]
-pub fn file_address(_: &std::path::Path) -> Option<(&'static str, String)> {
-    None
-}
-
-#[cfg(not(any(target_os = "macos", windows)))]
-#[allow(dead_code)]
-pub fn far_address(_: &str) -> Option<(&'static str, String)> {
-    None
-}
-
-#[cfg(not(any(target_os = "macos", windows)))]
-pub enum Panel {}
-
-#[cfg(not(any(target_os = "macos", windows)))]
-#[allow(dead_code)]
-impl Panel {
-    pub fn set_activity_sender(&self, _: async_channel::Sender<()>) {
-        match *self {}
-    }
-
-    pub fn set_event_sender(&self, _: async_channel::Sender<PageEvent>) {
-        match *self {}
-    }
-
-    pub fn set_file_sender(&self, _: async_channel::Sender<FileAsk>) {
-        match *self {}
-    }
-
-    pub fn set_module_sender(&self, _: async_channel::Sender<FileAsk>) {
-        match *self {}
-    }
-
-    pub fn search(&self, _: &str, _: Search) -> Result<()> {
-        match *self {}
-    }
-
-    pub fn end_search(&self, _: bool) -> Result<()> {
-        match *self {}
-    }
-
-    pub fn origin(&self) -> gpui::Point<gpui::Pixels> {
-        match *self {}
-    }
-
-    pub fn focus_handle(&self, _: &App) -> gpui::FocusHandle {
-        match *self {}
-    }
-
-    pub fn visible(&self) -> bool {
-        match *self {}
-    }
-
-    pub fn enter(&mut self, _: &mut Window, _: &mut App) -> Result<bool> {
-        match *self {}
-    }
-
-    pub fn open_tools(&self) -> Result<()> {
-        match *self {}
-    }
-
-    #[cfg(feature = "smoke")]
-    pub fn probe(&self, _: &str, _: impl Fn(String) + Send + 'static) -> Result<()> {
-        match *self {}
-    }
-
-    pub fn clipboard(&self, _: Clipboard) -> Result<()> {
-        match *self {}
-    }
-
-    pub fn new(
-        _: &mut Window,
-        _: &mut App,
-        _: &str,
-        _: bool,
-        _: Vec<PathBuf>,
-        _: impl Fn(Value) + 'static,
-    ) -> Result<Self> {
-        anyhow::bail!("Native webview panels require macOS or Windows")
-    }
-
-    pub fn allow_module(&self, _: &std::path::Path, _: &str) -> Result<()> {
-        match *self {}
-    }
-
-    pub fn new_with_buffers(
-        _: &mut Window,
-        _: &mut App,
-        _: &str,
-        _: bool,
-        _: Vec<PathBuf>,
-        _: impl Fn(Value, Vec<String>) + 'static,
-    ) -> Result<Self> {
-        anyhow::bail!("Native webview panels require macOS or Windows")
-    }
-
-    pub fn new_with_state(
-        _: &mut Window,
-        _: &mut App,
-        _: &str,
-        _: Access,
-        _: Option<gpui::SharedString>,
-        _: impl Fn(Value, Vec<String>) + 'static,
-    ) -> Result<Self> {
-        anyhow::bail!("Native webview panels require macOS or Windows")
-    }
-
-    pub fn offline(
-        _: &mut Window,
-        _: &mut App,
-        _: &str,
-        _: Offline,
-        _: async_channel::Sender<String>,
-        _: impl Fn(Value) + 'static,
-    ) -> Result<Self> {
-        anyhow::bail!("Native webview panels require macOS or Windows")
-    }
-
-    pub fn state(&self) -> Option<gpui::SharedString> {
-        match *self {}
-    }
-
-    pub fn set_html(&mut self, _: &str) -> Result<()> {
-        match *self {}
-    }
-
-    pub fn reload(&mut self) -> Result<()> {
-        match *self {}
-    }
-
-    pub fn element(&self) -> AnyElement {
-        match *self {}
-    }
-
-    pub fn post_message(&self, _: &Value) -> Result<()> {
-        match *self {}
-    }
-
-    pub fn post_message_with_buffers(&self, _: &Value, _: &[String]) -> Result<()> {
-        match *self {}
-    }
 }

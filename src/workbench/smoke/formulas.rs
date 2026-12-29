@@ -179,7 +179,7 @@ pub(super) async fn exercise(
     )
     .await;
     draw(cx, "formulas-preview");
-    #[cfg(windows)]
+    #[cfg(drawn_pages)]
     for part in 0..3 {
         page.until(cx, &format!("(scrollTo(0, {part} * 900), true)"))
             .await;

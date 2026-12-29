@@ -24,10 +24,10 @@ test('Command activation, picker, input box, panel URLs, messaging and disposal'
   const panel = await h.next('panel');
   assert.ok(panel.enableScripts && panel.roots.some(root => !relative(root, fixture)));
   const [csp, resource] = panel.html.split(' ');
-  const windows = process.platform === 'win32';
-  assert.equal(csp, windows ? 'https://vscode-resource.local' : 'vscode-resource:');
+  const web = process.platform !== 'darwin';
+  assert.equal(csp, web ? 'https://vscode-resource.local' : 'vscode-resource:');
   const url = new URL(resource);
-  assert.equal(url.protocol + '//' + url.host, windows ? 'https://vscode-resource.local' : 'vscode-resource://local');
+  assert.equal(url.protocol + '//' + url.host, web ? 'https://vscode-resource.local' : 'vscode-resource://local');
   assert.match(url.pathname, /\/a%20b\.js$/);
   assert.equal(decodeURIComponent(url.pathname), decodeURIComponent(pathToFileURL(join(fixture, 'a b.js')).pathname));
   h.send({ type: 'webviewMessage', id: panel.id, message: { ok: true } });

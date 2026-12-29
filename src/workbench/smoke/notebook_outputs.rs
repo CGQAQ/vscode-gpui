@@ -195,7 +195,8 @@ pub(super) async fn exercise(
     );
     assert!(is_true(cx, "notebookOutputFocused"));
     press(cx, "cmd-a");
-    assert!(chosen(cx));
+    // A page that has the keyboard says so a moment later.
+    wait_for!(|app: &Workbench, _: &App| book(app).whole_output(1).1);
     draw(cx, "notebook-outputs-selected");
     asks(cx, "getSelection().toString().trim() === 'second'").await;
     cx.update(|cx| clipboard::put(gpui::ClipboardItem::new_string("-".into()), cx));
@@ -211,7 +212,7 @@ pub(super) async fn exercise(
     }
     assert_eq!(copied(cx).as_deref(), Some(FIRST));
     press(cx, "escape");
-    assert!(!chosen(cx));
+    wait_for!(|app: &Workbench, _: &App| !book(app).whole_output(1).1);
     asks(cx, "getSelection().toString() === ''").await;
     // The page tells the workbench about its own keys.
     run(cx, "notebook.cell.focusInOutput");
@@ -224,7 +225,7 @@ pub(super) async fn exercise(
     .await;
     wait_for!(|app: &Workbench, _: &App| book(app).whole_output(1).1);
     press(cx, "escape");
-    assert!(!chosen(cx));
+    wait_for!(|app: &Workbench, _: &App| !book(app).whole_output(1).1);
 
     run(cx, "notebook.cellOuput.showEmptyOutputs");
     draw(cx, "notebook-outputs-all");

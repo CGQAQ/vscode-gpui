@@ -836,10 +836,10 @@ mod native {
         /// The answer comes as news.
         pub fn search(&self, text: &str, how: panel::Search, case: bool) -> Result<()> {
             let heard = self.reporter.hits();
-            self.finder.search(&self.view, text, how, case, heard)
+            self.finder.search(&*self.view, text, how, case, heard)
         }
         pub fn end_search(&self, keep: bool) -> Result<()> {
-            self.finder.stop(&self.view, keep)
+            self.finder.stop(&*self.view, keep)
         }
         /// The keys of the find widget, which can be open.
         pub fn offer_find(&self, open: bool) {
@@ -984,6 +984,9 @@ impl Browser {
         _: &mut App,
     ) -> Result<Self> {
         anyhow::bail!("Browser tabs require macOS or Windows")
+    }
+    pub fn enter(&mut self, _: &mut Window, _: &mut App) -> Result<bool> {
+        match *self {}
     }
     pub fn set_agent(&self, _: Option<&str>) {
         match *self {}

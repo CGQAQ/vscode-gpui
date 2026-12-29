@@ -1,7 +1,9 @@
-//! Run `cargo run --example webview_smoke` in a macOS or Windows desktop session.
-//! Exercise WKWebView or WebView2 in a hidden window, without an extension host.
+//! Run `cargo run --example webview_smoke` in a desktop session.
+//! Exercise WKWebView, WebView2 or a browser that draws pages in a hidden window,
+//! without an extension host. With `--features smoke` and the variable
+//! `CODE_GPUI_DRAWN_PAGES`, Microsoft Edge draws the pages on Windows.
 
-#[cfg(any(target_os = "macos", windows))]
+#[cfg(any(target_os = "macos", target_os = "linux", windows))]
 #[allow(dead_code)]
 #[path = "../src/long_path.rs"]
 mod long_path;
@@ -16,28 +18,28 @@ mod theme {
         Palette { editor: 0x1f1f1f }
     }
 }
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 #[allow(dead_code)]
 #[path = "../src/system.rs"]
 mod system;
-#[cfg(any(target_os = "macos", windows))]
+#[cfg(any(target_os = "macos", target_os = "linux", windows))]
 #[path = "../src/webview.rs"]
 mod webview;
 
-#[cfg(any(target_os = "macos", windows))]
+#[cfg(any(target_os = "macos", target_os = "linux", windows))]
 fn main() {
     use gpui::{AppContext, Context, IntoElement, Render, TaskExt, Window, WindowOptions};
     use serde_json::json;
 
-    const ORIGIN: &str = if cfg!(windows) {
-        "https://vscode-resource.local"
-    } else {
+    const ORIGIN: &str = if cfg!(target_os = "macos") {
         "vscode-resource://local"
-    };
-    const CSP: &str = if cfg!(windows) {
-        ORIGIN
     } else {
+        "https://vscode-resource.local"
+    };
+    const CSP: &str = if cfg!(target_os = "macos") {
         "vscode-resource:"
+    } else {
+        ORIGIN
     };
 
     fn resource(path: &std::path::Path) -> String {
@@ -211,7 +213,7 @@ fn main() {
     webview::cleanup_profiles();
 }
 
-#[cfg(not(any(target_os = "macos", windows)))]
+#[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
 fn main() {
-    eprintln!("The native webview smoke test requires macOS or Windows.");
+    eprintln!("The native webview smoke test requires macOS, Windows or Linux.");
 }

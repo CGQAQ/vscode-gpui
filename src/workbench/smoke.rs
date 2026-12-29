@@ -5,7 +5,6 @@ use super::*;
 use futures_util::FutureExt as _;
 #[path = "smoke/answers.rs"]
 pub(super) mod answers;
-#[cfg(any(target_os = "macos", windows))]
 #[path = "smoke/claude.rs"]
 mod claude;
 #[path = "smoke/modal.rs"]
@@ -1712,7 +1711,6 @@ pub(crate) fn run(cx: &mut App) {
         let launch = cli_probe::navigation(&root, &file);
         return open_probe(project, root, file, launch, cx);
     }
-    #[cfg(any(target_os = "macos", windows))]
     if let Some(path) = std::env::var_os("CODE_GPUI_CLAUDE_VSIX") {
         let folder = std::env::var_os("CODE_GPUI_CLAUDE_FOLDER").map(PathBuf::from);
         claude::run(project, folder.unwrap_or(root), path.into(), cx);
@@ -1847,6 +1845,10 @@ pub(crate) fn run(cx: &mut App) {
     }
     if std::env::var_os("CODE_GPUI_PAGE_ADDRESS_PROBE").is_some() {
         page_address_probe::launch(&root, &mut launch);
+    }
+    #[cfg(drawn_pages)]
+    if std::env::var_os("CODE_GPUI_DRAWN_PAGES_PROBE").is_some() {
+        drawn_pages_probe::launch(&root, &mut launch);
     }
     if std::env::var_os("CODE_GPUI_PAGE_RIGHTS_PROBE").is_some() {
         page_rights_probe::launch(&root, &mut launch);
@@ -2841,6 +2843,9 @@ mod display_language_probe;
 mod drag_containers_probe;
 #[path = "smoke/dragging.rs"]
 mod dragging_probe;
+#[cfg(drawn_pages)]
+#[path = "smoke/drawn_pages.rs"]
+mod drawn_pages_probe;
 #[path = "smoke/edit_sequence.rs"]
 mod edit_sequence_probe;
 #[path = "smoke/editor_commands.rs"]
@@ -3906,6 +3911,11 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_PAGE_SEARCH_PROBE").is_some() {
         page_search_probe::exercise(&view, cx, draw, key).await;
+        return;
+    }
+    #[cfg(drawn_pages)]
+    if std::env::var_os("CODE_GPUI_DRAWN_PAGES_PROBE").is_some() {
+        drawn_pages_probe::exercise(&view, cx, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_PAGE_RIGHTS_PROBE").is_some() {

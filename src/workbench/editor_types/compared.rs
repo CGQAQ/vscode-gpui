@@ -2,7 +2,6 @@
 //! extension.
 use super::*;
 use crate::workbench::{
-    browsers,
     custom::compared::Compared,
     diff::kept::{Kept, Raw},
     media::{
@@ -134,7 +133,7 @@ impl Menu {
 }
 
 impl Choice {
-    /// Only what can compare files. Linux has no pages.
+    /// Only what can compare files.
     fn comparing(mut self, types: &[EditorType], named: &[String]) -> Self {
         for kind in types.iter().filter(|kind| named.contains(&kind.id)) {
             if !self.editors.iter().any(|(id, _)| *id == kind.id) {
@@ -142,11 +141,7 @@ impl Choice {
                     .insert(0, (kind.id.clone(), kind.label.clone()));
             }
         }
-        self.editors.retain(|(id, _)| {
-            let kind = types.iter().find(|kind| kind.id == *id);
-            let pages = kind.is_some_and(|kind| !kind.notebook);
-            id != Kind::Pdf.id() && (browsers::HERE || !pages)
-        });
+        self.editors.retain(|(id, _)| id != Kind::Pdf.id());
         // The text comes first.
         self.editors.sort_by_key(|(id, _)| id != TEXT);
         self
@@ -425,22 +420,20 @@ mod tests {
         };
         let list = menu(Step::Reopen);
         assert_eq!(list.prompt(), "Select editor for 'list.csv'");
-        if browsers::HERE {
-            assert_eq!(
-                rows(&list),
-                [
-                    "Text Editor|Active",
-                    "Table|Default",
-                    "Configure default editor for '*.csv'...|",
-                    "Configure default editor (diff only) for '*.csv'...|"
-                ]
-            );
-            assert_eq!(list.row(1), Some(Row::Editor("table")));
-            assert_eq!(list.row(3), Some(Row::Configure { only: true }));
-            let next = menu(Step::Default { only: false });
-            assert_eq!(next.prompt(), "Select new default editor for '*.csv'");
-            assert_eq!(rows(&next), ["Text Editor|Active and Default", "Table|"]);
-        }
+        assert_eq!(
+            rows(&list),
+            [
+                "Text Editor|Active",
+                "Table|Default",
+                "Configure default editor for '*.csv'...|",
+                "Configure default editor (diff only) for '*.csv'...|"
+            ]
+        );
+        assert_eq!(list.row(1), Some(Row::Editor("table")));
+        assert_eq!(list.row(3), Some(Row::Configure { only: true }));
+        let next = menu(Step::Default { only: false });
+        assert_eq!(next.prompt(), "Select new default editor for '*.csv'");
+        assert_eq!(rows(&next), ["Text Editor|Active and Default", "Table|"]);
     }
 
     #[test]
@@ -460,8 +453,6 @@ mod tests {
         };
         assert_eq!(of("/a/b.txt", &[]), [TEXT]);
         assert!(!of("/a/b.pdf", &[]).contains(&Kind::Pdf.id().to_owned()));
-        if browsers::HERE {
-            assert_eq!(of("/a/b.txt", &["table".into()]), [TEXT, "table"]);
-        }
+        assert_eq!(of("/a/b.txt", &["table".into()]), [TEXT, "table"]);
     }
 }

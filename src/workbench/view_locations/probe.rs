@@ -99,7 +99,6 @@ pub(in crate::workbench) async fn exercise(
             assert!(!app.secondary.visible);
             assert_eq!(app.views.len(), 1);
             assert_eq!(app.views[0].id, handle);
-            #[cfg(any(target_os = "macos", windows))]
             assert!(app.views[0].panel.focus_handle(_cx).is_focused(_w));
         })
         .unwrap();

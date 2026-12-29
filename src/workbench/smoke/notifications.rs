@@ -192,6 +192,9 @@ pub(super) async fn exercise(
     draw(cx, "notifications-question");
     click(cx, right - 26., bottom - 24.);
     wait_for!(|app: &Workbench, _: &App| all(app).contains(&"Answer: Blue"));
+    // Messages of the same moment don't all appear in the corner.
+    let later = cx.background_executor().clone();
+    later.timer(Duration::from_secs(1)).await;
     send(cx, "ask");
     wait_for!(|app: &Workbench, _: &App| toasts(app).contains(&"Which color do you want?"));
     draw(cx, "");
@@ -200,9 +203,7 @@ pub(super) async fn exercise(
     draw(cx, "notifications-focus");
     press(cx, "enter");
     wait_for!(|app: &Workbench, _: &App| all(app).contains(&"Answer: Red"));
-    // Closing it is an answer as well. Messages of the same moment don't all
-    // appear in the corner.
-    let later = cx.background_executor().clone();
+    // Closing it is an answer as well.
     later.timer(Duration::from_secs(1)).await;
     run(cx, notices::CLEAR_ALL);
     view.downgrade()

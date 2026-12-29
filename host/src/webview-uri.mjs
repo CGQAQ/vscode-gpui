@@ -1,11 +1,12 @@
 import { URI } from 'vs/base/common/uri.js';
 
-// Wry exposes the custom protocol as an HTTPS origin in WebView2.
 const windows = process.platform === 'win32';
-const origin = windows
-  ? { scheme: 'https', authority: 'vscode-resource.local' }
-  : { scheme: 'vscode-resource', authority: 'local' };
-export const webviewGenericCspSource = windows ? 'https://' + origin.authority : 'vscode-resource:';
+// Only WebKit has a scheme of its own for the files of a page.
+const mac = process.platform === 'darwin';
+const origin = mac
+  ? { scheme: 'vscode-resource', authority: 'local' }
+  : { scheme: 'https', authority: 'vscode-resource.local' };
+export const webviewGenericCspSource = mac ? 'vscode-resource:' : 'https://' + origin.authority;
 // A page has one origin for everything, so the files of other file systems
 // have a folder there. The window asks the host for them.
 const provided = '/.gpui-fs/';

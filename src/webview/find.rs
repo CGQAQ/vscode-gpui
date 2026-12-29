@@ -1,5 +1,5 @@
 //! Find in a page. WebView2 searches by itself and marks every match. For
-//! WebKit and an old runtime a script does so.
+//! others and an old runtime a script does so.
 use super::*;
 
 const SCRIPT: &str = include_str!("find.js");
@@ -41,21 +41,41 @@ fn hits(answer: &str) -> Hits {
     }
 }
 
-/// On macOS the page can't see or change what runs beside its own scripts.
-fn run(view: &WebView, script: &str, heard: impl Fn(Hits) + Send + 'static) -> Result<()> {
-    #[cfg(target_os = "macos")]
-    mac::evaluate(&wry::WebViewExtMacOS::webview(view), script, move |text| {
-        heard(hits(&text.unwrap_or_default()))
-    })?;
+/// A page that can be searched.
+pub(in crate::webview) trait Runs {
+    /// Run a script, on macOS and Linux where the page can't see or change it.
+    fn beside(&self, script: &str, heard: impl Fn(String) + Send + 'static) -> Result<()>;
+
     #[cfg(windows)]
-    view.evaluate_script_with_callback(script, move |answer| heard(hits(&answer)))?;
-    Ok(())
+    fn view(&self) -> Option<&wry::WebView>;
+}
+
+#[cfg(native_pages)]
+impl Runs for wry::WebView {
+    fn beside(&self, script: &str, heard: impl Fn(String) + Send + 'static) -> Result<()> {
+        #[cfg(target_os = "macos")]
+        mac::evaluate(&wry::WebViewExtMacOS::webview(self), script, move |text| {
+            heard(text.unwrap_or_default())
+        })?;
+        #[cfg(windows)]
+        self.evaluate_script_with_callback(script, heard)?;
+        Ok(())
+    }
+
+    #[cfg(windows)]
+    fn view(&self) -> Option<&wry::WebView> {
+        Some(self)
+    }
+}
+
+fn run(view: &impl Runs, script: &str, heard: impl Fn(Hits) + Send + 'static) -> Result<()> {
+    view.beside(script, move |answer| heard(hits(&answer)))
 }
 
 impl Finder {
     pub fn search(
         &self,
-        view: &WebView,
+        view: &impl Runs,
         text: &str,
         how: Search,
         case: bool,
@@ -67,7 +87,7 @@ impl Finder {
             if WITHOUT_NATIVE_FIND.get() {
                 return None;
             }
-            native::Finder::new(view, heard.clone()).ok()
+            native::Finder::new(view.view()?, heard.clone()).ok()
         }) {
             return finder.search(text, how, case);
         }
@@ -81,12 +101,12 @@ impl Finder {
     }
 
     /// The marks go away. What is selected can stay.
-    pub fn stop(&self, view: &WebView, keep: bool) -> Result<()> {
+    pub fn stop(&self, view: &impl Runs, keep: bool) -> Result<()> {
         #[cfg(windows)]
         if let Some(Some(finder)) = self.native.get() {
             finder.stop()?;
             if !keep {
-                view.evaluate_script("getSelection().removeAllRanges()")?;
+                view.beside("getSelection().removeAllRanges()", |_| {})?;
             }
             return Ok(());
         }
@@ -101,13 +121,13 @@ impl Panel {
         let Some(events) = self.page.borrow().events.clone() else {
             return Ok(());
         };
-        (self.finder).search(&self.browser, text, how, false, move |hits| {
+        (self.finder).search(&*self.browser, text, how, false, move |hits| {
             let _ = events.try_send(PageEvent::Found(hits.count > 0));
         })
     }
 
     pub fn end_search(&self, keep: bool) -> Result<()> {
-        self.finder.stop(&self.browser, keep)
+        self.finder.stop(&*self.browser, keep)
     }
 }
 
@@ -152,7 +172,7 @@ mod native {
     }
 
     impl Finder {
-        pub fn new(browser: &WebView, heard: impl Fn(Hits) + 'static) -> Result<Self> {
+        pub fn new(browser: &wry::WebView, heard: impl Fn(Hits) + 'static) -> Result<Self> {
             // SAFETY: all objects belong to the browser of this thread. The
             // handlers keep none of them.
             unsafe {

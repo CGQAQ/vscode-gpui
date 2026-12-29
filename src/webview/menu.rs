@@ -21,7 +21,8 @@ impl Panel {
                 {
                     let wanted = zoom_of(_window);
                     if zoom.replace(wanted) != wanted
-                        && let Err(error) = browser.zoom(wanted)
+                        && let Ok(view) = browser.native()
+                        && let Err(error) = view.zoom(wanted)
                     {
                         eprintln!("Webview zoom failed: {error}");
                     }
@@ -42,7 +43,19 @@ impl Panel {
 
     /// Scripts may not read the clipboard, so this goes to the browser.
     pub fn clipboard(&self, what: Clipboard) -> Result<()> {
-        self.browser.focus()?;
+        #[cfg(drawn_pages)]
+        if let Some(page) = self.browser.page() {
+            page.edit(match what {
+                Clipboard::Cut => "cut",
+                Clipboard::Copy => "copy",
+                Clipboard::Paste => "paste",
+            });
+            return Ok(());
+        }
+        #[cfg(native_pages)]
+        let browser = self.browser.native()?;
+        #[cfg(native_pages)]
+        browser.focus()?;
         #[cfg(windows)]
         {
             use ::windows::core::HSTRING;
@@ -62,7 +75,7 @@ impl Panel {
             }));
             // SAFETY: the view is live on the UI thread and owns its handler.
             unsafe {
-                self.browser
+                browser
                     .controller()
                     .CoreWebView2()?
                     .CallDevToolsProtocolMethod(
@@ -76,7 +89,7 @@ impl Panel {
         {
             use objc2::{msg_send, runtime::AnyObject};
             use wry::WebViewExtMacOS;
-            let view = self.browser.webview();
+            let view = browser.webview();
             let sender: Option<&AnyObject> = None;
             // SAFETY: WKWebView has the edit actions of a responder. They
             // take any sender and return nothing.

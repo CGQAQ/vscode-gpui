@@ -283,6 +283,11 @@ fn main() -> Result<()> {
             })
             .detach();
             workbench::proxy_sign_in::watch(cx);
+            #[cfg(drawn_pages)]
+            cx.set_global(webview::PageClipboard {
+                put: workbench::clipboard::put,
+                get: workbench::clipboard::get,
+            });
             #[cfg(feature = "smoke")]
             if smoke {
                 if let Some(reply) = reply {

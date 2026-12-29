@@ -28,7 +28,7 @@ use gpui::{App, FocusHandle, KeybindingKeystroke, Keystroke, OperatingSystem, Su
 use gpui_kit::component::input;
 use host::{Binding, MenuEntry, Menus};
 pub(super) use notebook_toolbar::NotebookButton;
-#[cfg(all(windows, feature = "smoke"))]
+#[cfg(all(drawn_pages, feature = "smoke"))]
 pub(super) use page::{PageCommand, Shown};
 use parts::toolbar::Pressed;
 pub(super) use places::{Beside, PlaceButton, Press};

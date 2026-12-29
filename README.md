@@ -297,7 +297,7 @@ The [roadmap](ROADMAP.md#what-works-today) has a table of what is missing in eac
 - An extension that needs [something the app doesn't have](host/README.md#compatibility) can fail when it starts. **Output** then has the reason.
 - Tests, kernels for notebooks and debuggers for languages other than [JavaScript and TypeScript](docs/debugging-javascript.md) need an extension.
 - [Folders on other computers](docs/remote.md#what-works) have only been tried with a server on the same computer. In [virtual folders](docs/virtual-folders.md#what-doesnt-work-yet), Git and shells don't work.
-- On Linux there is no package, and there are no web pages: neither browser tabs nor the pages of extensions.
+- On Linux there is no package, and there are no browser tabs. The pages of extensions need an [installed browser](docs/extension-ui.md#pages-on-linux) such as Chromium.
 
 ## How it is made
 

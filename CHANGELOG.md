@@ -1,5 +1,15 @@
 # Milestones
 
+## 0.845.0
+
+Pages of extensions on Linux.
+
+- A [browser on your computer](docs/extension-ui.md#pages-on-linux), such as Chromium, Chrome or Edge, draws the pages of extensions. Until now Linux had none.
+- With them come the preview of Markdown, web pages in the outputs of notebooks, [PDF files](docs/pdf.md), sound and videos, and editors of extensions, also in comparisons.
+- The browser has no window and knows nothing of your own profile. Your clipboard, your shortcuts and input methods work in the pages.
+- If a page of an extension has the keyboard and the extension changes what the page may do, the page keeps the keyboard. This counts for all systems.
+- We could not try this on Linux yet. The same code was tested on Windows with Edge.
+
 ## 0.844.0
 
 Less motion and more contrast, as your system wants it.

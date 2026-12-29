@@ -1,9 +1,7 @@
-#[cfg(windows)]
-use super::windows::Child;
 use super::*;
-#[cfg(target_os = "macos")]
-use mac::Child;
+use http::{Method, Request, Response, Uri};
 use percent_encoding::percent_decode_str;
+use shown::{Place, View};
 use std::{
     cell::{Cell, OnceCell, RefCell},
     fs,
@@ -11,17 +9,13 @@ use std::{
     rc::{Rc, Weak},
     sync::Arc,
 };
-#[cfg(windows)]
-use wry::WebViewBuilderExtWindows;
-use wry::{
-    NewWindowResponse, WebView, WebViewBuilder,
-    http::{Method, Response, Uri},
-};
 
 #[allow(dead_code)] // The standalone example has no find widget.
 #[path = "find.rs"]
 mod find;
+#[cfg(native_pages)]
 pub(in crate::webview) use find::Finder;
+pub(in crate::webview) use find::Runs;
 pub use find::Search;
 #[cfg(all(windows, feature = "smoke"))]
 pub use find::WITHOUT_NATIVE_FIND;
@@ -38,7 +32,7 @@ const MAX_EVENT_BYTES: usize = 256 * 1024;
 const MAX_PART: u64 = 4 * 1024 * 1024;
 // WebView2 navigates and reports IPC from the HTTPS URL. Wry translates
 // intercepted requests back to the custom scheme before calling our handler.
-const RESOURCE_ORIGIN: &str = "vscode-resource://local";
+pub(super) const RESOURCE_ORIGIN: &str = "vscode-resource://local";
 /// Where a page finds the files of other file systems, as in `webview-uri.mjs`.
 const PROVIDED: &str = "/.gpui-fs/";
 /// The same for pages of the app itself.
@@ -49,11 +43,30 @@ const FAR_WHOLE: u64 = 256 * 1024 * 1024;
 /// What a page may do that must not have forms.
 const WITHOUT_FORMS: &str =
     "sandbox allow-same-origin allow-pointer-lock allow-scripts allow-downloads";
-const PAGE_ORIGIN: &str = if cfg!(windows) {
-    "https://vscode-resource.local"
-} else {
+pub(super) const PAGE_ORIGIN: &str = if cfg!(target_os = "macos") {
     RESOURCE_ORIGIN
+} else {
+    "https://vscode-resource.local"
 };
+
+/// Sends a file to the page that asked for it.
+pub(super) type Respond = Box<dyn FnOnce(Response<Vec<u8>>) + Send>;
+/// Gets the address of a page, and what it says.
+pub(super) type Hear = Box<dyn Fn(&str, &str)>;
+
+/// What every kind of browser needs for a page.
+pub(super) struct Parts {
+    pub enable_scripts: bool,
+    pub offline: bool,
+    /// Run before those of the page.
+    pub scripts: Vec<String>,
+    /// Whether the page may go to an address.
+    pub goes: Box<dyn Fn(String) -> bool>,
+    /// Gets what the page would open in another window.
+    pub opens: Box<dyn Fn(String)>,
+    pub serve: Box<dyn Fn(Request<Vec<u8>>, Respond)>,
+    pub hear: Hear,
+}
 
 #[derive(serde::Deserialize)]
 struct Envelope {
@@ -79,12 +92,8 @@ fn valid_buffers(buffers: &[String]) -> bool {
 }
 
 pub struct Panel {
-    native: Child,
-    browser: Rc<WebView>,
-    #[cfg(windows)]
-    _profile: async_channel::Sender<()>,
-    #[cfg(not(windows))]
-    _ways: Vec<Rc<ports::ways::Way>>,
+    place: Place,
+    browser: Rc<View>,
     page: Rc<RefCell<Page>>,
     scripts: bool,
     finder: find::Finder,
@@ -341,104 +350,87 @@ impl Panel {
             without_forms: enable_scripts && !enable_forms,
             ..Default::default()
         }));
-        let weak_browser = Rc::new(OnceCell::<Weak<WebView>>::new());
+        let weak_browser = Rc::new(OnceCell::<Weak<View>>::new());
         let executor = cx.background_executor().clone();
-        #[cfg(windows)]
-        let (mut context, profile) = windows::profile(cx)?;
-        #[cfg(windows)]
-        let builder = WebViewBuilder::new_with_web_context(&mut context)
-            .with_https_scheme(true)
-            .with_browser_accelerator_keys(false)
-            .with_focused(false)
-            .with_visible(false);
-        #[cfg(windows)]
-        let builder = if offline.is_some() {
-            builder.with_additional_browser_args(windows::OFFLINE)
-        } else {
-            builder
-        };
-        #[cfg(windows)]
+        // The files of offline pages are pages too. WebKit also asks about
+        // their frames.
         let is_offline = offline.is_some();
-        // WebKit also asks about the frames of a page, and about links of a PDF
-        // file that is the page.
-        let frames = cfg!(target_os = "macos") && offline.is_some();
-        let followed = offline.clone().filter(|_| frames && !enable_scripts);
-        #[cfg(target_os = "macos")]
-        let builder = WebViewBuilder::new();
-        let mut builder = builder
-            .with_incognito(true)
-            .with_background_color((31, 31, 31, 255))
-            .with_initialization_script(format!(
-                "{}\n{}",
-                include_str!("theme.js"),
-                theme_script(cx).unwrap_or_default()
-            ))
-            .with_new_window_req_handler(move |url, _| {
-                if let Some(links) = &offline {
+        let files = is_offline && shown::shows_files();
+        let followed = offline.clone().filter(|_| files && !enable_scripts);
+        let mut scripts = vec![format!(
+            "{}\n{}",
+            include_str!("theme.js"),
+            theme_script(cx).unwrap_or_default()
+        )];
+        if enable_scripts {
+            scripts.push(include_str!("bridge.js").replace(
+                "/*initial-state*/null",
+                &serde_json::to_string(&page.borrow().state)?,
+            ));
+        }
+        let opens = move |url| {
+            if let Some(links) = &offline {
+                let _ = links.try_send(url);
+            }
+        };
+        let goes = {
+            let page = page.clone();
+            move |url: String| {
+                let stays =
+                    page.borrow().url == document_of(&url) || files && url.starts_with(PAGE_ORIGIN);
+                if let Some(links) = followed.as_ref().filter(|_| !stays) {
                     let _ = links.try_send(url);
                 }
-                NewWindowResponse::Deny
-            })
-            .with_navigation_handler({
-                let page = page.clone();
-                move |url| {
-                    let stays = page.borrow().url == document_of(&url)
-                        || frames && url.starts_with(RESOURCE_ORIGIN);
-                    if let Some(links) = followed.as_ref().filter(|_| !stays) {
-                        let _ = links.try_send(url);
+                stays
+            }
+        };
+        let serve = {
+            let page = page.clone();
+            move |request: Request<Vec<u8>>, respond: Respond| {
+                if request.method() != Method::GET {
+                    respond(missing());
+                } else if document_of(&request.uri().to_string()) == page.borrow().resource_url {
+                    let html = page.borrow().html.as_bytes().to_vec();
+                    let mut response = content("text/html; charset=utf-8", html);
+                    if page.borrow().without_forms {
+                        let policy = http::HeaderValue::from_static(WITHOUT_FORMS);
+                        let headers = response.headers_mut();
+                        headers.insert("Content-Security-Policy", policy);
                     }
-                    stays
-                }
-            })
-            .with_asynchronous_custom_protocol("vscode-resource".into(), {
-                let page = page.clone();
-                move |_, request, responder| {
-                    if request.method() != Method::GET {
-                        responder.respond(missing());
-                    } else if document_of(&request.uri().to_string()) == page.borrow().resource_url
+                    respond(response);
+                } else if request.uri().path().starts_with(PROVIDED) {
+                    let mime = mime_guess::from_path(request.uri().path());
+                    let mime = mime.first_or_octet_stream();
+                    let range = range_of(&request);
+                    let ask = FileAsk::new(request.uri().to_string(), move |bytes| {
+                        let found = bytes.and_then(|b| provided(mime.as_ref(), b, range));
+                        respond(found.unwrap_or_else(missing));
+                    });
+                    let page = page.borrow();
+                    if let Some(files) = &page.files
+                        && page.may_ask(request.uri().path())
                     {
-                        let html = page.borrow().html.as_bytes().to_vec();
-                        let mut response = content("text/html; charset=utf-8", html);
-                        if page.borrow().without_forms {
-                            let policy = wry::http::HeaderValue::from_static(WITHOUT_FORMS);
-                            let headers = response.headers_mut();
-                            headers.insert("Content-Security-Policy", policy);
-                        }
-                        responder.respond(response);
-                    } else if request.uri().path().starts_with(PROVIDED) {
-                        let mime = mime_guess::from_path(request.uri().path());
-                        let mime = mime.first_or_octet_stream();
-                        let range = range_of(&request);
-                        let ask = FileAsk::new(request.uri().to_string(), move |bytes| {
-                            let found = bytes.and_then(|b| provided(mime.as_ref(), b, range));
-                            responder.respond(found.unwrap_or_else(missing));
-                        });
-                        let page = page.borrow();
-                        if let Some(files) = &page.files
-                            && page.may_ask(request.uri().path())
-                        {
-                            let _ = files.try_send(ask);
-                        }
-                    } else if let Some(far) = far.clone()
-                        && request.uri().path().starts_with(FAR)
-                    {
-                        let look = async move {
-                            let name = &request.uri().path()[FAR.len()..];
-                            let found = from_far(name, range_of(&request), &*far);
-                            responder.respond(typed(found, mime).unwrap_or_else(missing));
-                        };
-                        executor.spawn(look).detach();
-                    } else {
-                        let roots = page.borrow().roots.clone();
-                        executor
-                            .spawn(async move {
-                                let found = resource(request.uri(), range_of(&request), &roots);
-                                responder.respond(typed(found, mime).unwrap_or_else(missing));
-                            })
-                            .detach();
+                        let _ = files.try_send(ask);
                     }
+                } else if let Some(far) = far.clone()
+                    && request.uri().path().starts_with(FAR)
+                {
+                    let look = async move {
+                        let name = &request.uri().path()[FAR.len()..];
+                        let found = from_far(name, range_of(&request), &*far);
+                        respond(typed(found, mime).unwrap_or_else(missing));
+                    };
+                    executor.spawn(look).detach();
+                } else {
+                    let roots = page.borrow().roots.clone();
+                    let look = async move {
+                        let found = resource(request.uri(), range_of(&request), &roots);
+                        respond(typed(found, mime).unwrap_or_else(missing));
+                    };
+                    executor.spawn(look).detach();
                 }
-            });
+            }
+        };
 
         let hear = {
             let page = page.clone();
@@ -508,42 +500,18 @@ impl Panel {
                 }
             }
         };
-        if enable_scripts {
-            builder = builder.with_initialization_script(include_str!("bridge.js").replace(
-                "/*initial-state*/null",
-                &serde_json::to_string(&page.borrow().state)?,
-            ));
-            #[cfg(not(windows))]
-            {
-                builder = builder.with_ipc_handler(move |request| {
-                    hear(&request.uri().to_string(), request.body());
-                });
-            }
-        } else {
-            builder = builder.with_javascript_disabled();
-        }
-        let browser = builder.build_as_child(window);
-        #[cfg(windows)]
-        let browser = browser.map_err(|error| anyhow::anyhow!(
-            "Cannot start WebView2. Check that the Microsoft Edge WebView2 Runtime is installed. {error}"
-        ));
-        let browser = Rc::new(browser?);
-        #[cfg(windows)]
-        {
-            if enable_scripts {
-                windows::listen(&browser, hear)?;
-            }
-            windows::guard(&browser, is_offline)?;
-            if is_offline {
-                windows::simplify(&browser)?;
-            }
-        }
-        #[cfg(windows)]
-        ports::attach(&browser, ports)?;
-        #[cfg(not(windows))]
-        let ways = ports::ways::open(&ports);
+        let parts = Parts {
+            enable_scripts,
+            offline: is_offline,
+            scripts,
+            goes: Box::new(goes),
+            opens: Box::new(opens),
+            serve: Box::new(serve),
+            hear: Box::new(hear),
+        };
+        let browser = Rc::new(View::open(parts, ports, window, cx)?);
         weak_browser.set(Rc::downgrade(&browser)).unwrap();
-        let native = Child::new(&browser, window, cx)?;
+        let place = browser.place(window, cx)?;
         // Update already open pages without navigation, including their JS
         // state. Reapply the newest colors after a subsequent HTML replacement.
         let theme_subscription = cx.observe_global::<WebTheme>({
@@ -564,11 +532,7 @@ impl Panel {
         });
         let mut panel = Self {
             _theme: theme_subscription,
-            native,
-            #[cfg(windows)]
-            _profile: profile,
-            #[cfg(not(windows))]
-            _ways: ways,
+            place,
             browser,
             page,
             scripts: enable_scripts,
@@ -585,76 +549,76 @@ impl Panel {
     /// another one.
     #[allow(dead_code)] // The standalone example has one window.
     pub fn enter(&mut self, window: &mut Window, cx: &mut App) -> Result<bool> {
-        self.native.enter(&self.browser, window, cx)
+        self.place.enter(&self.browser, window, cx)
     }
 
     /// The keys of a command don't reach the page.
     #[cfg(target_os = "macos")]
     #[allow(dead_code)]
     pub fn reserve<A: gpui::Action>(&self) {
-        self.native.reserve::<A>();
+        let Place::Native(child) = &self.place;
+        child.reserve::<A>();
     }
 
     #[allow(dead_code)] // The standalone example does not request focus.
     pub fn focus_handle(&self, cx: &App) -> gpui::FocusHandle {
-        self.native.focus_handle(cx)
+        self.place.focus_handle(&self.browser, cx)
     }
 
     pub fn element(&self) -> AnyElement {
-        self.placed(self.native.element(false))
+        self.placed(self.place.element(&self.browser, false))
     }
 
     #[cfg(windows)]
     #[allow(dead_code)] // Used by the workbench, not the standalone example.
     pub fn inset_element(&self) -> AnyElement {
-        self.native.element(true)
+        self.place.element(&self.browser, true)
     }
 
-    #[cfg(windows)]
+    #[cfg(not(target_os = "macos"))]
     #[allow(dead_code)]
     pub fn reserve_history(&self) {
-        self.native.reserve_history();
+        self.place.reserve_history(&self.browser);
     }
 
     /// Which keys of find the page gives away.
-    #[cfg(windows)]
+    #[cfg(not(target_os = "macos"))]
     #[allow(dead_code)]
     pub fn reserve_find(&self, open: bool) {
-        self.native.reserve_find(open);
+        self.place.reserve_find(&self.browser, open);
     }
 
     /// Leave the keys that find text in a PDF file to the workbench.
     #[cfg(windows)]
     #[allow(dead_code)]
     pub fn reserve_pdf_find(&self) {
-        self.native.reserve_pdf_find();
+        self.place.reserve_pdf_find();
     }
 
-    #[cfg(any(target_os = "macos", windows))]
+    #[cfg(native_pages)]
     #[allow(dead_code)]
     pub fn pdf_finder(&self, found: async_channel::Sender<pdf::Found>) -> Result<pdf::Finder> {
-        pdf::Finder::new(&self.browser, found)
+        pdf::Finder::new(self.browser.native()?, found)
     }
 
     #[cfg(windows)]
     #[allow(dead_code)]
     pub fn exclude_overlay(&self, bounds: gpui::Bounds<gpui::Pixels>) {
-        self.native.exclude_overlay(bounds);
+        self.place.exclude_overlay(bounds);
     }
 
-    /// Whether the page is on the screen. Only Windows can tell.
+    /// Whether the page is on the screen. macOS can't tell.
     #[allow(dead_code)] // The standalone example has one page only.
     pub fn visible(&self) -> bool {
-        #[cfg(windows)]
-        {
-            use wry::WebViewExtWindows;
-            let mut visible = Default::default();
-            // SAFETY: Called on the UI thread with a live browser and out-parameter.
-            let asked = unsafe { self.browser.controller().IsVisible(&mut visible) };
-            asked.is_ok() && visible.as_bool()
-        }
-        #[cfg(not(windows))]
-        true
+        self.browser.visible()
+    }
+
+    /// Save what the page looks like.
+    #[cfg(all(not(native_pages), feature = "smoke"))]
+    #[allow(dead_code)]
+    pub fn picture(&self, path: &Path, done: impl FnOnce() + 'static) -> Result<()> {
+        self.browser.drawn().save(path.to_owned(), done);
+        Ok(())
     }
 
     /// Save what the page looks like, which pictures of the window leave out.
@@ -666,6 +630,14 @@ impl Panel {
             Microsoft::Web::WebView2::Win32::COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_PNG,
         };
         use wry::WebViewExtWindows;
+        let browser = match &*self.browser {
+            View::Native(page) => &page.browser,
+            #[cfg(drawn_pages)]
+            View::Drawn(page) => {
+                page.save(path.to_owned(), done);
+                return Ok(());
+            }
+        };
         fs::write(path, [])?;
         let path = ::windows::core::HSTRING::from(path);
         // SAFETY: Called on the UI thread with a live browser. The handler
@@ -674,7 +646,7 @@ impl Panel {
             let file =
                 ::windows::Win32::UI::Shell::SHCreateStreamOnFileEx(&path, 1, 0, false, None)?;
             let kept = file.clone();
-            self.browser.webview().CapturePreview(
+            browser.webview().CapturePreview(
                 COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_PNG,
                 &file,
                 &CapturePreviewCompletedHandler::create(Box::new(move |result| {
@@ -700,6 +672,24 @@ impl Panel {
         Ok(())
     }
 
+    /// The page if an installed browser draws it, for its workflow.
+    #[cfg(all(drawn_pages, feature = "smoke"))]
+    #[allow(dead_code)]
+    pub fn drawn(&self) -> &drawn::View {
+        self.browser.drawn()
+    }
+
+    /// Real clicks and pictures for a smoke test. The answer is JSON.
+    #[cfg(all(not(native_pages), feature = "smoke"))]
+    #[allow(dead_code)]
+    pub fn devtools(
+        &self,
+        method: &str,
+        params: &Value,
+    ) -> Result<async_channel::Receiver<String>> {
+        Ok(self.browser.drawn().devtools(method, params))
+    }
+
     /// Real clicks and pictures for a smoke test. The answer is JSON.
     #[cfg(all(windows, feature = "smoke"))]
     #[allow(dead_code)]
@@ -711,6 +701,11 @@ impl Panel {
         use ::windows::core::HSTRING;
         use webview2_com::CallDevToolsProtocolMethodCompletedHandler;
         use wry::WebViewExtWindows;
+        let browser = match &*self.browser {
+            View::Native(page) => &page.browser,
+            #[cfg(drawn_pages)]
+            View::Drawn(page) => return Ok(page.devtools(method, params)),
+        };
         let (tx, rx) = async_channel::bounded(1);
         let done = CallDevToolsProtocolMethodCompletedHandler::create(Box::new(
             move |status, reply: String| {
@@ -720,7 +715,7 @@ impl Panel {
         ));
         // SAFETY: the view is live on the UI thread and owns its handler.
         unsafe {
-            let view = self.browser.controller().CoreWebView2()?;
+            let view = browser.controller().CoreWebView2()?;
             let params = HSTRING::from(params.to_string());
             view.CallDevToolsProtocolMethod(&HSTRING::from(method), &params, &done)?;
         }
@@ -728,10 +723,9 @@ impl Panel {
     }
 
     /// Show one of the files that the page may read, and nothing else.
-    #[cfg(target_os = "macos")]
-    #[allow(dead_code)]
+    #[allow(dead_code)] // Only if `shows_files`, and not in the example.
     pub fn show_file(&self, address: &str) -> Result<()> {
-        Ok(self.browser.load_url(address)?)
+        self.browser.load_url(address)
     }
 
     pub fn set_html(&mut self, html: &str) -> Result<()> {
@@ -746,29 +740,13 @@ impl Panel {
             html.clone_into(&mut page.html);
             page.url.clone()
         };
-        self.browser.load_url(&url)?;
-        Ok(())
+        self.browser.load_url(&url)
     }
 
     /// Show the developer tools of this page in a window of their own.
     #[allow(dead_code)] // The standalone example has no commands.
     pub fn open_tools(&self) -> Result<()> {
-        #[cfg(windows)]
-        {
-            use wry::WebViewExtWindows;
-            // SAFETY: The page belongs to the UI thread, which calls this.
-            unsafe {
-                self.browser
-                    .controller()
-                    .CoreWebView2()?
-                    .OpenDevToolsWindow()?;
-            }
-            Ok(())
-        }
-        #[cfg(target_os = "macos")]
-        return inspector::show(&wry::WebViewExtMacOS::webview(&*self.browser));
-        #[cfg(not(any(target_os = "macos", windows)))]
-        anyhow::bail!("They are only available on macOS and Windows")
+        self.browser.open_tools()
     }
 
     /// Load the same page again. It keeps the state that it has saved.
@@ -784,7 +762,10 @@ impl Panel {
     }
 
     pub fn post_message_with_buffers(&self, message: &Value, buffers: &[String]) -> Result<()> {
-        anyhow::ensure!(self.scripts, "Scripts are disabled for this webview");
+        // Nobody listens in such a page. VS Code doesn't tell extensions either.
+        if !self.scripts {
+            return Ok(());
+        }
         anyhow::ensure!(
             valid_buffers(buffers),
             "Invalid or oversized webview buffers"
@@ -866,7 +847,7 @@ pub fn far_address(name: &str) -> Option<(&'static str, String)> {
     Some((PAGE_ORIGIN, format!("{PAGE_ORIGIN}{FAR}{name}")))
 }
 
-fn range_of<T>(request: &wry::http::Request<T>) -> Option<Range> {
+fn range_of<T>(request: &Request<T>) -> Option<Range> {
     parse_range(request.headers().get("Range")?.to_str().ok()?)
 }
 
@@ -897,7 +878,7 @@ fn typed(
 ) -> Option<Response<Vec<u8>>> {
     let mut response = response?;
     if let Some(mime) = mime {
-        let mime = wry::http::HeaderValue::from_static(mime);
+        let mime = http::HeaderValue::from_static(mime);
         response.headers_mut().insert("Content-Type", mime);
     }
     Some(response)
@@ -984,7 +965,7 @@ fn piece(mime: &str, bytes: Vec<u8>, start: u64, size: u64) -> Response<Vec<u8>>
     }
     let last = start + bytes.len() as u64 - 1;
     let mut response = content(mime, bytes);
-    *response.status_mut() = wry::http::StatusCode::PARTIAL_CONTENT;
+    *response.status_mut() = http::StatusCode::PARTIAL_CONTENT;
     let range = format!("bytes {start}-{last}/{size}").parse().unwrap();
     response.headers_mut().insert("Content-Range", range);
     response

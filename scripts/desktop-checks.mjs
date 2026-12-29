@@ -14,7 +14,7 @@ const root = resolve(import.meta.dirname, '..');
 const windows = process.platform === 'win32';
 const usage = [
   'node scripts/desktop-checks.mjs [--binary FILE] [--area LIST | --probe LIST]',
-  '    [--jobs 1] [--timeout-ms 320000] [--report NEW.json] [--pictures FOLDER] [--reader] [--verbose] [--list]',
+  '    [--jobs 1] [--timeout-ms 320000] [--report NEW.json] [--pictures FOLDER] [--reader] [--drawn] [--verbose] [--list]',
   'Build with cargo build --features smoke and build host/dist first.',
   'Use --binary to select a smoke build, including a staged bin/code-gpui.exe.',
   'Areas: ' + [...new Set(probes.map(p => p.area))].join(', '),
@@ -23,18 +23,20 @@ const usage = [
   '--jobs runs several workflows at a time, up to 16. One that fails then runs again by itself.',
   '--pictures keeps what each workflow has drawn, in a folder with its ID.',
   '--reader reads the window as a screen reader does, and stops where a button has no name.',
+  '--drawn shows pages as on Linux, where an installed browser draws them.',
   'JSON goes to stdout. Progress goes to stderr. --verbose also writes native output to stderr.',
 ].join('\n');
 
 export function parse(argv) {
   const result = {
     binary: resolve(root, process.env.CARGO_TARGET_DIR || 'target', 'debug', windows ? 'code-gpui.exe' : 'code-gpui'),
-    timeoutMs: 320000, jobs: 1, areas: [], ids: [], list: false, reader: false, verbose: false
+    timeoutMs: 320000, jobs: 1, areas: [], ids: [], list: false, reader: false, drawn: false, verbose: false
   };
   for (let i = 0; i < argv.length; i++) {
     const flag = argv[i];
     if (flag === '--list') { result.list = true; continue; }
     if (flag === '--reader') { result.reader = true; continue; }
+    if (flag === '--drawn') { result.drawn = true; continue; }
     if (flag === '--verbose') { result.verbose = true; continue; }
     const arg = argv[++i];
     if (!arg || arg.startsWith('--')) throw new Error('Missing value or unsupported option ' + flag);
@@ -109,8 +111,19 @@ export async function environment(dir, flag) {
     XDG_CONFIG_HOME: config, XDG_CACHE_HOME: cache, XDG_DATA_HOME: data,
     CODE_GPUI_DATA_DIR: profile, CODE_GPUI_NODE: process.execPath,
   });
-  if (windows) Object.assign(env, { APPDATA: config, LOCALAPPDATA: data });
-  else Object.assign(env, { SHELL: '/bin/bash', ZDOTDIR: home });
+  if (process.platform === 'linux') {
+    // The way to the screen, and nothing of the session: no settings, no secrets and no notifications.
+    for (const key of ['DISPLAY', 'WAYLAND_DISPLAY', 'XAUTHORITY', 'XDG_RUNTIME_DIR', 'XDG_SESSION_TYPE',
+      'LD_LIBRARY_PATH', 'VK_DRIVER_FILES', 'VK_ICD_FILENAMES', 'CODE_GPUI_BROWSER']) {
+      if (process.env[key]) env[key] = process.env[key];
+    }
+    env.DBUS_SESSION_BUS_ADDRESS = 'disabled:';
+  }
+  if (windows) {
+    Object.assign(env, { APPDATA: config, LOCALAPPDATA: data });
+    // Edge ends without them. Each account has these folders.
+    for (const name of ['Local', 'Roaming']) await mkdir(join(home, 'AppData', name), { recursive: true });
+  } else Object.assign(env, { SHELL: '/bin/bash', ZDOTDIR: home });
   if (flag === 'CODE_GPUI_LOCALIZATION_PROBE') env.CODE_GPUI_LOCALE = 'fr';
   // Without a camera, a page would hear that there is none, not that it may not use it.
   if (flag === 'CODE_GPUI_PAGE_RIGHTS_PROBE') env.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--use-fake-device-for-media-stream';
@@ -132,7 +145,7 @@ function terminate(child) {
   child.kill('SIGKILL');
 }
 
-export async function isolated(binary, args, { timeoutMs, signal, verbose, flag, vars, reader, pictures }) {
+export async function isolated(binary, args, { timeoutMs, signal, verbose, flag, vars, reader, drawn, pictures }) {
   // One workflow runs in a folder with a letter that is not ASCII, as VS Code tests it.
   const name = flag === 'CODE_GPUI_SCENARIOS_PROBE' ? 'gpui-ø-' : 'gpui-';
   const dir = await mkdtemp(join(await realpath(tmpdir()), name));
@@ -140,6 +153,7 @@ export async function isolated(binary, args, { timeoutMs, signal, verbose, flag,
   try {
     const env = { ...await environment(dir, flag), ...vars };
     if (reader) env.CODE_GPUI_SMOKE_READER = '1';
+    if (drawn) env.CODE_GPUI_DRAWN_PAGES = '1';
     if (/^CODE_GPUI_REMOTE_(CODE|FOLDERS|SESSIONS|WORKSPACE)_PROBE$/.test(flag)) beside = await serverBeside(env);
     signal?.throwIfAborted();
     return await new Promise((resolveRun, reject) => {
@@ -205,7 +219,8 @@ async function identify(binary) {
     format ??= block.subarray(0, 4).toString('hex');
     hash.update(block);
   }
-  if (windows ? !format?.startsWith('4d5a') : !['cffaedfe', 'cafebabe', 'cafebabf'].includes(format)) {
+  const known = { win32: ['4d5a'], linux: ['7f454c46'] }[process.platform] ?? ['cffaedfe', 'cafebabe', 'cafebabf'];
+  if (!known.some(start => format?.startsWith(start))) {
     throw new Error('Expected a native Code GPUI executable.');
   }
   return { name: basename(binary), sha256: hash.digest('hex') };
@@ -292,7 +307,7 @@ async function run(options, signal) {
   const started = performance.now();
   if (!options.list) {
     try {
-      if (!['darwin', 'win32'].includes(process.platform)) throw new Error('Desktop checks require macOS or Windows.');
+      if (!['darwin', 'linux', 'win32'].includes(process.platform)) throw new Error('Desktop checks require macOS, Windows or Linux.');
       if (!checks.some(row => !row.skip)) throw new Error('No runnable probes selected.');
       const binary = await realpath(options.binary);
       summary.binary = await identify(binary);
@@ -307,7 +322,7 @@ async function run(options, signal) {
         signal.throwIfAborted();
         console.error('Checking ' + row.id);
         return isolated(binary, ['--smoke-test'], {
-          ...config, flag: row.flag, reader: options.reader,
+          ...config, flag: row.flag, reader: options.reader, drawn: options.drawn,
           pictures: options.pictures && join(options.pictures, row.id),
         });
       }, (row, result) => {

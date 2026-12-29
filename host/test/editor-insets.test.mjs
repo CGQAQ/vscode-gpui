@@ -28,7 +28,7 @@ test('editor inset routes HTML, local assets and replies to the exact pane of a 
   assert.equal(open.enableScripts, true);
   assert.deepEqual(open.roots, [p.root, fsPath(resolve('test/inset-fixture'))]);
   assert.match(open.html, /Editor inset on line 1/);
-  assert.ok(open.html.includes(process.platform === 'win32' ? 'https://vscode-resource.local/' : 'vscode-resource://local/'));
+  assert.ok(open.html.includes(process.platform !== 'darwin' ? 'https://vscode-resource.local/' : 'vscode-resource://local/'));
   event(open, 'message', 'ready');
   const post = await next();
   assert.deepEqual([post.op, post.handle, post.message], ['post', open.handle, { greeting: 'hello' }]);

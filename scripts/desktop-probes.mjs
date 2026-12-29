@@ -970,6 +970,8 @@ export const probes = [
     'Verified lists of extensions: icons, buttons, late rows, the order of events, messages below a field, folders of another file system, and a message that somebody closes.'],
   ['extensions', 'EXTENSION_EDITORS', 'smoke/extension_editors.rs',
     'Verified editors of extensions: two pages of a text and its text editor beside each other, two pages of a picture, a new picture that gets its place, and one from another file system.'],
+  ['extensions', 'DRAWN_PAGES', 'smoke/drawn_pages.rs',
+    'Verified pages that an installed browser draws: their pictures, clicks, keys, shortcuts of the workbench, an input method, the clipboard, lists, dragging, hidden tabs and a browser that ends.'],
   ['extensions', 'EXTENSION_PAGES', 'smoke/extension_pages.rs',
     'Verified pages of extensions: another port of this computer, files that only an extension has, no forms, a picture of the folder and the state of a view after a restart.'],
   ['extensions', 'EXTENSION_SHELLS', 'smoke/extension_shells.rs',
@@ -1172,12 +1174,12 @@ export const probes = [
 ].map(([area, id, source, marker, stream = 'stdout']) =>
   ({ area, id, source, marker, stream, flag: 'CODE_GPUI_' + id + '_PROBE' }));
 
-// Linux has no view for web pages, and these open one.
-const pages = new Set([
-  'APP_ZOOM', 'BROWSER', 'CUSTOM_NAVIGATION', 'CUSTOM_RESTORE', 'DIAGRAMS', 'EXTENSION_EDITORS', 'EXTENSION_PAGES', 'FORMULAS', 'INSET', 'MARKDOWN_PREVIEW', 'MODAL_EDITOR',
-  'MOVE_VIEWS', 'MOVED_PAGES', 'PAGE_ADDRESS', 'PAGE_DEVICE', 'PAGE_DIFFS', 'PAGE_RIGHTS', 'PAGE_SEARCH', 'PAGE_WINDOWS', 'PANEL_ICON', 'PART_HELPS', 'PDF', 'PLAYERS', 'PLAYER_DIFFS', 'SAVE', 'SECONDARY', 'SPLIT',
-  'VIEW_COLUMNS', 'VIEW_CONTAINERS', 'WEBVIEW_RESTORE', 'WORKBENCH',
-]);
+// What Linux has not yet.
+const missing = {
+  BROWSER: 'There are no browser tabs on Linux.',
+  PAGE_DEVICE: 'There are no browser tabs on Linux.',
+  PAGE_SEARCH: 'There are no browser tabs on Linux.',
+};
 
 export function selection(platform, areas = [], ids = []) {
   for (const area of areas) {
@@ -1200,14 +1202,16 @@ export function selection(platform, areas = [], ids = []) {
         }
       } else {
         if (/^BROWSER_/.test(id)) row.skip = 'The look into the pages of a tab is compiled only on Windows.';
+        if (id === 'DRAWN_PAGES' && platform === 'darwin') row.skip = 'WebKit shows the pages on macOS.';
         if (id === 'SYSTEM_DRAG') {
           if (platform === 'linux') row.skip = 'Drags of the system are the work of GPUI there.';
           else row.limitation = 'Files and tabs that leave the window are checked only on Windows.';
         }
         if (id === 'PAGE_DEVICE') row.limitation = 'Touches are checked only on Windows.';
         if (id === 'BROWSER') row.limitation = 'Changes and sizes of elements are checked only on Windows.';
-        if (id === 'MARKDOWN_PREVIEW' || id === 'PDF') row.limitation = 'Clicks and keys in the page are checked only on Windows.';
-        if (platform === 'linux' && pages.has(id)) row.skip = 'This workflow opens a page, and Linux has no view for it.';
+        if (id === 'PDF' && platform === 'linux') row.limitation = 'PDF files have no search on Linux.';
+        if (['MARKDOWN_PREVIEW', 'PDF'].includes(id) && platform === 'darwin') row.limitation = 'Clicks and keys in the page are checked only on Windows.';
+        if (platform === 'linux' && missing[id]) row.skip = missing[id];
       }
       if (row.skip) row.status = 'skipped';
       return row;

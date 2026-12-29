@@ -727,7 +727,6 @@ impl Workbench {
         if let Some(inner) = Inner::of_view(id).filter(|_| open) {
             return self.focus_inner(inner, w, cx);
         }
-        #[cfg(any(target_os = "macos", windows))]
         if open && let Some(Loaded::Page(ix)) = self.loaded_view(id) {
             w.focus(&self.views[ix].panel.focus_handle(cx), cx);
             return;

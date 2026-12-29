@@ -7,7 +7,6 @@ use gpui::{AppContext, FocusHandle};
 
 impl Tab {
     /// Bring the pages of a tab into a window, if they are in another one.
-    #[cfg(any(target_os = "macos", windows))]
     fn enter(&mut self, app: &WeakEntity<Workbench>, w: &mut Window, cx: &mut App) -> Result<()> {
         match self {
             Tab::Browser(page) => {
@@ -44,7 +43,6 @@ pub(in crate::workbench) fn used(
 
 impl Workbench {
     /// Bring all pages into the windows that show their tabs.
-    #[cfg(any(target_os = "macos", windows))]
     pub(super) fn settle_webs(&mut self, cx: &mut Context<Self>) {
         let app = cx.weak_entity();
         let mut failures = vec![];
@@ -70,9 +68,6 @@ impl Workbench {
             self.message("error", format!("Could not move a page. {error}"), cx);
         }
     }
-
-    #[cfg(not(any(target_os = "macos", windows)))]
-    pub(super) fn settle_webs(&mut self, _: &mut Context<Self>) {}
 
     /// Do something in the window that shows a tab, or in the main window.
     pub(in crate::workbench) fn beside_tab<C: AppContext, R>(

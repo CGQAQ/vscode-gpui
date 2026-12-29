@@ -188,25 +188,22 @@ pub(super) async fn exercise(
             assert!(text.contains(part), "{text}");
         }
     });
-    // Linux has no pages.
-    if cfg!(any(windows, target_os = "macos")) {
-        let pane = |app: &Workbench| {
-            let pane = app.tabs[app.active].pane()?;
-            (pane.title == "Preview Policy Diagnostics").then(|| pane.id.clone())
-        };
-        wait_for!(|app: &Workbench, _: &App| pane(app).is_some());
-        draw(cx, "policies-diagnostics");
-        let id = view.read_with(cx, |app, _| pane(app).unwrap());
-        let page = markdown_preview_probe::Page { view, id };
-        for row in ["update.mode UpdateMode", "Policy value {\"good\":true}"] {
-            let rows = "[...document.querySelectorAll('tr')].map(row => [...row.cells].map(cell => cell.innerText).join(' '))";
-            let row = json!(row);
-            page.until(cx, &format!("{rows}.some(row => row.startsWith({row}))"))
-                .await;
-        }
-        #[cfg(windows)]
-        page.picture(cx, "policies-diagnostics-page").await;
+    let pane = |app: &Workbench| {
+        let pane = app.tabs[app.active].pane()?;
+        (pane.title == "Preview Policy Diagnostics").then(|| pane.id.clone())
+    };
+    wait_for!(|app: &Workbench, _: &App| pane(app).is_some());
+    draw(cx, "policies-diagnostics");
+    let id = view.read_with(cx, |app, _| pane(app).unwrap());
+    let page = markdown_preview_probe::Page { view, id };
+    for row in ["update.mode UpdateMode", "Policy value {\"good\":true}"] {
+        let rows = "[...document.querySelectorAll('tr')].map(row => [...row.cells].map(cell => cell.innerText).join(' '))";
+        let row = json!(row);
+        page.until(cx, &format!("{rows}.some(row => row.startsWith({row}))"))
+            .await;
     }
+    #[cfg(windows)]
+    page.picture(cx, "policies-diagnostics-page").await;
 
     // Another decision counts while the window is open.
     fs::write(

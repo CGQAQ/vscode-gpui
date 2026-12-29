@@ -1,6 +1,6 @@
 # Code GPUI roadmap
 
-**Current release** [0.844.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.845.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 This page says [what works and what is missing](#what-works-today), and [what nobody has seen working yet](#behavior-still-to-verify).
 
@@ -31,7 +31,7 @@ At **0.795.0**, both suites together called **469/469 workbench methods** and 38
 
 An ordinary extension on this computer never makes some of these calls. They are about power, test runs, accounts and ports. A [small client](host/test/protocol-client.test.mjs) makes them in the tests instead.
 
-**[Desktop checks](#native-workbench-checklist)** use the app in its real window, with the mouse and the keyboard. 185/185 passed on macOS at 0.337.0. 555 of 557 passed on Windows at 0.795.0, and the other two need Unix.
+**[Desktop checks](#native-workbench-checklist)** use the app in its real window, with the mouse and the keyboard. 185/185 passed on macOS at 0.337.0. 577 of 579 passed on Windows at 0.844.0, and the other two need Unix.
 
 ### Commands and settings
 
@@ -58,6 +58,7 @@ What comes first is at the top.
 
 ## Recent milestones
 
+- [x] **0.845** · [Pages of extensions on Linux](docs/extension-ui.md#pages-on-linux), drawn by a browser that is installed there.
 - [x] **0.844** · [Less motion](docs/window.md#reduce-motion) on macOS and Linux, and high contrast on Linux, as the system asks.
 - [x] **0.843** · [Proxy scripts](docs/network.md#use-a-proxy) on macOS and Linux.
 - [x] **0.842** · [Find text in PDF files](docs/pdf.md#find-text) on macOS.
@@ -661,7 +662,7 @@ The [changelog](CHANGELOG.md) records earlier releases and individual fixes.
 
 | Area | What you can do | What is missing |
 | --- | --- | --- |
-| [Editor](docs/tabs.md) | Edit in tabs, [groups](docs/layout.md), halves of a tab and [windows of their own](docs/editor-windows.md). Use several cursors, folding, the [minimap](docs/minimap.md), Sticky Scroll, breadcrumbs and [snippets](docs/snippets.md). [One Undo](docs/refactoring.md) takes back a change in many files. | On macOS and Linux, you can't [drag text](docs/selecting.md#limits) to another program or from there. All lines have the same height, and all letters the same size. |
+| [Editor](docs/tabs.md) | Edit in tabs, [groups](docs/layout.md), halves of a tab and [windows of their own](docs/editor-windows.md). Use several cursors, folding, the [minimap](docs/minimap.md), Sticky Scroll, breadcrumbs and [snippets](docs/snippets.md). [One Undo](docs/refactoring.md) takes back a change in many files. | On Linux, you can't [drag text](docs/selecting.md#limits) to another program or from there. All lines have the same height, and all letters the same size. |
 | [Files](docs/explorer.md) | Create, rename, move and delete files, and take that back. Look at [pictures](docs/images.md), [PDF files](docs/pdf.md), [sound and videos](docs/sound-and-video.md). [Unsaved text](docs/recovery.md) and [older versions](docs/local-history.md) of a file don't get lost. | The Recycle Bin is only for files of this computer. Elsewhere, [Undo](docs/explorer.md#undo-changes-to-files) brings back smaller files. |
 | [Search](docs/search.md) | Search and replace in all files, take a replacement back, and keep results in a [Search Editor](docs/search.md#use-a-search-editor). | A replacement leaves out files that are too large for an editor, and those that don't fit their encoding. |
 | [Languages](docs/languages.md) | See all languages of VS Code with their colors. [JavaScript, TypeScript](docs/typescript.md), [JSON](docs/json.md), [HTML, CSS](docs/web-languages.md) and [Markdown](docs/markdown.md) have suggestions and find mistakes without an extension. Other languages get this from extensions. | [CSS, SCSS and Less](docs/web-languages.md#css-scss-and-less) only know the names in the same file. |
@@ -673,10 +674,10 @@ The [changelog](CHANGELOG.md) records earlier releases and individual fixes.
 | [Tests](docs/testing.md) | Run, debug and repeat tests, and see which lines they ran. | The tests come from extensions. [Coverage of a single test](docs/testing.md#see-what-the-tests-ran) needs one that reports it. |
 | [Notebooks](docs/notebooks.md) | Edit and run cells, look at variables, and use a REPL. A notebook can be open in several editors. Unsaved changes come back after a restart. | The kernels come from extensions. |
 | [Extensions](docs/extensions.md) | [Find](docs/install-extensions.md) them on Open VSX, install, update and go back to an older version. They can bring [views and pages](docs/extension-ui.md), editors and much more. Some also run in [folders that you don't trust](docs/extensions.md#extensions-in-restricted-mode). | Microsoft's Marketplace is only for its own products, so some extensions are missing. An extension that needs [something the app doesn't have](host/README.md#compatibility) can fail when it starts. |
-| [Browser tabs](docs/browser.md) | Read pages and try your own beside the code, also in the size of a phone. The tabs come back after a restart. | macOS can do less. Linux has no browser tabs and no pages of extensions. |
+| [Browser tabs](docs/browser.md) | Read pages and try your own beside the code, also in the size of a phone. The tabs come back after a restart. | macOS can do less. Linux has no browser tabs. |
 | [Folders on other computers](docs/remote.md) | Open a folder through an extension that finds the computer. Extensions, terminals, search, Git, tasks, debugging and tests run over there, and [ports](docs/remote.md#ports) lead to this computer. An extension can also provide a folder [from anywhere else](docs/virtual-folders.md), beside your own ones. | Extensions over there can't use language models. Folders that an extension provides have [no Git, no ports and no shell](docs/virtual-folders.md#what-doesnt-work-yet). |
 | [Settings](docs/settings.md) and [profiles](docs/profiles.md) | Change settings on a page or as a file, for all folders, one folder or one language. A profile has its own settings, [shortcuts](docs/shortcuts.md), snippets, tasks and extensions. You can take it to another computer as a file. | Some settings with nested values are only for the file. |
-| [Look](docs/themes.md) | Use the color themes and icons of VS Code or of extensions, and choose the [language of the app](docs/display-language.md). | Texts that VS Code doesn't have stay in English. [Zoom](docs/window.md#zoom-the-window) works on Windows only. |
+| [Look](docs/themes.md) | Use the color themes and icons of VS Code or of extensions, and choose the [language of the app](docs/display-language.md). | Texts that VS Code doesn't have stay in English. |
 | [Accessibility](docs/accessibility.md) | Work with the keyboard, hear sounds, and read hovers, terminals and comparisons line by line. | See [what nobody has tried](#behavior-still-to-verify). |
 | [Services of extensions](docs/extension-services.md) | Dictate and listen, look into MCP servers, [forward ports](docs/network.md#forward-a-port) of this computer, and use the [proxy](docs/network.md#use-a-proxy) of the system. | The file `mcp.json` of a folder isn't used. On this computer, the app finds no ports by itself. |
 
@@ -685,7 +686,7 @@ The [changelog](CHANGELOG.md) records earlier releases and individual fixes.
 The tests pass for all of this, or there is no test. No person has seen it work.
 
 - [ ] **macOS** — The first use on a Mac since 0.337.0 found two faults, which 0.812 and 0.813 correct. Nobody has tried the corrections there yet. Checks on Windows only show that the code compiles for that system. Try the menus at the top of the screen, files from Finder, the icon in the Dock, terminals, and pages of extensions.
-- [ ] **Linux** — The app has only run there for less than a minute. Nobody has looked at its window or used an extension in it. Try GNOME and KDE, with Wayland and with X11, and the [entry in the menu](scripts/README.md#linux).
+- [ ] **Linux** — The app has only run there for less than a minute. Nobody has looked at its window or used an extension in it. Try GNOME and KDE, with Wayland and with X11, the [entry in the menu](scripts/README.md#linux), and [pages of extensions](docs/extension-ui.md#pages-on-linux) with Chromium, Chrome and Edge.
 - [ ] **Installers** — The setup program and the disk image on a computer that never had the app, and an update from one version to the next. The recent folders in the menu of the app's icon also need an installed app.
 - [ ] **Keyboards** — Input methods for Chinese, Japanese and Korean on Windows. Shortcuts of Shift and a symbol on layouts other than US, on macOS and Linux.
 - [ ] **Screen readers** — The names and announcements are there, but no real screen reader has read them.
@@ -696,26 +697,26 @@ The tests pass for all of this, or there is no test. No person has seen it work.
 
 ## Native workbench checklist
 
-The [desktop checks](scripts/desktop-probes.mjs) in ten areas. **185/185 passed on macOS at 0.337.0. 555/557 passed on Windows at 0.795.0 and two were skipped.** An area can have mistakes even if all of its checks pass.
+The [desktop checks](scripts/desktop-probes.mjs) in ten areas. **185/185 passed on macOS at 0.337.0. 577/579 passed on Windows at 0.844.0 and two were skipped.** An area can have mistakes even if all of its checks pass.
 
-| Area | macOS 0.337.0 | Windows 0.795.0 | Not covered by the checks | Try it by hand |
+| Area | macOS 0.337.0 | Windows 0.844.0 | Not covered by the checks | Try it by hand |
 | --- | ---: | ---: | --- | --- |
-| [Layout and windows](src/workbench/view.rs) | 20/20 | 66/66 | Copies of the app that were started by themselves don't know the windows of each other. | Move an unsaved half of a split editor and a view of an extension. Look at the cursor, the terminal, and the places after a restart. |
-| [Editor and navigation](src/workbench) | 27/27 | 167/167 | Input methods. A click on the last letter of a line always puts the cursor behind it. | Edit folded and wrapped code. Go to a match and repair the problem there. |
-| [Explorer and search](src/workbench/explorer.rs) | 13/13 | 23/23 | Undo in Explorer after the window was closed. It forgets its steps then. | Give two files in different folders the same name. Stop a search, and replace only some of the matches. |
+| [Layout and windows](src/workbench/view.rs) | 20/20 | 68/68 | Copies of the app that were started by themselves don't know the windows of each other. | Move an unsaved half of a split editor and a view of an extension. Look at the cursor, the terminal, and the places after a restart. |
+| [Editor and navigation](src/workbench) | 27/27 | 171/171 | Input methods. A click on the last letter of a line always puts the cursor behind it. | Edit folded and wrapped code. Go to a match and repair the problem there. |
+| [Explorer and search](src/workbench/explorer.rs) | 13/13 | 24/24 | Undo in Explorer after the window was closed. It forgets its steps then. | Give two files in different folders the same name. Stop a search, and replace only some of the matches. |
 | [Git](src/workbench/source_control.rs) | 13/13 | 36/36 | Servers, over SSH and HTTPS. | Use two copies of a repository. Resolve or stop a merge, and look whether your other changes are still there. |
 | [Debugging and testing](host/src/debug) | 22/22 | 39/39 | On Windows, whether a stopped program has really ended. | Stop a program while it waits. Pause in code that has no file. Run tests again and see whether the old marks go. |
-| [Settings](src/workbench/settings.rs) | 9/9 | 28/28 | Settings that are only for the file. | See where a value comes from and reset it. Give two commands the same keys. |
+| [Settings](src/workbench/settings.rs) | 9/9 | 29/29 | Settings that are only for the file. | See where a value comes from and reset it. Give two commands the same keys. |
 | [Languages](src/workbench/syntax_tokens.rs) | 13/13 | 23/23 | Several extensions for one language, and fast typing while they answer. | Install an extension that only has a grammar. Look at code inside other code, change the theme, and remove the extension. |
 | [Tasks and terminals](docs/tasks.md) | 13/13 | 33/35 | Two checks with Bash need Unix. | See whether the folder, the variables and the shell are right. A task that you decline must never start. |
-| [Extensions and webviews](src/webview.rs) | 46/46 | 128/128 | Workers made of modules, and workers that load other files. | Use two profiles. Interrupt an update. Type in a page of an extension, also with an input method, and restart. |
+| [Extensions and webviews](src/webview.rs) | 46/46 | 142/142 | Workers made of modules, and workers that load other files. | Use two profiles. Interrupt an update. Type in a page of an extension, also with an input method, and restart. |
 | [Launch and recovery](src/main.rs) | 9/9 | 12/12 | A power cut while files are written. | Change files in other programs while the app is closed. Look at your unsaved text and the [local history](docs/local-history.md) after the start. |
 
 Run the [desktop checks](CONTRIBUTING.md#run-desktop-checks) to repeat them.
 
 ### Windows verification
 
-**All 555 workflows compiled for Windows passed in one run at 0.795.0 on Windows 11 x64.** The run used a debug build that was not installed, and made-up clicks and keys. The [packaging notes](scripts/README.md#windows-desktop-checks) say how to repeat it.
+**All 577 workflows compiled for Windows passed in one run at 0.844.0 on Windows 11 x64.** The run used a debug build that was not installed, and made-up clicks and keys. The [packaging notes](scripts/README.md#windows-desktop-checks) say how to repeat it.
 
 - [ ] Install the app with its setup program, and use it with no other Node.js on PATH.
 - [ ] Type with an input method. Work with split editors and restored windows for a while, with a real keyboard.
@@ -729,13 +730,14 @@ Two checks with Bash need Unix. The checks for ended programs and for some mouse
 
 The last complete run on each system:
 
-**0.795.0 on Windows 11 x64**
+**0.844.0 on Windows 11 x64**
 
-- 555 of 557 desktop workflows passed in one run, six at a time. The other two are for Unix.
-- All 555 also passed with the tree for screen readers turned on, where every element that can be clicked needs a role and a name. Two of them needed a second try.
-- Of VS Code's own API tests, 296 pass and 6 fail. Of the tests of its built-in extensions, 946 pass and 25 fail. The [lists of the failing ones](scripts/api-tests) give a reason for each.
-- 3,081 Rust tests passed, and Clippy passed with warnings denied. Four tests that use the live registry or the Recycle Bin were not repeated.
-- The host passed 2,296 of 2,299 tests with no failures. Of the three that were skipped, two need Unix and one needs the right to make symbolic links.
+- 577 of 579 desktop workflows passed in one run, several at a time. The other two are for Unix.
+- All 577 also passed with the tree for screen readers turned on, where every element that can be clicked needs a role and a name.
+- At 0.845.0 the same 577 and a new one passed with the pages drawn by Microsoft Edge, as an installed browser does it on Linux. Two of them needed a correction of the check first.
+- Of VS Code's own API tests, 296 pass and 6 fail. Of the tests of its built-in extensions, 947 pass and 24 fail. The [lists of the failing ones](scripts/api-tests) give a reason for each.
+- 3,186 Rust tests passed, and Clippy passed with warnings denied. Four tests that use the live registry or the Recycle Bin were not repeated.
+- The host passed 2,407 of 2,410 tests. Three of them only passed when they ran again without other work beside them. Of the three that were skipped, two need Unix and one needs the right to make symbolic links.
 - The app and its tests also compile for macOS and Linux. That was checked on Windows. The tests did not run on the two other systems.
 
 **0.337.0 on macOS arm64**

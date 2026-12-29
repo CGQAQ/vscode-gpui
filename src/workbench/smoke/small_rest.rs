@@ -239,7 +239,7 @@ pub(super) async fn exercise(
     picture(cx, window, "small-rest-terminal");
     draw(cx, "small-rest-main");
 
-    #[cfg(windows)]
+    #[cfg(drawn_pages)]
     video(view, cx, window, &base, &draw).await;
     println!(
         "Verified brackets with a grammar, editors of extensions for new texts, words in a comparison, a terminal that goes into another window, and a large video there."
@@ -247,7 +247,7 @@ pub(super) async fn exercise(
 }
 
 /// The player of a video fills the window that it is in.
-#[cfg(windows)]
+#[cfg(drawn_pages)]
 async fn video(
     view: &Entity<Workbench>,
     cx: &mut AsyncApp,

@@ -121,7 +121,7 @@ pub(super) async fn picture_of(
     name: &str,
     find: impl for<'a> Fn(&'a Workbench, &'a App) -> Option<&'a Entity<Player>>,
 ) {
-    #[cfg(windows)]
+    #[cfg(drawn_pages)]
     {
         let (tell, told) = async_channel::bounded(1);
         let path = format!("target/smoke/{name}-page.png");

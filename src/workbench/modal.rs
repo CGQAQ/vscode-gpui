@@ -523,12 +523,11 @@ impl Workbench {
     }
 
     /// Tell the page of a video whether Escape makes it small again.
-    pub(super) fn tell_video(&self, _id: &str, _large: bool, _cx: &mut Context<Self>) {
-        #[cfg(any(target_os = "macos", windows))]
-        if let Some(tab) = self.tabs.iter().find(|tab| tab.tab_id() == _id)
-            && let Some(player) = tab.player(_cx)
+    pub(super) fn tell_video(&self, id: &str, large: bool, cx: &mut Context<Self>) {
+        if let Some(tab) = self.tabs.iter().find(|tab| tab.tab_id() == id)
+            && let Some(player) = tab.player(cx)
         {
-            player.read(_cx).tell_size(_large);
+            player.read(cx).tell_size(large);
         }
     }
 }

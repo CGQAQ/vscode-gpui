@@ -152,13 +152,11 @@ pub(super) async fn exercise(
     press(cx, "down");
     assert_eq!(head(cx), "box.page");
     press(cx, "right");
-    #[cfg(any(target_os = "macos", windows))]
     wait_for!(|app: &Workbench, _: &App| app.view_page("box.page").is_some());
     assert_eq!(open(cx, Side::Primary), "files page");
     assert_eq!(head(cx), "box.page");
     press(cx, "left");
     assert_eq!(open(cx, Side::Primary), "files");
-    #[cfg(any(target_os = "macos", windows))]
     wait_for!(|app: &Workbench, _: &App| {
         app.view_page("box.page")
             .is_some_and(|page| !page.panel.visible())

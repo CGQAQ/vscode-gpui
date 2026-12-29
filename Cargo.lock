@@ -1116,7 +1116,7 @@ dependencies = [
 
 [[package]]
 name = "code-gpui"
-version = "0.844.0"
+version = "0.845.0"
 dependencies = [
  "anyhow",
  "ashpd",
@@ -1132,6 +1132,7 @@ dependencies = [
  "gpui-pre",
  "gpui-pre-apple",
  "html5ever 0.27.0",
+ "http",
  "icu_normalizer",
  "ignore",
  "image",

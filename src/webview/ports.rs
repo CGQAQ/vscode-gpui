@@ -83,9 +83,9 @@ pub(super) fn attach(browser: &wry::WebView, ports: Ports) -> anyhow::Result<()>
     Ok(())
 }
 
-/// WebKit can't send requests to another port. So the app listens where the page
-/// expects the server, and passes everything on.
-#[cfg(any(not(windows), test))]
+/// Only WebView2 can send requests to another port. For others the app listens
+/// where the page expects the server, and passes everything on.
+#[cfg(any(not(windows), drawn_pages, test))]
 #[cfg_attr(windows, allow(dead_code))]
 pub(super) mod ways {
     use super::Ports;

@@ -138,7 +138,6 @@ pub(super) async fn exercise(
     press(cx, "down");
     assert_eq!(head(cx), "guest.page");
     press(cx, "right");
-    #[cfg(any(target_os = "macos", windows))]
     wait_for!(|app: &Workbench, _: &App| app.view_page("guest.page").is_some());
     assert_eq!(open(cx, Side::Primary), "scripts page");
     press(cx, "left");

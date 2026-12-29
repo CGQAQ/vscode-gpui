@@ -4,13 +4,10 @@
 use super::{choice::Side, *};
 use crate::{
     disk,
-    workbench::{
-        browsers,
-        media::{
-            Kind,
-            compare::{Versions, compared_path},
-            pair::Origin,
-        },
+    workbench::media::{
+        Kind,
+        compare::{Versions, compared_path},
+        pair::Origin,
     },
 };
 use gpui::{AnyElement, IntoElement, ParentElement, Styled, rgb};
@@ -133,13 +130,13 @@ impl Tab {
 
 impl Workbench {
     /// The editor of an extension that compares these files. `binary` says
-    /// that there is no text to compare. Linux can't show pages.
+    /// that there is no text to compare.
     pub(in crate::workbench) fn page_editor(
         &self,
         compared: &Compared,
         binary: bool,
     ) -> Option<String> {
-        self.host.as_ref().filter(|_| browsers::HERE)?;
+        self.host.as_ref()?;
         let choose = |side: usize| {
             let path = compared_path(&compared.addresses[side]);
             let rules = ASSOCIATIONS.map(|key| self.settings.merged(Some(&path), key));

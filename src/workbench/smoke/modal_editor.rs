@@ -10,7 +10,7 @@ use gpui::AsyncApp;
 
 // A hidden window doesn't always get the whole screen. Then the page
 // only hears that it has it.
-#[cfg(windows)]
+#[cfg(drawn_pages)]
 pub(super) const GROW: &str = r#"(async () => {
     const media = document.querySelector("video");
     if (!media || media.readyState < 1) return false;
@@ -25,7 +25,7 @@ pub(super) const GROW: &str = r#"(async () => {
     }
     return true;
 })()"#;
-#[cfg(windows)]
+#[cfg(drawn_pages)]
 pub(super) const LEAVE: &str = r#"(() => {
     dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", cancelable: true }));
     return true;
@@ -455,7 +455,7 @@ pub(super) async fn exercise(
     run(cx, modal::CLOSE);
     wait_for!(|app: &Workbench, _: &App| app.tabs.is_empty());
 
-    #[cfg(windows)]
+    #[cfg(drawn_pages)]
     {
         set(cx, SETTING, json!("some"));
         open(cx, "clip.webm");

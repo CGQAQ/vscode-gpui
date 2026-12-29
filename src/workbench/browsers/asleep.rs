@@ -56,7 +56,6 @@ impl Sleeper {
 
     /// Show the page in a window. It tells whether that is another one. A page
     /// that sleeps wakes up in the window that shows it.
-    #[cfg(any(target_os = "macos", windows))]
     pub fn enter(&mut self, w: &mut Window, cx: &mut App) -> Result<bool> {
         match &mut self.awake {
             Some(awake) => awake.browser.enter(w, cx),

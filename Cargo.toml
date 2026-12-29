@@ -1,6 +1,6 @@
 [package]
 name = "code-gpui"
-version = "0.844.0"
+version = "0.845.0"
 edition = "2024"
 license = "BSD-3-Clause"
 repository = "https://github.com/CGQAQ/vscode-gpui"
@@ -15,6 +15,7 @@ moxcms = "0.8"
 async-channel = "2"
 encoding_rs = "0.8"
 futures-channel = "0.3"
+http = "1"
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 gpui = { package = "gpui-pre", version = "=0.3.16" }
 gpui-kit = { version = "0.13.0", features = ["tree-sitter-rust", "tree-sitter-typescript", "tree-sitter-tsx", "tree-sitter-javascript", "tree-sitter-python", "tree-sitter-html", "tree-sitter-css", "tree-sitter-toml", "tree-sitter-markdown", "tree-sitter-bash", "tree-sitter-c", "tree-sitter-cpp", "tree-sitter-go", "tree-sitter-yaml"] }
@@ -120,6 +121,17 @@ gpui-windows = { package = "windows", version = "0.62", optional = true }
 
 [profile.dev]
 debug = 0
+
+# An installed browser sends its pages as PNG pictures, up to 60 in a second.
+[profile.dev.package]
+adler2.opt-level = 3
+base64.opt-level = 3
+crc32fast.opt-level = 3
+fdeflate.opt-level = 3
+image.opt-level = 3
+miniz_oxide.opt-level = 3
+png.opt-level = 3
+simd-adler32.opt-level = 3
 
 [features]
 smoke = ["gpui-kit/test-support", "dep:gpui-windows"]

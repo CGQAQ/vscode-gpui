@@ -96,7 +96,7 @@ test('Microsoft extension samples – commands, completions and webview host mes
   h.command('catCoding.start');
   const panel = await h.next('panel');
   assert.equal(panel.title, 'Coding Cat');
-  assert.match(panel.html, process.platform === 'win32'
+  assert.match(panel.html, process.platform !== 'darwin'
     ? /https:\/\/vscode-resource\.local\/.*\/media\/main\.js/
     : /vscode-resource:\/\/local\/.*\/media\/main\.js/);
   h.command('catCoding.doRefactor');

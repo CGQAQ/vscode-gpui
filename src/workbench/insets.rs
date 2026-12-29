@@ -154,7 +154,6 @@ impl Workbench {
     }
 
     /// Bring the insets into the windows that show their editors.
-    #[cfg(any(target_os = "macos", windows))]
     pub(super) fn settle_insets(&mut self, cx: &mut Context<Self>) {
         let app = cx.weak_entity();
         let handles: Vec<_> = self.insets.items.keys().copied().collect();

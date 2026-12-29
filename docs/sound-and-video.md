@@ -25,7 +25,7 @@ They count for videos that you open after you changed them.
 
 ## Files that can't be played
 
-The browser of the system plays the files, WebView2 on Windows and WebKit on a Mac. It does not know all kinds of sound and video. If it can't play what is in a file, a message above the player names the codec. **Open File** opens the file with the program that the system has for it.
+The browser of the system plays the files, WebView2 on Windows and WebKit on a Mac. On Linux, an [installed browser](extension-ui.md#pages-on-linux) does it. It does not know all kinds of sound and video. If it can't play what is in a file, a message above the player names the codec. **Open File** opens the file with the program that the system has for it.
 
 Other files with sound or video open as [binary files](opening.md). To try the player with them, set:
 
