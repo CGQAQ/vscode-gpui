@@ -203,6 +203,11 @@ impl Sleeper {
         self.page().unwrap().devtools(method, params)
     }
 
+    #[cfg(all(windows, feature = "smoke"))]
+    pub fn native(&self) -> Option<&crate::webview::Child> {
+        self.page()?.native()
+    }
+
     #[cfg(all(not(target_os = "macos"), feature = "smoke"))]
     pub fn corner(&self) -> gpui::Point<gpui::Pixels> {
         self.page().unwrap().corner()

@@ -71,6 +71,7 @@ fn frame() -> String {
 pub(super) fn launch(root: &Path, launch: &mut Launch) {
     #[cfg(windows)]
     webview::INSTEAD.set(true);
+    webview::AT_ONCE.set(false);
     launch.extensions.clear();
     let manifest = json!({
         "publisher":"local", "name":"drawn", "displayName":"Drawn", "version":"1.0.0",
@@ -299,17 +300,14 @@ pub(super) async fn exercise(
     draw(cx, "");
     assert_eq!(cx.update(|cx| copied(cx)).as_deref(), Some("by a script"));
 
-    // Shortcuts of the workbench don't reach the page.
+    // Shortcuts of the workbench run after the page has seen them.
     key(cx, "cmd-p");
     wait_for!(
         "Quick Open",
         view.read_with(cx, |app, _| app.picker.is_some())
     );
-    page.until(
-        cx,
-        "heard.at(-1) === 'blur' && !heard.includes('keydown p')",
-    )
-    .await;
+    page.until(cx, "heard.at(-1) === 'blur' && heard.includes('keydown p')")
+        .await;
     key(cx, "escape");
     wait_for!(
         "the page again",

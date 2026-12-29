@@ -10,7 +10,7 @@ use url::Url;
 pub(super) mod certificates;
 #[cfg(windows)]
 #[path = "edge.rs"]
-mod edge;
+pub(super) mod edge;
 #[cfg(any(test, target_os = "macos", drawn_pages))]
 #[path = "places.rs"]
 pub(super) mod places;
@@ -526,8 +526,7 @@ mod native {
             let surface = Child::new(&view, window, cx)?;
             #[cfg(windows)]
             {
-                surface.reserve_browser_navigation();
-                surface.reserve_find(false);
+                surface.keeps(|kept| kept.tab = true);
                 edge::attach(&view, files.clone(), trust, reporter)?;
             }
             #[cfg(target_os = "macos")]
@@ -677,6 +676,11 @@ mod native {
         ) -> impl Future<Output = Result<Value>> + use<> {
             let view = self.view.webview();
             async move { edge::ask(&view, method, params).await }
+        }
+        #[cfg(all(windows, feature = "smoke"))]
+        #[allow(dead_code)]
+        pub fn child(&self) -> &Child {
+            &self.surface
         }
         /// The corner of the page in the window.
         #[cfg(feature = "smoke")]
@@ -846,7 +850,7 @@ mod native {
         /// The keys of the find widget, which can be open.
         pub fn offer_find(&self, open: bool) {
             #[cfg(windows)]
-            self.surface.reserve_find(open);
+            self.surface.keeps(|kept| kept.finds = open);
             #[cfg(target_os = "macos")]
             let _ = open;
         }
@@ -989,6 +993,17 @@ macro_rules! each {
 }
 
 impl Browser {
+    /// The place of a page in WebView2, for checks of its keys.
+    #[cfg(all(windows, feature = "smoke"))]
+    #[allow(dead_code)] // The standalone example has no checks.
+    pub fn native(&self) -> Option<&super::windows::Child> {
+        match self {
+            Self::Native(page) => Some(page.child()),
+            #[cfg(drawn_pages)]
+            Self::Drawn(_) => None,
+        }
+    }
+
     pub fn new(
         start: Start<'_>,
         files: Option<Files>,

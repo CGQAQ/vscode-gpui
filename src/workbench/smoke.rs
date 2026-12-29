@@ -1855,6 +1855,10 @@ pub(crate) fn run(cx: &mut App) {
     if std::env::var_os("CODE_GPUI_DRAWN_PAGES_PROBE").is_some() {
         drawn_pages_probe::launch(&root, &mut launch);
     }
+    #[cfg(not(target_os = "macos"))]
+    if std::env::var_os("CODE_GPUI_PAGE_KEYS_PROBE").is_some() {
+        page_keys_probe::launch(&root, &mut launch);
+    }
     if std::env::var_os("CODE_GPUI_PAGE_RIGHTS_PROBE").is_some() {
         page_rights_probe::launch(&root, &mut launch);
     }
@@ -3198,6 +3202,9 @@ mod page_debug_probe;
 mod page_device_probe;
 #[path = "smoke/page_diffs.rs"]
 mod page_diffs_probe;
+#[cfg(not(target_os = "macos"))]
+#[path = "smoke/page_keys.rs"]
+mod page_keys_probe;
 #[path = "smoke/page_rights.rs"]
 mod page_rights_probe;
 #[path = "smoke/page_search.rs"]
@@ -3921,6 +3928,11 @@ async fn exercise(
     #[cfg(drawn_pages)]
     if std::env::var_os("CODE_GPUI_DRAWN_PAGES_PROBE").is_some() {
         drawn_pages_probe::exercise(&view, cx, draw, key).await;
+        return;
+    }
+    #[cfg(not(target_os = "macos"))]
+    if std::env::var_os("CODE_GPUI_PAGE_KEYS_PROBE").is_some() {
+        page_keys_probe::exercise(&view, &root, cx, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_PAGE_RIGHTS_PROBE").is_some() {

@@ -270,6 +270,16 @@ impl Place {
         }
     }
 
+    #[cfg(all(windows, feature = "smoke"))]
+    #[allow(dead_code)] // The standalone example has no checks.
+    pub fn native(&self) -> Option<&Child> {
+        match self {
+            Self::Native(child) => Some(child),
+            #[cfg(drawn_pages)]
+            Self::Drawn(_) => None,
+        }
+    }
+
     pub fn focus_handle(&self, _view: &View, cx: &App) -> FocusHandle {
         match self {
             #[cfg(native_pages)]
@@ -311,7 +321,7 @@ impl Place {
     pub fn reserve_history(&self, _view: &View) {
         match self {
             #[cfg(windows)]
-            Self::Native(child) => child.reserve_history(),
+            Self::Native(child) => child.keeps(|kept| kept.history = true),
             #[cfg(drawn_pages)]
             Self::Drawn(_) => _view.drawn().keeps(|kept| kept.history = true),
         }
@@ -320,16 +330,16 @@ impl Place {
     pub fn reserve_find(&self, _view: &View, open: bool) {
         match self {
             #[cfg(windows)]
-            Self::Native(child) => child.reserve_find(open),
+            Self::Native(child) => child.keeps(|kept| kept.finds = open),
             #[cfg(drawn_pages)]
-            Self::Drawn(_) => _view.drawn().keeps(|kept| kept.find = Some(open)),
+            Self::Drawn(_) => _view.drawn().keeps(|kept| kept.finds = open),
         }
     }
 
     #[cfg(windows)]
     pub fn reserve_pdf_find(&self) {
         match self {
-            Self::Native(child) => child.reserve_pdf_find(),
+            Self::Native(child) => child.keeps(|kept| kept.still = true),
             #[cfg(drawn_pages)]
             Self::Drawn(_) => {}
         }

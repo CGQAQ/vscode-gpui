@@ -1,16 +1,20 @@
 //! The place of a page in a window: it shows the last picture, and passes on
 //! what people do there.
-use super::{Page, keys};
+use super::{
+    super::keys::{self as shortcuts, Kept, Way},
+    Page, keys,
+};
 use gpui::{
-    Bounds, Context, Corners, CursorStyle, ElementInputHandler, EntityInputHandler, FocusHandle,
-    Hitbox, HitboxBehavior, KeyUpEvent, Keystroke, Modifiers, ModifiersChangedEvent, MouseButton,
-    MouseDownEvent, MouseMoveEvent, MouseUpEvent, NavigationDirection, Pixels, Point, RenderImage,
-    ScrollDelta, ScrollEvent, SharedString, UTF16Selection, Window, accesskit::Role, canvas, div,
-    point, prelude::*, px, size,
+    AnyWindowHandle, Bounds, Context, Corners, CursorStyle, ElementInputHandler,
+    EntityInputHandler, FocusHandle, Hitbox, HitboxBehavior, KeyUpEvent, Keystroke, Modifiers,
+    ModifiersChangedEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
+    NavigationDirection, Pixels, Point, RenderImage, ScrollDelta, ScrollEvent, SharedString,
+    UTF16Selection, Window, accesskit::Role, canvas, div, point, prelude::*, px, size,
 };
 use serde_json::{Value, json};
 use std::{
     cell::{Cell, RefCell},
+    collections::VecDeque,
     ops::Range,
     rc::{Rc, Weak},
     sync::Arc,
@@ -23,7 +27,9 @@ const LINE: f32 = 40.;
 pub(super) struct Surface {
     page: Weak<Page>,
     pub focus: FocusHandle,
-    kept: Rc<Cell<keys::Kept>>,
+    kept: Rc<Cell<Kept>>,
+    /// Keys that the page has first, until it says whether it used them.
+    offered: VecDeque<Offered>,
     picture: Option<Arc<RenderImage>>,
     trouble: Option<SharedString>,
     cursor: CursorStyle,
@@ -40,6 +46,14 @@ pub(super) struct Surface {
     modifiers: Modifiers,
     mounted: RefCell<std::rc::Weak<Mounted>>,
     _keys: gpui::Subscription,
+}
+
+struct Offered {
+    key: Keystroke,
+    /// The page has this number for it.
+    code: u64,
+    since: Instant,
+    window: AnyWindowHandle,
 }
 
 /// It goes away when the page is not drawn anymore. Two frames share it while
@@ -91,12 +105,13 @@ fn cursor(name: &str) -> CursorStyle {
 }
 
 impl Surface {
-    pub fn new(page: &Rc<Page>, kept: Rc<Cell<keys::Kept>>, cx: &mut Context<Self>) -> Self {
+    pub fn new(page: &Rc<Page>, kept: Rc<Cell<Kept>>, cx: &mut Context<Self>) -> Self {
         let focus = cx.focus_handle();
+        shortcuts::place(&focus, &kept);
         let (this, own) = (cx.weak_entity(), focus.clone());
         // This comes before all shortcuts, so a page can have some of them.
         let keys = cx.intercept_keystrokes(move |event, window, cx| {
-            if !own.is_focused(window) {
+            if !own.is_focused(window) || shortcuts::is_left() {
                 return;
             }
             let Some(this) = this.upgrade() else {
@@ -104,16 +119,29 @@ impl Surface {
             };
             let kept = this.read(cx).kept.get();
             let key = &event.keystroke;
-            if key.is_modifier_key() || kept.leaves(key, window, cx) {
+            if key.is_modifier_key() {
                 return;
             }
-            cx.stop_propagation();
-            this.update(cx, |this, _| this.key_down(key));
+            let way = kept.way(key, shortcuts::was_in_chord(window, cx));
+            if way == Way::Workbench {
+                return;
+            }
+            let at_once = way == Way::Offered && shortcuts::is_at_once();
+            if !at_once {
+                cx.stop_propagation();
+            }
+            this.update(cx, |this, cx| {
+                if way == Way::Offered && !at_once {
+                    this.offer(key, window.window_handle(), cx);
+                }
+                this.key_down(key);
+            });
         });
         Self {
             page: Rc::downgrade(page),
             focus,
             kept,
+            offered: VecDeque::new(),
             picture: None,
             trouble: None,
             cursor: CursorStyle::Arrow,
@@ -144,6 +172,7 @@ impl Surface {
     }
 
     pub fn fail(&mut self, trouble: String, cx: &mut Context<Self>) {
+        self.set_still(true);
         self.trouble = Some(trouble.into());
         if let Some(old) = self.picture.take() {
             cx.drop_image(old, None);
@@ -180,6 +209,13 @@ impl Surface {
 
     pub fn told(&mut self, told: &Value, cx: &mut Context<Self>) {
         match told["type"].as_str() {
+            Some("key") => {
+                let code = told["key"].as_u64().unwrap_or_default();
+                if let Some(at) = self.offered.iter().position(|key| key.code == code) {
+                    let used = shortcuts::is_used(told, self.kept.get().tab);
+                    self.settle(at, used, cx);
+                }
+            }
             Some("cursor") => {
                 let wanted = cursor(told["cursor"].as_str().unwrap_or_default());
                 if self.cursor != wanted {
@@ -236,6 +272,47 @@ impl Surface {
         if self.held.take_if(|held| *held == key.key).is_some() {
             self.tell("Input.dispatchKeyEvent", keys::up(key));
         }
+    }
+
+    /// Whether anything in the page could use a key.
+    pub fn set_still(&self, still: bool) {
+        let kept = self.kept.get();
+        self.kept.set(Kept { still, ..kept });
+    }
+
+    /// The page has this key now. Later the workbench can have it.
+    fn offer(&mut self, key: &Keystroke, window: AnyWindowHandle, cx: &mut Context<Self>) {
+        let since = Instant::now();
+        self.offered.push_back(Offered {
+            key: key.clone(),
+            code: keys::code(key),
+            since,
+            window,
+        });
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(shortcuts::PATIENCE).await;
+            let _ = this.update(cx, |this, cx| {
+                while this.offered.front().is_some_and(|key| key.since <= since) {
+                    this.settle(0, false, cx);
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// The page has said what it did with one of its keys.
+    fn settle(&mut self, at: usize, used: bool, cx: &mut Context<Self>) {
+        let Some(Offered { key, window, .. }) = self.offered.remove(at).filter(|_| !used) else {
+            return;
+        };
+        let focus = self.focus.clone();
+        cx.defer(move |cx| {
+            let _ = window.update(cx, |_, window, cx| {
+                if focus.is_focused(window) {
+                    shortcuts::pass(key, window, cx);
+                }
+            });
+        });
     }
 
     /// Ctrl and the like can be shortcuts of a page by themselves.

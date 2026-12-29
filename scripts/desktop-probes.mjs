@@ -1082,6 +1082,8 @@ export const probes = [
     'Verified a reviewed pack, member registration, skipped nested pack and local Extension Info.'],
   ['extensions', 'PAGE_ADDRESS', 'smoke/page_address.rs',
     'Verified a page of an extension that changes its own address, loads itself again and still talks to its extension.'],
+  ['extensions', 'PAGE_KEYS', 'smoke/page_keys.rs',
+    'Verified that pages see keys first, and that shortcuts of the app, of the user and of extensions work in them.'],
   ['extensions', 'PAGE_RIGHTS', 'smoke/page_rights.rs',
     'Verified a page of an extension that gets no camera, microphone or location, without a question.'],
   ['extensions', 'PAGE_DEVICE', 'smoke/page_device.rs',
@@ -1198,6 +1200,7 @@ export function selection(platform, areas = [], ids = []) {
       } else {
         if (/^BROWSER_/.test(id) && platform === 'darwin') row.skip = 'WebKit lets nobody look into the pages of a tab.';
         if (/^DRAWN_/.test(id) && platform === 'darwin') row.skip = 'WebKit shows the pages on macOS.';
+        if (id === 'PAGE_KEYS' && platform === 'darwin') row.skip = 'WebKit takes no made-up keys.';
         if (id === 'SYSTEM_DRAG') {
           if (platform === 'linux') row.skip = 'Drags of the system are the work of GPUI there.';
           else row.limitation = 'Files and tabs that leave the window are checked only on Windows.';

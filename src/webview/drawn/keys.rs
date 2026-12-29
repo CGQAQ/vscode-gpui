@@ -1,5 +1,6 @@
-//! Keys as pages know them, and those that a page leaves to the workbench.
-use gpui::{App, Keystroke, Window};
+//! Keys as pages know them.
+use super::super::keys::number_of_function;
+use gpui::Keystroke;
 use serde_json::{Value, json};
 
 /// Name in GPUI and in a page, the place on the keyboard, and the number that
@@ -60,15 +61,6 @@ pub(super) fn bits(modifiers: gpui::Modifiers) -> u32 {
         + 8 * u32::from(modifiers.shift)
 }
 
-fn is_function(key: &str) -> bool {
-    number_of_function(key).is_some()
-}
-
-fn number_of_function(key: &str) -> Option<u32> {
-    let number = key.strip_prefix('f')?.parse().ok()?;
-    (1..=24).contains(&number).then_some(number)
-}
-
 /// The event of a key, without its type.
 fn event(keystroke: &Keystroke) -> Value {
     let modifiers = keystroke.modifiers;
@@ -100,6 +92,13 @@ fn event(keystroke: &Keystroke) -> Value {
     // With a native number, too, the browser would run its own shortcuts.
     json!({"key": name, "code": code, "windowsVirtualKeyCode": number,
         "modifiers": bits(modifiers)})
+}
+
+/// The number that a page has for the key.
+pub(super) fn code(keystroke: &Keystroke) -> u64 {
+    event(keystroke)["windowsVirtualKeyCode"]
+        .as_u64()
+        .unwrap_or_default()
 }
 
 /// What the key writes, if it does.
@@ -141,53 +140,6 @@ pub(super) fn up(keystroke: &Keystroke) -> Value {
     let mut event = event(keystroke);
     event["type"] = "keyUp".into();
     event
-}
-
-/// Keys of a page that go to the workbench, besides its shortcuts.
-#[derive(Clone, Copy, Default)]
-pub(in crate::webview) struct Kept {
-    /// The page is an editor, and the workbench knows its changes.
-    pub history: bool,
-    /// Whether the page can be searched, and whether its find widget shows.
-    pub find: Option<bool>,
-}
-
-impl Kept {
-    /// Pages edit text with these, whatever they mean elsewhere.
-    fn edits(self, keystroke: &Keystroke) -> bool {
-        let modifiers = keystroke.modifiers;
-        if !modifiers.control || modifiers.alt || modifiers.platform {
-            return false;
-        }
-        match keystroke.key.as_str() {
-            "a" | "c" | "v" | "x" => !modifiers.shift,
-            "z" => !self.history,
-            "y" => !self.history && !modifiers.shift,
-            "insert" | "enter" | "backspace" | "delete" => true,
-            "left" | "right" | "up" | "down" | "home" | "end" => true,
-            _ => false,
-        }
-    }
-
-    /// Whether the workbench gets this key, and the page doesn't.
-    pub fn leaves(self, keystroke: &Keystroke, window: &Window, cx: &App) -> bool {
-        // The rest of a shortcut with several keys.
-        if window.has_pending_keystrokes() {
-            return true;
-        }
-        let modifiers = keystroke.modifiers;
-        if keystroke.key == "escape" && !modifiers.modified() {
-            return self.find == Some(true);
-        }
-        let held = modifiers.control || modifiers.alt || modifiers.platform;
-        if !held && !is_function(&keystroke.key) || self.edits(keystroke) {
-            return false;
-        }
-        let keymap = cx.key_bindings();
-        let (found, more) = (keymap.borrow())
-            .bindings_for_input(std::slice::from_ref(keystroke), &window.context_stack());
-        more || !found.is_empty()
-    }
 }
 
 #[cfg(test)]
@@ -243,30 +195,5 @@ mod tests {
             function: false,
         };
         assert_eq!((bits(all), bits(gpui::Modifiers::shift())), (15, 8));
-    }
-
-    #[test]
-    fn pages_keep_the_keys_that_edit_text() {
-        let page = Kept::default();
-        let editor = Kept {
-            history: true,
-            ..page
-        };
-        for (chord, first, second) in [
-            ("ctrl-c", true, true),
-            ("ctrl-v", true, true),
-            ("ctrl-z", true, false),
-            ("ctrl-shift-z", true, false),
-            ("ctrl-y", true, false),
-            ("ctrl-left", true, true),
-            ("ctrl-shift-c", false, false),
-            ("ctrl-p", false, false),
-            ("alt-left", false, false),
-            ("ctrl-alt-c", false, false),
-        ] {
-            let pressed = key(chord, None);
-            let edits = (page.edits(&pressed), editor.edits(&pressed));
-            assert_eq!(edits, (first, second), "{chord}");
-        }
     }
 }

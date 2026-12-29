@@ -137,9 +137,18 @@ mod guard;
 #[cfg(target_os = "macos")]
 #[path = "webview/inspector.rs"]
 mod inspector;
+#[cfg(not(target_os = "macos"))]
+#[path = "webview/keys.rs"]
+mod keys;
 #[cfg(target_os = "macos")]
 #[path = "webview/mac.rs"]
 mod mac;
+#[cfg(all(not(target_os = "macos"), feature = "smoke"))]
+#[allow(unused_imports)] // The standalone example has no checks.
+pub use keys::AT_ONCE;
+#[cfg(not(target_os = "macos"))]
+#[allow(unused_imports)] // The standalone example has no shortcuts.
+pub use keys::{follow_chords, page_comes_first};
 #[path = "webview/panel.rs"]
 mod panel;
 #[cfg(native_pages)]
@@ -179,6 +188,9 @@ mod windows;
 #[cfg(native_pages)]
 #[allow(unused_imports)]
 pub use pdf::Finder;
+#[cfg(all(windows, feature = "smoke"))]
+#[allow(unused_imports)] // The standalone example has no checks.
+pub use windows::Child;
 #[cfg(windows)]
 #[allow(unused_imports)]
 pub use windows::{cleanup_profiles, display_scale, handle, zoom};

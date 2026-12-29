@@ -29,7 +29,11 @@ mod asks;
 pub(in crate::webview) use asks::{clear, set_right};
 
 /// Ask WebView2 itself. Only our own fixed calls use this.
-pub(super) async fn ask(view: &ICoreWebView2, method: &str, params: Value) -> Result<Value> {
+pub(in crate::webview) async fn ask(
+    view: &ICoreWebView2,
+    method: &str,
+    params: Value,
+) -> Result<Value> {
     let (tx, rx) = async_channel::bounded(1);
     call(view, method, &params, move |reply| {
         let _ = tx.try_send(reply);
@@ -38,7 +42,7 @@ pub(super) async fn ask(view: &ICoreWebView2, method: &str, params: Value) -> Re
 }
 
 /// The same without waiting for an answer.
-pub(super) fn tell(view: &ICoreWebView2, method: &str, params: &Value) -> Result<()> {
+pub(in crate::webview) fn tell(view: &ICoreWebView2, method: &str, params: &Value) -> Result<()> {
     call(view, method, params, |_| {})
 }
 

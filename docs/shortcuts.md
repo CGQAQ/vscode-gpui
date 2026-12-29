@@ -170,6 +170,17 @@ Views, lists and boxes have more keys. They are in Keyboard Shortcuts as well, a
 ]
 ```
 
+## Keys in pages
+
+Your shortcuts also work while you are in a browser tab, a Markdown preview or another page of an extension. The page sees a key first and can use it for itself:
+
+- A page of the web keeps a key if it prevents what the key would do.
+- A page of an extension keeps a key only if it stops the key on its way.
+- The keys that edit text stay with the page, for example Ctrl+C, Ctrl+V, Ctrl+Z and Ctrl with an arrow key.
+- Letters and other keys without Ctrl or Alt stay there too, except Escape and F1 to F12. They reach Code GPUI as the second key of a shortcut.
+
+On Windows and Linux no page can keep Ctrl+W, Ctrl+Tab, Ctrl+Shift+Tab, Ctrl+Shift+T, Ctrl+Shift+P and F1, so you can always leave it. In a browser tab this also counts for Ctrl+T.
+
 ## AltGr
 
 On Windows, the right Alt key of many keyboards types characters such as @ or €. Set `keyboard.mapAltGrToCtrlAlt` to `true` if it should also run shortcuts with Ctrl+Alt. A key without a shortcut still types its character.

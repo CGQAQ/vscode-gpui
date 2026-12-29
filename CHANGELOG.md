@@ -1,5 +1,14 @@
 # Milestones
 
+## 0.847.0
+
+All shortcuts work in pages.
+
+- On Windows and Linux, [every shortcut works](docs/shortcuts.md#keys-in-pages) while you are in a browser tab, a Markdown preview or another page of an extension: those of Code GPUI, your own and those of extensions, also with two keys such as Ctrl+K Ctrl+S. Until now a page left only some of them to Code GPUI. On macOS they worked before.
+- The page sees a key first, as in VS Code. It can use the key for itself, and then no shortcut runs.
+- Some keys always work, so no page can hold you: Ctrl+W, Ctrl+Tab, Ctrl+Shift+P, F1 and a few more.
+- We could not try this on Linux yet. The same code was tested on Windows with Edge.
+
 ## 0.846.0
 
 Browser tabs on Linux.

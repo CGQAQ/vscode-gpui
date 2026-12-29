@@ -273,6 +273,13 @@ impl Contributions {
         cx: &mut Context<Workbench>,
     ) -> Self {
         key_places::learn();
+        #[cfg(not(target_os = "macos"))]
+        crate::webview::follow_chords(|window, cx| {
+            window.has_pending_keystrokes()
+                || view::popup_menu::workbench_of(window, cx)
+                    .and_then(|workbench| workbench.upgrade())
+                    .is_some_and(|workbench| workbench.read(cx).in_chord(window, cx))
+        });
         let window_of = cx.weak_entity();
         let layout = cx.on_keyboard_layout_change(move |cx| {
             key_places::learn();
@@ -288,6 +295,11 @@ impl Contributions {
                 || window.has_active_prompt()
                 || view::popup_menu::is_open(window, cx)
             {
+                return;
+            }
+            // Afterwards it comes again.
+            #[cfg(not(target_os = "macos"))]
+            if crate::webview::page_comes_first(&event.keystroke, window, cx) {
                 return;
             }
             let _ = owner.update(cx, |wb, cx| {

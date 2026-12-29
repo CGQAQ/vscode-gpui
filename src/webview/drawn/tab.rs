@@ -9,7 +9,6 @@ use super::{
         panel::Finder,
     },
     engine::Engine,
-    keys,
     program::{self, Home},
     surface::Surface,
     *,
@@ -590,6 +589,8 @@ impl Page {
         if self.paper.replace(paper) != paper {
             self.tell_size();
         }
+        let still = is_failed || paper;
+        let _ = (self.surface).update(cx, |surface, _| surface.set_still(still));
         // A tab that wakes up has its icon, and most sites have only one.
         let keeps_icon = !is_failed && (!tab.begun.get() || same_site(&before, &url));
         if !tab.begun.replace(true) {
@@ -878,7 +879,7 @@ impl Page {
 pub struct Browser {
     page: Rc<Page>,
     surface: Entity<Surface>,
-    kept: Rc<Cell<keys::Kept>>,
+    kept: Rc<Cell<Kept>>,
     finder: Finder,
     window: WindowId,
 }
@@ -914,8 +915,8 @@ impl Browser {
         let rights = start.rights.into_iter();
         (tab.store.rights.borrow_mut()).extend(rights.map(|(place, yes)| (place, Some(yes))));
         let (page, surface, kept) = create(Role::Tab(Box::new(tab)), window, cx)?;
-        kept.set(keys::Kept {
-            find: Some(false),
+        kept.set(Kept {
+            tab: true,
             ..kept.get()
         });
         page.address.replace(url);
@@ -1089,8 +1090,8 @@ impl Browser {
     /// The keys of the find widget, which can be open.
     pub fn offer_find(&self, open: bool) {
         let kept = self.kept.get();
-        self.kept.set(keys::Kept {
-            find: Some(open),
+        self.kept.set(Kept {
+            finds: open,
             ..kept
         });
     }

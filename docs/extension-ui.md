@@ -47,7 +47,7 @@ Extensions can show pages of their own, in a tab or as a view. A view remembers 
 
 A page can show files of the extension and of your folder, and files that only the extension can read. It can also talk to a server that the extension starts on this computer.
 
-Right-click a page to cut, copy or paste. Extensions can add their own entries for what is under the mouse.
+Right-click a page to cut, copy or paste. Extensions can add their own entries for what is under the mouse. Your [shortcuts work in a page](shortcuts.md#keys-in-pages) too, unless the page uses the key itself.
 
 An extension can also show a file in an editor of its own. If it can do that, **Go to Symbol in Editor**, **Go to Line** and the breadcrumbs work there too.
 

@@ -29,6 +29,8 @@ While you type, a list offers pages from the history, your favorites and, in an 
 | Ctrl+0 on the number pad | Cmd+0 | Go back to the usual size |
 | F12 | F12 | Open the developer tools, not on Linux |
 
+Your other [shortcuts work in a page](shortcuts.md#keys-in-pages) too, unless the page uses the key itself.
+
 While a page loads, the reload button stops it. A click on that button with Alt loads everything again. The other commands are in the menu at the end of the bar and in the palette under **Browser**.
 
 ## Tabs

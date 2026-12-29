@@ -612,6 +612,13 @@ impl Panel {
         self.browser.visible()
     }
 
+    /// The place of a page in WebView2, for checks of its keys.
+    #[cfg(all(windows, feature = "smoke"))]
+    #[allow(dead_code)]
+    pub fn native(&self) -> Option<&windows::Child> {
+        self.place.native()
+    }
+
     /// Save what the page looks like.
     #[cfg(all(not(native_pages), feature = "smoke"))]
     #[allow(dead_code)]

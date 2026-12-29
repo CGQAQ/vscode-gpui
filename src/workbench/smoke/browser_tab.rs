@@ -302,8 +302,8 @@ pub(super) async fn exercise(
         }
     };
 
-    // The page has tried to open a window without a click. A click before that
-    // would allow the window.
+    // The page has tried to open a window without a click. A click or a key
+    // before that would allow the window.
     let tried = async |cx: &mut AsyncApp| {
         for _ in 0..200 {
             let query = json!({"expression":"window.tried === true"});
@@ -384,9 +384,11 @@ pub(super) async fn exercise(
     assert_eq!(rows(cx), [""; 0]);
     draw(cx, "browser-page");
     let asked = SCRIPTS.load(Ordering::Relaxed);
+    tried(cx).await;
     press(cx, "cmd-r");
     wait_for!(|app: &Workbench, _: &App| page(app).loads() == 2);
     assert_eq!(SCRIPTS.load(Ordering::Relaxed), asked);
+    tried(cx).await;
     press(cx, "cmd-shift-r");
     wait_for!(|app: &Workbench, _: &App| page(app).loads() == 3);
     assert_eq!(SCRIPTS.load(Ordering::Relaxed), asked + 1);
@@ -436,6 +438,7 @@ pub(super) async fn exercise(
     run(cx, browsers::OPEN);
     go(cx, &start);
     wait_for!(shows("Start here"));
+    tried(cx).await;
     go(cx, &format!("{base}/slow"));
     wait_for!(|app: &Workbench, _: &App| page(app).loads_now());
     draw(cx, "browser-loading");
@@ -497,6 +500,7 @@ pub(super) async fn exercise(
     // The history and favorites come back in the list and in pickers.
     go(cx, &start);
     wait_for!(shows("Start here"));
+    tried(cx).await;
     press(cx, "cmd-d");
     view.downgrade()
         .update_in(cx, |app, w, cx| {

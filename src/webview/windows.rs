@@ -3,16 +3,27 @@
 use super::*;
 use ::windows::{
     Win32::{
-        Foundation::{E_POINTER, HWND},
+        Foundation::{E_POINTER, HWND, LPARAM, LRESULT, WPARAM},
         Graphics::Gdi::{CombineRgn, CreateRectRgn, RGN_DIFF, RGN_ERROR, SetWindowRgn},
-        UI::{HiDpi::GetDpiForWindow, Input::KeyboardAndMouse::*, WindowsAndMessaging::GetParent},
+        UI::{
+            HiDpi::GetDpiForWindow,
+            Input::KeyboardAndMouse::*,
+            WindowsAndMessaging::{
+                CallWindowProcW, GWLP_WNDPROC, GetParent, SC_KEYMENU, SetWindowLongPtrW,
+                WM_NCDESTROY, WM_SYSCOMMAND, WNDPROC,
+            },
+        },
     },
     core::{Interface, Owned, PWSTR},
 };
 use anyhow::Context as _;
-use gpui::{Bounds, FocusHandle, Keystroke, Modifiers, Pixels, WindowId, canvas, div, prelude::*};
+use gpui::{
+    Bounds, FocusHandle, FutureExt as _, Keystroke, Pixels, WindowId, canvas, div, prelude::*,
+};
+use keys::{Kept, Way};
 use std::{
     cell::{Cell, RefCell},
+    collections::HashMap,
     rc::{Rc, Weak},
 };
 use webview2_com::{
@@ -36,6 +47,49 @@ use wry::{
     dpi::{PhysicalPosition, PhysicalSize},
     raw_window_handle::{HasWindowHandle, RawWindowHandle},
 };
+
+#[path = "edge/keys.rs"]
+mod pressed;
+
+thread_local! {
+    /// What answered the messages of a window before.
+    static ANSWERED: RefCell<HashMap<isize, WNDPROC>> = RefCell::default();
+}
+
+/// F10 and Alt alone open the menu of a window, even from a page of another
+/// process. Ours has no such menu, but it would get all keys until a click.
+fn leave_menu(window: HWND) {
+    ANSWERED.with_borrow_mut(|answered| {
+        answered.entry(window.0 as isize).or_insert_with(|| {
+            // SAFETY: The window lives on this thread, and Windows gives back
+            // the function that it had.
+            unsafe {
+                let before =
+                    SetWindowLongPtrW(window, GWLP_WNDPROC, answer_window as *const () as isize);
+                std::mem::transmute::<isize, WNDPROC>(before)
+            }
+        });
+    });
+}
+
+unsafe extern "system" fn answer_window(
+    window: HWND,
+    message: u32,
+    wide: WPARAM,
+    long: LPARAM,
+) -> LRESULT {
+    // Alt+Space has its sign in the last part, and that menu exists.
+    if message == WM_SYSCOMMAND && wide.0 & 0xfff0 == SC_KEYMENU as usize && long.0 == 0 {
+        return LRESULT(0);
+    }
+    let id = window.0 as isize;
+    let before = ANSWERED.with_borrow_mut(|answered| match message {
+        WM_NCDESTROY => answered.remove(&id),
+        _ => answered.get(&id).copied(),
+    });
+    // SAFETY: This passes the message on as it came.
+    unsafe { CallWindowProcW(before.flatten(), window, message, wide, long) }
+}
 
 pub fn handle(window: &Window) -> Option<HWND> {
     match HasWindowHandle::window_handle(window).ok()?.as_raw() {
@@ -203,11 +257,10 @@ pub fn cleanup_profiles() {
     }
 }
 
-pub(super) struct Child {
+pub struct Child {
     surface: Rc<Surface>,
     home: WindowId,
-    /// That the page has the keyboard, and keys that it leaves to the window.
-    news: async_channel::Receiver<Option<Keystroke>>,
+    news: async_channel::Receiver<News>,
     _blur: gpui::Subscription,
     _keys: gpui::Task<()>,
 }
@@ -218,18 +271,23 @@ impl Drop for Child {
     }
 }
 
+/// What WebView2 says while it has the keyboard.
+enum News {
+    /// Now the page has it.
+    Focused,
+    /// The page doesn't get this key.
+    Key(Keystroke),
+    /// The page has this key first. It knows it by its number.
+    Offered(Keystroke, u32),
+}
+
 struct Surface {
     browser: Weak<WebView>,
     focus: FocusHandle,
     focused: Cell<bool>,
-    history: Cell<bool>,
-    /// Whether it shows a PDF file, which has other keys to find text.
-    pdf: Cell<bool>,
+    kept: Cell<Kept>,
     /// Whether the window had the focus in the page when it was last drawn.
     wanted: Cell<bool>,
-    navigation: Cell<bool>,
-    // Whether the page can be searched, and whether its find widget shows.
-    find: Cell<Option<bool>>,
     /// Browser tabs have a size of their own. Others follow the window.
     zoom: Cell<Option<f64>>,
     overlays: RefCell<Option<Vec<Bounds<Pixels>>>>,
@@ -267,28 +325,76 @@ impl Surface {
     /// Follow the keyboard of a window, and hand it the keys of the page.
     fn listen(
         self: &Rc<Self>,
-        news: async_channel::Receiver<Option<Keystroke>>,
+        news: async_channel::Receiver<News>,
         window: &mut Window,
         cx: &mut App,
     ) -> (gpui::Subscription, gpui::Task<()>) {
+        if let Some(window) = handle(window) {
+            leave_menu(window);
+        }
         let surface = self.clone();
         let blur = window.on_focus_out(&self.focus, cx, move |_, _, _| surface.blur());
         let target = Rc::downgrade(self);
         let keys = window.spawn(cx, async move |cx| {
-            while let Ok(event) = news.recv().await {
+            while let Ok(news) = news.recv().await {
+                let key = match news {
+                    News::Focused => None,
+                    News::Key(key) => Some(key),
+                    News::Offered(key, code) => {
+                        let facts = target.upgrade().and_then(|surface| {
+                            let view = surface.browser.upgrade()?.webview();
+                            Some((view, surface.kept.get().tab))
+                        });
+                        let Some((view, tab)) = facts else {
+                            break;
+                        };
+                        let uses = pressed::uses(&view, code, tab)
+                            .with_timeout(keys::PATIENCE, cx.background_executor());
+                        if matches!(uses.await, Ok(Ok(true))) {
+                            continue;
+                        }
+                        Some(key)
+                    }
+                };
                 let Some(surface) = target.upgrade() else {
                     break;
                 };
                 let heard = cx.update(|window, cx| {
-                    if surface.focused.get() && surface.mounted.borrow().strong_count() > 0 {
-                        window.focus(&surface.focus, cx);
-                        if let Some(key) = event {
-                            window.dispatch_keystroke(key, cx);
+                    if !surface.focused.get() || surface.mounted.borrow().strong_count() == 0 {
+                        return false;
+                    }
+                    window.focus(&surface.focus, cx);
+                    let Some(key) = key else {
+                        return false;
+                    };
+                    keys::pass(key, window, cx);
+                    let chord = keys::in_chord(window, cx);
+                    if chord {
+                        // The rest of the shortcut can be a plain key, which
+                        // WebView2 tells nobody.
+                        surface.blur();
+                    }
+                    chord
+                });
+                drop(surface);
+                match heard {
+                    Ok(false) => {}
+                    Ok(true) => {
+                        // The page gets the keyboard back when it is drawn.
+                        let mut waits = true;
+                        while waits {
+                            cx.background_executor().timer(CHORD).await;
+                            let on = cx.update(|window, cx| {
+                                let on = keys::in_chord(window, cx);
+                                if !on {
+                                    window.refresh();
+                                }
+                                on
+                            });
+                            waits = on.unwrap_or_default();
                         }
                     }
-                });
-                if heard.is_err() {
-                    break;
+                    Err(_) => break,
                 }
             }
         });
@@ -300,6 +406,7 @@ impl Surface {
         bounds: Bounds<Pixels>,
         window: &mut Window,
         scrolling: bool,
+        cx: &App,
     ) -> Result<()> {
         let Some(browser) = self.browser.upgrade() else {
             return Ok(());
@@ -394,7 +501,11 @@ impl Surface {
             mounted.bounds.set(Some(rect));
         }
         self.wanted.set(self.focus.is_focused(window));
-        if self.wanted.get() && !self.focused.get() && window.is_window_active() {
+        if self.wanted.get()
+            && !self.focused.get()
+            && window.is_window_active()
+            && !keys::in_chord(window, cx)
+        {
             browser.focus()?;
         }
         Ok(())
@@ -450,11 +561,8 @@ impl Child {
             browser: Rc::downgrade(browser),
             focus: cx.focus_handle(),
             focused: Cell::new(false),
-            history: Cell::new(false),
-            pdf: Cell::new(false),
+            kept: Cell::default(),
             wanted: Cell::new(false),
-            navigation: Cell::new(false),
-            find: Cell::new(None),
             zoom: Cell::new(None),
             overlays: RefCell::default(),
             mounted: RefCell::default(),
@@ -462,7 +570,8 @@ impl Child {
 
         // COM callbacks can run while GPUI is already updating the window.
         // Queue focus and key events for the next turn of the UI executor.
-        let (tx, rx) = async_channel::unbounded::<Option<Keystroke>>();
+        let (tx, rx) = async_channel::unbounded();
+        pressed::attach(&browser.webview())?;
         let controller = browser.controller();
         let mut token = 0;
         // SAFETY: the controller and all handlers live on the window thread.
@@ -476,11 +585,11 @@ impl Child {
                         surface.focused.set(true);
                         // Each new search moves the focus into the page. The
                         // input for its text would lose what someone types.
-                        if surface.pdf.get() && !surface.wanted.get() && !clicks() {
+                        if surface.kept.get().still && !surface.wanted.get() && !clicks() {
                             surface.blur();
                             return Ok(());
                         }
-                        let _ = tx.try_send(None);
+                        let _ = tx.try_send(News::Focused);
                         Ok(())
                     }
                 })),
@@ -507,29 +616,26 @@ impl Child {
                         COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN
                             | COREWEBVIEW2_KEY_EVENT_KIND_SYSTEM_KEY_DOWN
                     ) {
-                        let mut key = 0;
+                        let (mut key, mut state) = (0, Default::default());
                         args.VirtualKey(&mut key)?;
-                        let down = |key: VIRTUAL_KEY| GetKeyState(key.0 as i32) < 0;
-                        let modifiers = Modifiers {
-                            control: down(VK_CONTROL),
-                            alt: down(VK_MENU),
-                            shift: down(VK_SHIFT),
-                            ..Default::default()
+                        args.PhysicalKeyStatus(&mut state)?;
+                        let kept = target.kept.get();
+                        let known = VIRTUAL_KEY(key as u16);
+                        let held = pressed::held();
+                        let Some(stroke) = pressed::stroke(known, state.ScanCode, held, kept.tab)
+                        else {
+                            return Ok(());
                         };
-                        let key = VIRTUAL_KEY(key as u16);
-                        if let Some(key) = shortcut(key, modifiers, target.history.get())
-                            .or_else(|| find_shortcut(key, modifiers, target.find.get()))
-                            .or_else(|| {
-                                target
-                                    .navigation
-                                    .get()
-                                    .then(|| browser_shortcut(key, modifiers))
-                                    .flatten()
-                            })
-                            .or_else(|| pdf_shortcut(key, modifiers).filter(|_| target.pdf.get()))
-                            && tx.try_send(Some(key)).is_ok()
-                        {
-                            args.SetHandled(true)?;
+                        match kept.way(&stroke, false) {
+                            Way::Page => {}
+                            Way::Offered => {
+                                let _ = tx.try_send(News::Offered(stroke, key));
+                            }
+                            Way::Workbench => {
+                                if tx.try_send(News::Key(stroke)).is_ok() {
+                                    args.SetHandled(true)?;
+                                }
+                            }
                         }
                     }
                     Ok(())
@@ -575,24 +681,59 @@ impl Child {
         self.surface.focus.clone()
     }
 
-    pub fn reserve_history(&self) {
-        self.surface.history.set(true);
+    /// Give the page the keyboard, also if its window is not in front. It says
+    /// a moment later that it has it.
+    #[cfg(feature = "smoke")]
+    #[allow(dead_code)] // The standalone example has no checks.
+    pub fn take_keyboard(&self) -> bool {
+        let has = self.surface.focused.get();
+        if let Some(browser) = self.surface.browser.upgrade().filter(|_| !has) {
+            let _ = browser.focus();
+        }
+        has
     }
 
-    pub fn reserve_pdf_find(&self) {
-        self.surface.pdf.set(true);
+    /// A key as Windows sends it. It can't have Ctrl or another one with it,
+    /// because Windows asks the real keyboard for those.
+    #[cfg(feature = "smoke")]
+    #[allow(dead_code)]
+    pub fn press(&self, key: u16) -> Result<()> {
+        use ::windows::Win32::{
+            System::Threading::GetCurrentThreadId,
+            UI::WindowsAndMessaging::{
+                GUITHREADINFO, GetGUIThreadInfo, PostMessageW, WM_KEYDOWN, WM_KEYUP,
+            },
+        };
+        anyhow::ensure!(self.surface.focused.get(), "The page has no keyboard");
+        // SAFETY: The structure is live, and the messages have no pointers.
+        unsafe {
+            let mut info = GUITHREADINFO {
+                cbSize: size_of::<GUITHREADINFO>() as u32,
+                ..Default::default()
+            };
+            GetGUIThreadInfo(GetCurrentThreadId(), &mut info)?;
+            let scan = (MapVirtualKeyW(key.into(), MAPVK_VK_TO_VSC) as isize) << 16;
+            let page = Some(info.hwndFocus);
+            let key = WPARAM(key.into());
+            PostMessageW(page, WM_KEYDOWN, key, LPARAM(scan | 1))?;
+            PostMessageW(
+                page,
+                WM_KEYUP,
+                key,
+                LPARAM(scan | 0xc000_0001_u32 as i32 as isize),
+            )?;
+        }
+        Ok(())
     }
 
-    pub fn reserve_browser_navigation(&self) {
-        self.surface.navigation.set(true);
+    pub(super) fn keeps(&self, change: impl FnOnce(&mut Kept)) {
+        let mut kept = self.surface.kept.get();
+        change(&mut kept);
+        self.surface.kept.set(kept);
     }
 
     pub fn set_zoom(&self, zoom: f64) {
         self.surface.zoom.set(Some(zoom));
-    }
-
-    pub fn reserve_find(&self, open: bool) {
-        self.surface.find.set(Some(open));
     }
 
     pub fn exclude_overlay(&self, bounds: Bounds<Pixels>) {
@@ -610,8 +751,8 @@ impl Child {
             .child(
                 canvas(
                     |_, _, _| (),
-                    move |bounds, _, window, _| {
-                        if let Err(error) = surface.paint(bounds, window, scrolling) {
+                    move |bounds, _, window, cx| {
+                        if let Err(error) = surface.paint(bounds, window, scrolling, cx) {
                             eprintln!("WebView2 layout failed: {error}");
                         }
                     },
@@ -622,100 +763,13 @@ impl Child {
     }
 }
 
+/// A page gets the keyboard back so long after a shortcut of several keys.
+const CHORD: std::time::Duration = std::time::Duration::from_millis(100);
+
 /// Whether a link opens behind the page: with Ctrl, but not with Shift too.
 pub(super) fn behind() -> bool {
     // SAFETY: This only reads the state of two keys.
     unsafe { GetKeyState(VK_CONTROL.0 as i32) < 0 && GetKeyState(VK_SHIFT.0 as i32) >= 0 }
-}
-
-// Leave text editing, clipboard shortcuts and page input with the browser.
-fn browser_shortcut(key: VIRTUAL_KEY, mut modifiers: Modifiers) -> Option<Keystroke> {
-    let held = (modifiers.control, modifiers.alt, modifiers.shift);
-    let key = match (held.0, held.1, held.2, key) {
-        (true, false, false, VK_L) => "l",
-        (true, false, _, VK_R) => "r",
-        (true, false, false, VK_T) => "t",
-        (true, false, false, VK_H) => "h",
-        (true, false, false, VK_D) => "d",
-        (true, false, true, VK_A) => "a",
-        (true, true, false, VK_OEM_2) => "/",
-        (_, false, false, VK_F5) => "f5",
-        (false, false, _, VK_F3) => "f3",
-        (false, false, false, VK_F12) => "f12",
-        (true, false, false, VK_OEM_PLUS | VK_ADD) => "=",
-        (true, false, false, VK_OEM_MINUS | VK_SUBTRACT) => "-",
-        // GPUI reports a shifted symbol without Shift.
-        (true, false, true, VK_OEM_PLUS) => {
-            modifiers.shift = false;
-            "+"
-        }
-        (true, false, true, VK_OEM_MINUS) => {
-            modifiers.shift = false;
-            "_"
-        }
-        // Only a page can tell this key from the 0 above the letters.
-        (true, false, false, VK_NUMPAD0) => "numpad0",
-        (false, true, false, VK_LEFT) => "left",
-        (false, true, false, VK_RIGHT) => "right",
-        _ => return None,
-    };
-    Some(Keystroke {
-        key: key.into(),
-        modifiers,
-        key_char: None,
-    })
-}
-
-fn find_shortcut(key: VIRTUAL_KEY, modifiers: Modifiers, open: Option<bool>) -> Option<Keystroke> {
-    let open = open?;
-    let key = match key {
-        VK_F if modifiers == Modifiers::control() => "f",
-        VK_ESCAPE if open && !modifiers.modified() => "escape",
-        _ => return None,
-    };
-    Some(Keystroke {
-        key: key.into(),
-        modifiers,
-        key_char: None,
-    })
-}
-
-fn shortcut(key: VIRTUAL_KEY, modifiers: Modifiers, history: bool) -> Option<Keystroke> {
-    let key = match (modifiers.control, modifiers.alt, modifiers.shift, key) {
-        (false, false, false, VK_F1) => "f1",
-        (true, false, _, VK_TAB) => "tab",
-        (true, false, _, VK_P) => "p",
-        (true, false, _, VK_S) => "s",
-        (true, false, _, VK_Z) if history => "z",
-        (true, false, false, VK_Y) if history => "y",
-        (true, false, false, VK_W) => "w",
-        (true, false, true, VK_T) => "t",
-        (true, _, false, VK_B) => "b",
-        (true, false, false, VK_J) => "j",
-        (true, false, false, VK_1) => "1",
-        (true, false, false, VK_2) => "2",
-        (true, false, true, VK_X) => "x",
-        (true, false, true, VK_E) => "e",
-        (true, false, true, VK_F) => "f",
-        (true, false, false, VK_OEM_3) => "`",
-        // GPUI reports a shifted symbol without Shift.
-        (true, false, true, VK_OEM_3) => {
-            return Some(Keystroke {
-                key: "~".into(),
-                modifiers: Modifiers {
-                    shift: false,
-                    ..modifiers
-                },
-                key_char: None,
-            });
-        }
-        _ => return None,
-    };
-    Some(Keystroke {
-        key: key.into(),
-        modifiers,
-        key_char: None,
-    })
 }
 
 /// Whether a button of the mouse is down, also over a page.
@@ -725,92 +779,9 @@ fn clicks() -> bool {
     [VK_LBUTTON, VK_RBUTTON, VK_MBUTTON].into_iter().any(down)
 }
 
-fn pdf_shortcut(key: VIRTUAL_KEY, modifiers: Modifiers) -> Option<Keystroke> {
-    let key = match (modifiers.control, modifiers.alt, modifiers.shift, key) {
-        (true, false, false, VK_F) => "f",
-        (false, false, _, VK_F3) => "f3",
-        _ => return None,
-    };
-    Some(Keystroke {
-        key: key.into(),
-        modifiers,
-        key_char: None,
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn keys_that_find_text_in_a_pdf_file_are_known() {
-        for (key, chord) in [(VK_F, "ctrl-f"), (VK_F3, "f3"), (VK_F3, "shift-f3")] {
-            let expected = Keystroke::parse(chord).unwrap();
-            assert_eq!(pdf_shortcut(key, expected.modifiers), Some(expected));
-        }
-        assert_eq!(pdf_shortcut(VK_F, Modifiers::default()), None);
-    }
-
-    #[test]
-    fn address_and_history_shortcuts_are_limited_to_integrated_browsers() {
-        for (key, chord) in [
-            (VK_L, "ctrl-l"),
-            (VK_R, "ctrl-r"),
-            (VK_LEFT, "alt-left"),
-            (VK_RIGHT, "alt-right"),
-            (VK_R, "ctrl-shift-r"),
-            (VK_T, "ctrl-t"),
-            (VK_H, "ctrl-h"),
-            (VK_D, "ctrl-d"),
-            (VK_A, "ctrl-shift-a"),
-            (VK_OEM_2, "ctrl-alt-/"),
-            (VK_F5, "f5"),
-            (VK_F5, "ctrl-f5"),
-            (VK_F3, "shift-f3"),
-            (VK_F12, "f12"),
-            (VK_ADD, "ctrl-="),
-            (VK_OEM_MINUS, "ctrl--"),
-            (VK_NUMPAD0, "ctrl-numpad0"),
-        ] {
-            let expected = Keystroke::parse(chord).unwrap();
-            assert!(shortcut(key, expected.modifiers, false).is_none());
-            assert_eq!(browser_shortcut(key, expected.modifiers), Some(expected));
-        }
-    }
-
-    #[test]
-    fn browser_keeps_input_while_workbench_receives_navigation() {
-        for (key, chord) in [
-            (VK_F1, "f1"),
-            (VK_P, "ctrl-shift-p"),
-            (VK_W, "ctrl-w"),
-            (VK_T, "ctrl-shift-t"),
-            (VK_B, "ctrl-alt-b"),
-            (VK_TAB, "ctrl-shift-tab"),
-            (VK_2, "ctrl-2"),
-        ] {
-            let expected = Keystroke::parse(chord).unwrap();
-            assert_eq!(shortcut(key, expected.modifiers, false), Some(expected));
-        }
-        for key in [VK_C, VK_V, VK_X, VK_A, VK_Z, VK_Y] {
-            assert!(shortcut(key, Modifiers::control(), false).is_none());
-        }
-        for key in [VK_P, VK_S, VK_TAB, VK_W, VK_DELETE] {
-            assert!(shortcut(key, Modifiers::default(), true).is_none());
-        }
-    }
-
-    #[test]
-    fn a_page_gives_the_keys_of_find_away_while_they_do_something() {
-        let find = |key, held, open| find_shortcut(key, held, open).map(|key| key.key);
-        let ctrl = Modifiers::control();
-        assert_eq!(find(VK_F, ctrl, None), None);
-        assert_eq!(find(VK_F, ctrl, Some(false)).as_deref(), Some("f"));
-        assert_eq!(find(VK_ESCAPE, Modifiers::default(), Some(false)), None);
-        let open = find(VK_ESCAPE, Modifiers::default(), Some(true));
-        assert_eq!(open.as_deref(), Some("escape"));
-        assert_eq!(find(VK_RETURN, Modifiers::default(), Some(true)), None);
-    }
 
     #[test]
     fn pages_get_only_what_vs_code_gives_them() {
@@ -837,15 +808,5 @@ mod tests {
             assert_eq!(answer(kind, false), COREWEBVIEW2_PERMISSION_STATE_ALLOW);
             assert_eq!(answer(kind, true), COREWEBVIEW2_PERMISSION_STATE_DENY);
         }
-    }
-
-    #[test]
-    fn custom_editor_reserves_undo_and_redo_only() {
-        for (key, chord) in [(VK_Z, "ctrl-z"), (VK_Z, "ctrl-shift-z"), (VK_Y, "ctrl-y")] {
-            let expected = Keystroke::parse(chord).unwrap();
-            assert!(shortcut(key, expected.modifiers, false).is_none());
-            assert_eq!(shortcut(key, expected.modifiers, true), Some(expected));
-        }
-        assert!(shortcut(VK_V, Modifiers::control(), true).is_none());
     }
 }

@@ -1,7 +1,11 @@
 //! Pages for systems without a web view that a window of the app can hold. A
 //! browser that is installed draws them without a window of its own. It sends
 //! pictures, and gets the keys and the mouse from here.
-use super::{panel::Parts, *};
+use super::{
+    keys::{Kept, watch},
+    panel::Parts,
+    *,
+};
 use engine::{Answer, Engine};
 use gpui::{ClipboardEntry, ClipboardItem, Entity, WeakEntity, prelude::*};
 use http::{Request, Response};
@@ -95,7 +99,7 @@ fn copy(item: ClipboardItem, cx: &mut App) {
 pub struct View {
     page: Rc<Page>,
     surface: Entity<Surface>,
-    kept: Rc<Cell<keys::Kept>>,
+    kept: Rc<Cell<Kept>>,
     _ways: Vec<Rc<ports::ways::Way>>,
 }
 
@@ -455,7 +459,10 @@ impl Page {
         let own = json!({"name": "gpuiTell", "executionContextName": "code-gpui"});
         tell("Runtime.addBinding", own);
         let word = Value::from(&*self.word);
-        let page = include_str!("drawn/page.js");
+        let hears = "(key, came, prevented) => \
+            gpuiTell(JSON.stringify({ type: \"key\", key, came, prevented }))";
+        // A list of ours that is open uses keys, too.
+        let page = format!("{}{}", watch(hears), include_str!("drawn/page.js"));
         let (scripts, beside, patterns) = match &self.role {
             Role::Extension(parts) => {
                 tell("Runtime.addBinding", json!({"name": "gpuiSay"}));
@@ -469,7 +476,7 @@ impl Page {
                 let patterns = json!([{"urlPattern": format!("{}/*", panel::PAGE_ORIGIN)},
                     {"urlPattern": format!("{PAPER}/*")},
                     {"urlPattern": "*", "resourceType": "Document"}]);
-                (scripts, page.to_owned(), json!({"patterns": patterns}))
+                (scripts, page, json!({"patterns": patterns}))
             }
             Role::Tab(tab) => {
                 tell("Runtime.addBinding", json!({"name": "gpuiAsk"}));
@@ -663,6 +670,7 @@ impl Page {
                 if let Role::Extension(_) = &self.role {
                     let url = params["frame"]["url"].as_str().unwrap_or_default();
                     self.address.replace(url.to_owned());
+                    let _ = (self.surface).update(cx, |surface, _| surface.set_still(false));
                 }
                 self.beside(format!("gpuiFocus({}, true)", self.focused.get()), None);
             }
@@ -916,7 +924,7 @@ fn result(heard: impl Fn(String) + 'static) -> Answer {
     })
 }
 
-type Keys = Rc<Cell<keys::Kept>>;
+type Keys = Rc<Cell<Kept>>;
 
 /// A page and its place in the window. It has no browser yet.
 fn create(role: Role, window: &Window, cx: &mut App) -> Result<(Rc<Page>, Entity<Surface>, Keys)> {
@@ -924,7 +932,10 @@ fn create(role: Role, window: &Window, cx: &mut App) -> Result<(Rc<Page>, Entity
         .map_err(|_| anyhow::anyhow!("The system has no random numbers"))?;
     let word = format!("w{:032x}", u128::from_be_bytes(word.expose()));
     let (restarts, wishes) = async_channel::bounded(1);
-    let kept = Keys::default();
+    let kept = Keys::new(Cell::new(Kept {
+        still: true,
+        ..Default::default()
+    }));
     let mut made = None;
     let surface = cx.new(|cx| {
         let page = Rc::new(Page {
@@ -1028,7 +1039,7 @@ impl View {
     }
 
     /// Change which keys the page leaves to the workbench.
-    pub(in crate::webview) fn keeps(&self, change: impl FnOnce(&mut keys::Kept)) {
+    pub(in crate::webview) fn keeps(&self, change: impl FnOnce(&mut Kept)) {
         let mut kept = self.kept.get();
         change(&mut kept);
         self.kept.set(kept);
