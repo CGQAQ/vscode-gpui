@@ -68,7 +68,12 @@ pub(super) fn obey(word: &str, cx: &mut App) {
                 });
             }
         }
-        _ => {}
+        // The debugger also wants to know the pages of the extensions.
+        word => {
+            if let Ok(message) = serde_json::from_str(word) {
+                crate::webview::debug_pages(message);
+            }
+        }
     }
 }
 

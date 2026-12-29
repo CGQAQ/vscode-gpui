@@ -8,7 +8,8 @@ import test from 'node:test';
 import { buildSync, transformSync } from 'esbuild';
 import { findBrowser, kindOfBrowser, startBrowser } from '../extensions/javascript-debug/browser.mjs';
 import { fits } from '../extensions/javascript-debug/pages.mjs';
-import { Web } from '../extensions/javascript-debug/web.mjs';
+import { Files, Web } from '../extensions/javascript-debug/web.mjs';
+import { Webviews } from '../extensions/javascript-debug/webviews.mjs';
 import { atEnd, Client, files } from './js-debug-client.mjs';
 
 const type = ['msedge', 'chrome'].find(kind => { try { return findBrowser(kind); } catch { return false; } });
@@ -402,6 +403,59 @@ test('a page of a file, without the debugger, and mistakes', { skip }, async t =
   await closed.start(launch(at, 'http://localhost:1/'));
   await closed.says('ERR_');
   assert.match(closed.output, /couldn't open http:\/\/localhost:1\/ \(net::ERR_/);
+});
+
+test('a window says what the pages of its extensions do', async t => {
+  const written = [], joined = [], said = [];
+  const debug = { output: ({ output }) => said.push(output), async join(channel, about, Kind) {
+    const page = new Kind(debug, channel, about);
+    joined.push(page);
+    return page;
+  } };
+  const webviews = new Webviews(debug, line => written.push(JSON.parse(line)));
+  const line = message => `Webview debugger ${JSON.stringify(message)}\n`;
+  assert.deepEqual(written.shift(), { pages: true });
+  // Lines come in any pieces, and the rest is what the window writes itself.
+  assert.equal(webviews.take('one\n' + line({ page: 1, open: true }) + 'tw'), 'one\ntw');
+  assert.deepEqual(written.shift(), { page: 1, message: { id: 1, method: 'Target.getTargetInfo', params: {} } });
+  const answer = line({ page: 1, message: { id: 1, result: { targetInfo: { targetId: 'P', type: 'page', url: 'about:blank', title: '' } } } });
+  assert.equal(webviews.take('Webview debugger no\n' + answer.slice(0, 7)), 'Webview debugger no\n');
+  assert.equal(webviews.take(answer.slice(7, 60)), '');
+  assert.equal(webviews.take(answer.slice(60) + 'W'), '');
+  assert.equal(webviews.take('hat\n'), 'What\n');
+  await new Promise(setImmediate);
+  const [page] = joined;
+  assert.deepEqual([page.name, page.isPage, page.info.targetId], ['Webview', true, 'P']);
+  const renamed = page.rename();
+  assert.equal(written.shift().message.method, 'Runtime.evaluate');
+  webviews.take(line({ page: 1, message: { id: 2, result: { result: { value: ['Birds', 'https://vscode-resource.local/x'] } } } }));
+  await renamed;
+  assert.equal(page.name, 'Webview Birds');
+  // A worker has a connection of its own by the same way.
+  webviews.attached({ sessionId: 'W', targetInfo: { targetId: 'w', type: 'worker', url: 'blob:x', title: '' } }, page);
+  const [, worker] = joined, events = [];
+  worker.channel.on('Debugger.paused', event => events.push(event));
+  worker.channel.on('end', () => events.push('end'));
+  void worker.channel.tell('Debugger.resume');
+  assert.deepEqual(written.shift(), { page: 1, message: { id: 1, method: 'Debugger.resume', params: {}, sessionId: 'W' } });
+  webviews.take(line({ page: 1, message: { method: 'Debugger.paused', params: { reason: 'other' }, sessionId: 'W' } }));
+  webviews.take(line({ page: 1 }));
+  assert.deepEqual(events, [{ reason: 'other' }, 'end']);
+  assert.equal(page.channel.ended, true);
+  webviews.dispose();
+  assert.deepEqual(written, [{ pages: false }]);
+  assert.deepEqual(said, []);
+});
+
+test('files of extensions have an address in their pages', t => {
+  const { at } = files(t, { 'my media (1)/main.js': '' }), path = at('my media (1)/main.js'), web = new Files();
+  const root = 'https://vscode-resource.local/', way = path.replaceAll('\\', '/').replace(/^\//, '');
+  const typed = root + encodeURI(way), coded = root + way.split('/').map(encodeURIComponent).join('/').replace(/[()]/g, c => '%' + c.charCodeAt().toString(16));
+  for (const address of [typed, coded, typed + '?v=1']) assert.equal(web.pathOf(address), path);
+  for (const address of [root + '.gpui-webview/1', 'https://other.test/' + way]) assert.equal(web.pathOf(address), undefined);
+  const [text] = web.addresses(path, c => c.replace(/\./g, '\\.'));
+  for (const address of [typed, coded]) assert.match(address, new RegExp(`^${text}$`));
+  assert.doesNotMatch(typed + 'x', new RegExp(`^${text}$`));
 });
 
 test('addresses and files belong together', t => {

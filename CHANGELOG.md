@@ -1,5 +1,13 @@
 # Milestones
 
+## 0.881.0
+
+Debug the [pages of your extension](docs/extension-development.md#debug-its-pages), too.
+
+- With `"debugWebviews": true` in `launch.json`, the debugger also stops in the scripts of webviews, views and custom editors. The call stack lists each page.
+- Breakpoints work in files that a page loads and in the sources of a bundle. The page waits until they are set, so it also stops at its start.
+- This works on Windows and Linux, but not on macOS.
+
 ## 0.880.0
 
 Debug the tests of an extension that uses the [test CLI](docs/extension-development.md#tests-with-the-test-cli).

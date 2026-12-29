@@ -1298,6 +1298,16 @@
                 "type": "string",
                 "markdownDescription": "A single configuration to run from the file. If not specified, you may be asked to pick.",
                 "default": ""
+              },
+              "debugWebviews": {
+                "type": "boolean",
+                "markdownDescription": "Configures whether we should try to attach to webviews in the launched window. This does not work on macOS.",
+                "default": true
+              },
+              "debugWebWorkerHost": {
+                "type": "boolean",
+                "markdownDescription": "Configures whether we should try to attach to the web worker extension host. This is always so here.",
+                "default": true
               }
             }
           }
@@ -1476,6 +1486,16 @@
                 "type": "string",
                 "markdownDescription": "A single configuration to run from the file. If not specified, you may be asked to pick.",
                 "default": ""
+              },
+              "debugWebviews": {
+                "type": "boolean",
+                "markdownDescription": "Configures whether we should try to attach to webviews in the launched window. This does not work on macOS.",
+                "default": true
+              },
+              "debugWebWorkerHost": {
+                "type": "boolean",
+                "markdownDescription": "Configures whether we should try to attach to the web worker extension host. This is always so here.",
+                "default": true
               }
             }
           }

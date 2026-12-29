@@ -24,6 +24,11 @@ pub use browser::{
     Ask, Browser, Certificate, Failure, Files, News, PageMenu, Phase, Reporter, Start, Storage,
     Trust, Work, browser_url, file_path, now,
 };
+#[allow(dead_code)] // The standalone example has no debugger.
+#[path = "webview/debugged.rs"]
+mod debugged;
+#[allow(unused_imports)]
+pub use debugged::obey as debug_pages;
 #[allow(dead_code)]
 #[path = "webview/device.rs"]
 mod device;

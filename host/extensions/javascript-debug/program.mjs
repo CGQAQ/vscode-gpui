@@ -9,6 +9,7 @@ import { matcher, slashes } from './glob.mjs';
 import { BOOTLOADER, end, findProgram, listenFor, newAddress, readEnvironment, start, variable, variables, words } from './launch.mjs';
 import { SourceMap } from './source-map.mjs';
 import { Sources } from './sources.mjs';
+import { Webviews } from './webviews.mjs';
 import { addressIn, isSameWindow, isWindow, sharedEnvironment, windowArguments } from './window.mjs';
 
 // What Node says itself about its inspector.
@@ -63,7 +64,7 @@ function shown(word, cwd) {
 }
 
 export class Program {
-  #server; #child; #terminal; #exit; #came = false; #passing = new Map(); #timer; #closing = false;
+  #server; #child; #terminal; #exit; #came = false; #passing = new Map(); #timer; #closing = false; #webviews;
 
   constructor(debug) {
     this.debug = debug;
@@ -144,10 +145,13 @@ export class Program {
     const child = this.#child = start(file, args, options);
     const all = outputCapture === 'std' || noDebug, isApp = isWindow(this.config);
     this.#closing = false;
+    const webviews = this.#webviews = isApp && !noDebug && this.config.debugWebviews ? this.#follow(child) : undefined;
     let kept = '';
-    const lines = (stream, use) => {
+    const lines = (stream, use, take = text => text) => {
       let rest = '';
-      stream.setEncoding('utf8').on('data', text => {
+      stream.setEncoding('utf8').on('data', all => {
+        const text = take(all);
+        if (!text) return;
         const rows = (rest + text).split(/(?<=\n)/);
         // A question has no end of the line. It shows at once.
         rest = rows.length && CHATTER.test(rows.at(-1)) && !rows.at(-1).endsWith('\n') ? rows.pop() : '';
@@ -156,7 +160,7 @@ export class Program {
         if (said) use(said);
       });
     };
-    lines(child.stdout, output => { if (all) debug.output({ category: 'stdout', output }); });
+    lines(child.stdout, output => { if (all) debug.output({ category: 'stdout', output }); }, webviews && (text => webviews.take(text)));
     lines(child.stderr, output => {
       if (all) debug.output({ category: 'stderr', output });
       else kept = (kept + output).slice(-20000);
@@ -167,6 +171,7 @@ export class Program {
       debug.finish();
     });
     this.#exit = new Promise(done => child.on('close', (code, signal) => {
+      webviews?.dispose();
       if (child !== this.#child) return done();
       // Without an exception, only the stream says what went wrong.
       const last = async () => {
@@ -182,6 +187,17 @@ export class Program {
       void last();
     }));
   }
+
+  /** Asks a window for the pages of its extensions. */
+  #follow(child) {
+    if (process.platform !== 'darwin') return new Webviews(this.debug, line => child.stdin.write(line));
+    this.debug.output({ category: 'console', output: 'Webviews can only be debugged on Windows and Linux.\n' });
+  }
+
+  /** A page of an extension has something new that can be debugged. */
+  attached(event, parent) { this.#webviews?.attached(event, parent); }
+
+  detached(sessionId) { this.#webviews?.detached(sessionId); }
 
   /** The extensions of a window run in another program each time that it loads. */
   async #extensions(address) {
@@ -354,6 +370,7 @@ export class Program {
 
   dispose() {
     this.over = true;
+    this.#webviews?.dispose();
     clearTimeout(this.#timer);
     this.#server?.close();
   }

@@ -4,6 +4,7 @@
 - [Change it and look again](#change-it-and-look-again)
 - [Run its tests](#run-its-tests)
 - [Write a configuration](#write-a-configuration)
+- [Debug its pages](#debug-its-pages)
 - [Start such a window yourself](#start-such-a-window-yourself)
 - [What is missing](#what-is-missing)
 
@@ -83,6 +84,7 @@ A configuration in [`launch.json`](debugging.md#write-a-configuration) has the t
 | `preLaunchTask` | Compiles the extension first |
 | `env`, `envFile` | Variables for the window and the extension |
 | `runtimeExecutable` | Another copy of the app. Without it, the window is one of the app that you use |
+| `debugWebviews` | With `true`, [pages of your extension](#debug-its-pages) are debugged as well |
 | `testConfiguration` | [A file with your tests](#tests-with-the-test-cli) |
 | `autoAttachChildProcesses` | With `true`, Node.js programs that your extension starts are debugged as well |
 | `skipFiles` | [Files that you don't want to see](debugging-javascript.md#files-that-you-dont-want-to-see). The files of the app are among them |
@@ -104,6 +106,14 @@ The package `@vscode/test-cli` keeps your tests in a file such as `.vscode-test.
 
 If the file has several configurations, you choose one from a list. `testConfigurationLabel` names it at once. The package has to be installed in the folder of the file or above it.
 
+## Debug its pages
+
+On Windows and Linux, write `"debugWebviews": true` in the configuration to stop in the scripts of webviews, views and custom editors, too. The call stack lists each of them, with the title of its document if it has one.
+
+Breakpoints work in the files that a page loads with `asWebviewUri`, also in the sources that a source map names. For a script inside the HTML, open it from **Loaded Scripts**. A page waits until the debugger knows your breakpoints. Notebooks and Markdown previews are such pages, too.
+
+Without a debugger, **Developer: Open Webview Developer Tools** shows the [tools of the browser](developer-tools.md).
+
 ## Start such a window yourself
 
 | Option | What it does |
@@ -118,5 +128,5 @@ In the extension, `context.extensionMode` is `Development` in such a window, and
 ## What is missing
 
 - The second window can't be on another computer.
-- Pages of an extension, such as webviews, have no debugger. `debugWebviews` does nothing.
+- On macOS, `debugWebviews` does nothing. WebKit only has [developer tools](developer-tools.md) in a window of their own.
 - An extension for browsers runs in Node.js here, too, as the [compatibility table](../host/README.md#compatibility) says. The debugger reaches it like any other, without `debugWebWorkerHost`.

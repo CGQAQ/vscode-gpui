@@ -95,6 +95,8 @@ fn valid_buffers(buffers: &[String]) -> bool {
 }
 
 pub struct Panel {
+    // The debugger lets go of the page before the page goes.
+    _debugged: Option<debugged::Debugged>,
     place: Place,
     browser: Rc<View>,
     page: Rc<RefCell<Page>>,
@@ -360,6 +362,10 @@ impl Panel {
         // frames. What an extension puts there is its own choice, as long as
         // it is no file of this computer.
         let is_offline = offline.is_some();
+        let hold = match is_offline {
+            true => debugged::Hold::default(),
+            false => debugged::Hold::new(),
+        };
         let files = is_offline && shown::shows_files();
         let followed = offline.clone().filter(|_| files && !enable_scripts);
         let mut scripts = vec![format!(
@@ -393,7 +399,7 @@ impl Panel {
             }
         };
         let serve = {
-            let page = page.clone();
+            let (page, hold) = (page.clone(), hold.clone());
             move |request: Request<Vec<u8>>, respond: Respond| {
                 if request.method() != Method::GET {
                     respond(missing());
@@ -405,7 +411,7 @@ impl Panel {
                         let headers = response.headers_mut();
                         headers.insert("Content-Security-Policy", policy);
                     }
-                    respond(response);
+                    hold.when_ready(move || respond(response));
                 } else if request.uri().path() == EMPTY {
                     respond(content(
                         "text/html; charset=utf-8",
@@ -526,6 +532,10 @@ impl Panel {
         let browser = Rc::new(View::open(parts, ports, window, cx)?);
         weak_browser.set(Rc::downgrade(&browser)).unwrap();
         let place = browser.place(window, cx)?;
+        let debugged = match is_offline {
+            true => None,
+            false => debugged::follow(&browser, hold, cx),
+        };
         // Update already open pages without navigation, including their JS
         // state. Reapply the newest colors after a subsequent HTML replacement.
         let theme_subscription = cx.observe_global::<WebTheme>({
@@ -545,6 +555,7 @@ impl Panel {
             }
         });
         let mut panel = Self {
+            _debugged: debugged,
             _theme: theme_subscription,
             place,
             browser,

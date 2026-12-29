@@ -5,7 +5,7 @@ import { basename, dirname, isAbsolute, join, normalize, relative, resolve } fro
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { expression, matcher, slashes } from './glob.mjs';
 import { SourceMap } from './source-map.mjs';
-import { INNER, isAddress, Web } from './web.mjs';
+import { Files, INNER, isAddress, Web } from './web.mjs';
 
 const WINDOWS = process.platform === 'win32';
 // Two names that only differ in the size of letters are one file there.
@@ -23,7 +23,7 @@ export class Sources {
 
   /** `config` is the configuration of the debugger, with whole paths. Pages have an address for each file. */
   constructor(config, workspace, { pages } = {}) {
-    this.web = pages ? new Web(config) : undefined;
+    this.web = pages ? new Web(config) : config.debugWebviews ? new Files() : undefined;
     this.webRoot = config.webRoot;
     /** Files that somebody chose to skip or to see, whatever the configuration says. */
     this.toggled = new Map();

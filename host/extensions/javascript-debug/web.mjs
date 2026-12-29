@@ -14,6 +14,35 @@ export const isInner = address => new RegExp('^' + INNER).test(address);
 const HOST = 'https?:\\/\\/[^/?#]+';
 const plain = text => text.replace(/[\\^$.*+?()[\]{}|/]/g, '\\$&');
 
+/** Where the pages of extensions have the files of this computer, as in `webview-uri.mjs`. */
+const FILES = 'https://vscode-resource.local';
+
+/** A character as it is in an address, and as it can be written there. */
+const coded = (c, letters) => {
+  if (/[\w.~/-]/.test(c)) return letters(c);
+  const hidden = [...Buffer.from(c)].map(byte => '%' + byte.toString(16).toUpperCase().padStart(2, '0')).join('');
+  return `(?:${plain(encodeURI(c))}|${hidden.replace(/[A-F]/g, digit => `[${digit}${digit.toLowerCase()}]`)})`;
+};
+
+/** The pages of extensions. An address there has the whole path of its file. */
+export class Files {
+  pathOf(address) {
+    const url = URL.parse(address);
+    if (url?.origin !== FILES) return;
+    let path;
+    try { path = decodeURIComponent(url.pathname); } catch { return; }
+    return [resolve(path.replace(/^\/(?=[a-z]:)/i, ''))].find(isFile);
+  }
+
+  addresses(path, letters) {
+    return [plain(FILES + '/') + [...slashes(path).replace(/^\//, '')].map(c => coded(c, letters)).join('')];
+  }
+
+  patterns(glob, letter) {
+    return isAddress(glob) || glob.startsWith('**') ? [] : [plain(FILES + '/') + expression(glob.replace(/^\//, ''), c => coded(c, letter))];
+  }
+}
+
 export class Web {
   /** `pathMapping` has the start of an address and its folder. The rest is in `webRoot`. */
   constructor({ webRoot, pathMapping = {}, url }) {

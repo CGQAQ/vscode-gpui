@@ -20,5 +20,5 @@ export function windowArguments(args, { noDebug }) {
 export const addressIn = line => /^Debugger listening on (ws:\/\/\S+)/.exec(line)?.[1];
 
 /** Whether the window can stay for another start of a configuration. */
-export const isSameWindow = (old, config) => ['args', 'runtimeArgs', 'runtimeExecutable', 'env', 'envFile', 'cwd', 'noDebug']
+export const isSameWindow = (old, config) => ['args', 'runtimeArgs', 'runtimeExecutable', 'env', 'envFile', 'cwd', 'noDebug', 'debugWebviews']
   .every(key => JSON.stringify(old[key]) === JSON.stringify(config[key]));
