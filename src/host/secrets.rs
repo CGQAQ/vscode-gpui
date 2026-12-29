@@ -1,13 +1,22 @@
-//! Protect one JSON dictionary per extension with macOS Keychain or Windows DPAPI.
+//! Protect one JSON dictionary per extension with macOS Keychain, Windows DPAPI
+//! or the keyring of a Linux desktop.
 //! Only the requested value leaves the native process. Never log payloads.
 use anyhow::Result;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
+#[cfg(any(windows, keyring))]
+mod files;
+#[cfg(keyring)]
+pub mod keeper;
+#[cfg(target_os = "linux")]
+mod service;
+
+type Values = BTreeMap<String, String>;
+
 #[derive(Deserialize)]
 #[serde(tag = "action", rename_all = "camelCase")]
-#[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
 pub enum Operation {
     Get { key: String },
     Keys,
@@ -21,8 +30,7 @@ impl std::fmt::Debug for Operation {
     }
 }
 
-#[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
-fn apply(values: &mut BTreeMap<String, String>, operation: Operation) -> (Value, bool) {
+fn apply(values: &mut Values, operation: Operation) -> (Value, bool) {
     match operation {
         Operation::Get { key } => (json!(values.get(&key)), false),
         Operation::Keys => (json!(values.keys().collect::<Vec<_>>()), false),
@@ -34,7 +42,6 @@ fn apply(values: &mut BTreeMap<String, String>, operation: Operation) -> (Value,
     }
 }
 
-#[cfg(any(target_os = "macos", windows))]
 fn extension_id(id: &str) -> Result<String> {
     anyhow::ensure!(
         !id.is_empty()
@@ -46,57 +53,135 @@ fn extension_id(id: &str) -> Result<String> {
     Ok(id.to_ascii_lowercase())
 }
 
-#[cfg(target_os = "macos")]
-pub fn perform(id: &str, operation: Operation) -> Result<Value> {
-    use anyhow::ensure;
-    use gpui_apple::keychain;
-    use std::fs::{self, File};
+/// The folder of the user's data.
+#[cfg(any(windows, target_os = "linux"))]
+fn folder() -> Result<std::path::PathBuf> {
+    std::env::var_os("CODE_GPUI_DATA_DIR")
+        .map(std::path::PathBuf::from)
+        .or_else(|| std::env::home_dir().map(|home| home.join(".code-gpui")))
+        .ok_or_else(|| anyhow::anyhow!("Missing profile directory"))
+}
 
-    let id = extension_id(id)?;
-    let service = format!("code-gpui.secrets.{id}.invalid");
-    // Multiple launches can share the login keychain. Guard the entire
-    // read-modify-write operation, including writes from other processes.
-    let dir = std::env::home_dir()
-        .ok_or_else(|| anyhow::anyhow!("missing home"))?
-        .join(".code-gpui");
-    fs::create_dir_all(&dir)?;
-    let lock = File::options()
-        .create(true)
-        .append(true)
-        .open(dir.join("secrets.lock"))?;
-    lock.lock()?;
-    let mut values = match keychain::read_credentials(&service)? {
-        None => BTreeMap::new(),
-        Some((account, bytes)) => {
-            ensure!(account == id, "unexpected keychain account");
-            serde_json::from_slice(&bytes)?
+pub fn perform(id: &str, operation: Operation) -> Result<Value> {
+    #[cfg(keyring)]
+    if let Some(keeper) = desk::keeper()? {
+        return keeper.perform(id, operation);
+    }
+    system::perform(id, operation)
+}
+
+#[cfg(feature = "smoke")]
+pub use desk::stand_in;
+#[cfg(keyring)]
+pub use desk::{lacks, use_files};
+
+/// The one keeper of this start.
+#[cfg(keyring)]
+mod desk {
+    use super::keeper::{Keeper, Lack};
+    use anyhow::Result;
+    use async_channel::{Receiver, Sender};
+    use std::sync::{LazyLock, OnceLock};
+
+    static KEEPER: OnceLock<Keeper> = OnceLock::new();
+    static LACKS: LazyLock<(Sender<Lack>, Receiver<Lack>)> =
+        LazyLock::new(async_channel::unbounded);
+
+    /// Says when something secret is only in memory.
+    pub fn lacks() -> Receiver<Lack> {
+        LACKS.1.clone()
+    }
+
+    #[cfg(target_os = "linux")]
+    pub fn keeper() -> Result<Option<&'static Keeper>> {
+        use crate::workbench::startup_file;
+        if KEEPER.get().is_none() {
+            let wish = std::env::var("CODE_GPUI_PASSWORD_STORE").ok();
+            let wish = wish.or_else(|| startup_file::choice(startup_file::PASSWORDS));
+            // Checks never open the keyring of the desktop.
+            let files = wish.as_deref() == Some("basic") || cfg!(feature = "smoke");
+            let home = std::env::home_dir();
+            let home = home.ok_or_else(|| anyhow::anyhow!("Missing home folder"))?;
+            let service = super::service::Service {
+                lock: home.join(".code-gpui/secrets.lock"),
+            };
+            let dir = super::folder()?.join("secrets");
+            KEEPER.get_or_init(|| Keeper::new(Box::new(service), dir, files, LACKS.0.clone()));
         }
-    };
-    let (result, changed) = apply(&mut values, operation);
-    if changed {
-        if values.is_empty() {
-            keychain::delete_credentials(&service)?;
-        } else {
-            keychain::write_credentials(&service, &id, &serde_json::to_vec(&values)?)?;
+        Ok(KEEPER.get())
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    pub fn keeper() -> Result<Option<&'static Keeper>> {
+        Ok(KEEPER.get())
+    }
+
+    pub fn use_files() -> Result<()> {
+        match keeper()? {
+            Some(keeper) => keeper.use_files(),
+            None => Ok(()),
         }
     }
-    Ok(result)
+
+    /// Checks have a keyring of their own.
+    #[cfg(feature = "smoke")]
+    pub fn stand_in(ring: std::sync::Arc<super::keeper::StandIn>, dir: std::path::PathBuf) {
+        let keeper = Keeper::new(Box::new(ring), dir, false, LACKS.0.clone());
+        assert!(KEEPER.set(keeper).is_ok(), "Something was secret before");
+    }
 }
 
 #[cfg(windows)]
-pub use dpapi::perform;
+use dpapi as system;
+
+#[cfg(target_os = "macos")]
+mod system {
+    use super::*;
+
+    pub fn perform(id: &str, operation: Operation) -> Result<Value> {
+        use anyhow::ensure;
+        use gpui_apple::keychain;
+        use std::fs::{self, File};
+
+        let id = extension_id(id)?;
+        let service = format!("code-gpui.secrets.{id}.invalid");
+        // Multiple launches can share the login keychain. Guard the entire
+        // read-modify-write operation, including writes from other processes.
+        let dir = std::env::home_dir()
+            .ok_or_else(|| anyhow::anyhow!("missing home"))?
+            .join(".code-gpui");
+        fs::create_dir_all(&dir)?;
+        let lock = File::options()
+            .create(true)
+            .append(true)
+            .open(dir.join("secrets.lock"))?;
+        lock.lock()?;
+        let mut values = match keychain::read_credentials(&service)? {
+            None => BTreeMap::new(),
+            Some((account, bytes)) => {
+                ensure!(account == id, "unexpected keychain account");
+                serde_json::from_slice(&bytes)?
+            }
+        };
+        let (result, changed) = apply(&mut values, operation);
+        if changed {
+            if values.is_empty() {
+                keychain::delete_credentials(&service)?;
+            } else {
+                keychain::write_credentials(&service, &id, &serde_json::to_vec(&values)?)?;
+            }
+        }
+        Ok(result)
+    }
+}
 
 #[cfg(windows)]
 mod dpapi {
-    use super::*;
-    use anyhow::{Context, ensure};
-    use sha2::{Digest, Sha256};
-    use std::{
-        env,
-        fs::{self, File},
-        io::{ErrorKind, Write},
-        path::{Path, PathBuf},
-    };
+    use super::{files::Seal, *};
+    use anyhow::ensure;
+    #[cfg(test)]
+    use std::fs;
+    use std::path::Path;
     use windows::{
         Win32::{
             Foundation::HLOCAL,
@@ -158,47 +243,29 @@ mod dpapi {
         }
     }
 
+    /// Only this user of Windows can open it.
+    struct Dpapi;
+
+    impl Seal for Dpapi {
+        const ENDING: &str = "dpapi";
+        fn open(bytes: &[u8], entropy: &[u8]) -> Result<Values> {
+            crypt(bytes, entropy, false, |data| {
+                Ok(serde_json::from_slice(data)?)
+            })
+        }
+        fn close(values: &Values, entropy: &[u8]) -> Result<Vec<u8>> {
+            crypt(&serde_json::to_vec(values)?, entropy, true, |encrypted| {
+                Ok(encrypted.to_vec())
+            })
+        }
+    }
+
     pub fn perform(id: &str, operation: Operation) -> Result<Value> {
-        let profile = env::var_os("CODE_GPUI_DATA_DIR")
-            .map(PathBuf::from)
-            .or_else(|| env::home_dir().map(|home| home.join(".code-gpui")))
-            .context("Missing profile directory")?;
-        perform_in(&profile.join("secrets"), id, operation)
+        perform_in(&folder()?.join("secrets"), id, operation)
     }
 
     fn perform_in(dir: &Path, id: &str, operation: Operation) -> Result<Value> {
-        let id = extension_id(id)?;
-        let entropy = Sha256::digest(format!("code-gpui.secrets.{id}"));
-        let path = dir.join(format!("{entropy:x}.dpapi"));
-        fs::create_dir_all(dir)?;
-        let lock = File::options()
-            .create(true)
-            .truncate(false)
-            .write(true)
-            .open(dir.join("secrets.lock"))?;
-        lock.lock()?;
-        let mut values = match fs::read(&path) {
-            Ok(bytes) => crypt(&bytes, &entropy, false, |data| {
-                Ok(serde_json::from_slice(data)?)
-            })?,
-            Err(e) if e.kind() == ErrorKind::NotFound => BTreeMap::new(),
-            Err(e) => return Err(e.into()),
-        };
-        let (result, changed) = apply(&mut values, operation);
-        if changed {
-            if values.is_empty() {
-                fs::remove_file(path)?;
-            } else {
-                crypt(&serde_json::to_vec(&values)?, &entropy, true, |encrypted| {
-                    let mut file = tempfile::NamedTempFile::new_in(dir)?;
-                    file.write_all(encrypted)?;
-                    file.as_file().sync_all()?;
-                    crate::document::replace(file, &path)?;
-                    Ok(())
-                })?;
-            }
-        }
-        Ok(result)
+        files::perform::<Dpapi>(dir, id, operation)
     }
 
     #[test]
@@ -258,8 +325,12 @@ mod dpapi {
 }
 
 #[cfg(not(any(target_os = "macos", windows)))]
-pub fn perform(_: &str, _: Operation) -> Result<Value> {
-    anyhow::bail!("Secret storage requires macOS or Windows")
+mod system {
+    use super::*;
+
+    pub fn perform(_: &str, _: Operation) -> Result<Value> {
+        anyhow::bail!("There is no place for secrets")
+    }
 }
 
 #[cfg(test)]

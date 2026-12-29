@@ -294,7 +294,10 @@ pub(super) const OPTIONS: &[Opt] = &[
     idle("disable-dev-shm-usage", Nothing, NO_CHROMIUM),
     idle("force-device-scale-factor", Text, NO_CHROMIUM),
     idle("ozone-platform", Text, NO_CHROMIUM),
-    idle("password-store", Text, NO_CHROMIUM),
+    #[cfg(target_os = "linux")]
+    opt("password-store", "", Text),
+    #[cfg(not(target_os = "linux"))]
+    idle("password-store", Text, "It is for Linux."),
     idle("no-cached-data", Nothing, NO_CHROMIUM),
     idle("prof-startup", Nothing, "Developer: Startup Performance shows how long a start takes."),
     idle("do-not-sync", Nothing, "Code GPUI has no Settings Sync."),

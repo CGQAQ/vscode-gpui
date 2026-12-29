@@ -50,6 +50,7 @@ A terminal on another computer has [a command of its own](remote.md#the-code-com
 | `--remove FOLDER` | Takes folders out of it |
 | `--profile NAME`, `--profile-temp` | Opens with a [profile](profiles.md) |
 | `--locale NAME` | Uses another language for this start, such as `de` |
+| `--password-store basic` | Keeps secrets of extensions in files instead of the [keyring](accounts.md#where-secrets-are-on-linux). Only on Linux |
 
 `--reuse-window` with a file looks for the window that has the folder of this file. If there is none, the file opens in the window that you used last. With a folder, that window changes to the folder. It asks first if this would lose unsaved text.
 
@@ -197,7 +198,7 @@ Code GPUI accepts these options of VS Code with a warning, so that scripts go on
 | `--agents`, `--add-mcp`, `--agent-plugins-dir`, `--skip-sessions-welcome` | It has no agents and no chat |
 | `--enable-proposed-api` | Extensions can always use the proposals that they name |
 | `--skip-release-notes` | Release notes only open when you ask for them |
-| `--disable-gpu`, `--disable-lcd-text`, `--disable-chromium-sandbox`, `--no-sandbox`, `--password-store`, `--ozone-platform` and others | They are for Chromium, which Code GPUI doesn't have |
+| `--disable-gpu`, `--disable-lcd-text`, `--disable-chromium-sandbox`, `--no-sandbox`, `--ozone-platform` and others | They are for Chromium, which Code GPUI doesn't have |
 | `--prof-startup` | **Developer: Startup Performance** shows how long a start takes |
 
 The commands `chat`, `agent`, `tunnel` and `serve-web` don't exist. `tunnel` and `serve-web` would make the editor reachable from other computers or a browser. If a file or folder has such a name, it opens.

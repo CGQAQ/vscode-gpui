@@ -8,7 +8,7 @@ fn main() {
     let target = |name: &str| env::var(name).unwrap_or_default();
     // Which browsers show the pages of extensions: a web view of the system, or
     // one that is installed and draws them. Checks try the second one on Windows.
-    println!("cargo::rustc-check-cfg=cfg(native_pages, drawn_pages)");
+    println!("cargo::rustc-check-cfg=cfg(native_pages, drawn_pages, keyring)");
     let system = target("CARGO_CFG_TARGET_OS");
     let native = matches!(&*system, "macos" | "windows");
     if native {
@@ -16,6 +16,11 @@ fn main() {
     }
     if !native || system == "windows" && env::var_os("CARGO_FEATURE_SMOKE").is_some() {
         println!("cargo::rustc-cfg=drawn_pages");
+    }
+    // Whether secrets need the keyring of a desktop, which can be missing.
+    // Checks try this on other systems, too.
+    if !native || env::var_os("CARGO_FEATURE_SMOKE").is_some() {
+        println!("cargo::rustc-cfg=keyring");
     }
     if target("CARGO_CFG_TARGET_OS") == "windows" {
         // Building a large window takes more than the 1 MiB main-thread stack that

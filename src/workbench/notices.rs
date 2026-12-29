@@ -484,6 +484,8 @@ impl Workbench {
             }
             (Act::Reader(answer), _) => self.answer_about_reader(answer, cx),
             (Act::Connection(step), _) => self.answer_connection(step, w, cx),
+            #[cfg(keyring)]
+            (Act::KeepSecrets, _) => self.keep_secrets(cx),
             (Act::Save(fix), Owner::Save(editor)) => self.fix_save(editor, fix, w, cx),
             (Act::Program(reply), Owner::Program(key)) => self.answer_note(key, reply, cx),
             (Act::Answer(_) | Act::Save(_) | Act::Program(_), _) => {}

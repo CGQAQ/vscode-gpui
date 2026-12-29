@@ -97,6 +97,9 @@ pub enum Act {
     Reader(&'static str),
     /// What to do about a lost connection.
     Connection(Step),
+    /// Secrets go into files, because there is no keyring.
+    #[cfg(keyring)]
+    KeepSecrets,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

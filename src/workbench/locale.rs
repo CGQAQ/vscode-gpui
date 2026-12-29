@@ -1,8 +1,7 @@
 //! The language of the app. It comes from an installed language pack, and all
 //! windows share it. The extension host reads the same choice.
 use super::*;
-use crate::{document, host::PickItem, jsonc};
-use anyhow::{Context as _, ensure};
+use crate::host::PickItem;
 use gpui::{App, WeakEntity};
 use notices::{
     model::{Act, Button, Level, Notice},
@@ -31,35 +30,13 @@ pub(super) fn current() -> String {
     current.clone().unwrap_or_else(|| ENGLISH.to_owned())
 }
 
-/// The file with the choice has the name that it has in VS Code.
-fn file() -> anyhow::Result<PathBuf> {
-    let path = settings::profile()?.join("argv.json");
-    ensure!(!path.is_symlink(), "The file is a symbolic link");
-    Ok(path)
-}
-
 /// The language that the user chose.
 fn chosen() -> Option<String> {
-    let choices = jsonc::read(&file().ok()?, Value::Null).ok()?;
-    packs::tag(choices["locale"].as_str()?)
+    packs::tag(&startup_file::choice(startup_file::LANGUAGE)?)
 }
 
 fn choose(locale: Option<&str>) -> anyhow::Result<()> {
-    let path = file()?;
-    if !path.try_exists()? {
-        let Some(locale) = locale else { return Ok(()) };
-        std::fs::create_dir_all(path.parent().context("Missing settings folder")?)?;
-        let text = format!("{{\n\t// The language of the app\n\t\"locale\": {locale:?}\n}}\n");
-        document::save(&path, &text, &Default::default(), true)?;
-        return Ok(());
-    }
-    let saved = document::read(&path)?;
-    let text = match locale {
-        Some(locale) => settings::updated(&saved.text, "locale", &json!(locale))?,
-        None => settings::without(&saved.text, "locale")?,
-    };
-    document::save(&path, &text, &saved, false)?;
-    Ok(())
+    startup_file::choose(startup_file::LANGUAGE, locale, "The language of the app")
 }
 
 /// The language for an extension host, if it is not the one of the system.

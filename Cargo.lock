@@ -1116,7 +1116,7 @@ dependencies = [
 
 [[package]]
 name = "code-gpui"
-version = "0.847.0"
+version = "0.848.0"
 dependencies = [
  "anyhow",
  "ashpd",
@@ -1150,6 +1150,7 @@ dependencies = [
  "objc2-security",
  "objc2-uniform-type-identifiers",
  "objc2-web-kit",
+ "oo7",
  "percent-encoding",
  "portable-pty",
  "raw-window-handle",

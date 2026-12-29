@@ -22,7 +22,18 @@ An extension that you allowed keeps its access, also after a restart. **Manage T
 
 If you have several accounts of a service, each extension remembers the one that you chose. Change it with **Manage Extension Account Preferences...** in the Accounts menu, or with **Account Preferences** in the menu of the extension in the Extensions view. The choice is for this folder. Folders without a choice of their own use the latest one.
 
-Code GPUI stores the names of accounts and extensions in its data folder, but no passwords or access tokens. Those stay with the extension that brought the account.
+Code GPUI stores the names of accounts and extensions in its data folder, but no passwords or access tokens. Those stay with the extension that brought the account. Most extensions let Code GPUI keep them safe: Windows encrypts them for your user, and on macOS they are in the keychain.
+
+## Where secrets are on Linux
+
+What an extension keeps secret goes into the keyring of your desktop. So do the passwords for [proxies](network.md#sign-in-to-a-proxy) that Code GPUI remembers. This works with GNOME Keyring, with newer versions of KWallet, and with every other program that offers the *Secret Service*. If the keyring is locked, your desktop asks for its password.
+
+Without a keyring, or if you don't unlock it, everything works until you quit. Then the sign-ins are gone. Code GPUI tells you this when the first of them has no safe place. You can:
+
+- Install and start a keyring, for example the package `gnome-keyring`. Then start Code GPUI again.
+- Choose **Keep Them in a File**. The files are in `~/.code-gpui/secrets`, and only your user can read them. They are not encrypted, so a backup or an administrator can show what is in them.
+
+Your choice is the line `"password-store": "basic"` in `~/.code-gpui/argv.json`, as in VS Code. Remove it to use the keyring again after a restart. The sign-ins don't move from the files to the keyring, so sign in once more. For one start only there is `code-gpui --password-store basic`.
 
 ## Hide the button
 

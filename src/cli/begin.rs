@@ -75,6 +75,10 @@ pub(crate) fn begin(raw: &[OsString], worker: bool) -> Result<Begin> {
     if let Some(locale) = args.text("locale") {
         set("CODE_GPUI_LOCALE", OsStr::new(&locale));
     }
+    #[cfg(target_os = "linux")]
+    if let Some(store) = args.text("password-store") {
+        set("CODE_GPUI_PASSWORD_STORE", OsStr::new(&store));
+    }
     if args.has("open-url") {
         // The system starts the app like this for a link.
         let links = std::mem::take(&mut args.paths).into_iter();

@@ -1,5 +1,14 @@
 # Milestones
 
+## 0.848.0
+
+On Linux, extensions stay signed in.
+
+- Extensions can keep secrets on Linux, such as the token of a sign-in. They go into [the keyring of your desktop](docs/accounts.md#where-secrets-are-on-linux), for example GNOME Keyring or KWallet. Until now, storing a secret failed there.
+- Passwords for [proxies](docs/network.md#sign-in-to-a-proxy) can be in the keyring, too.
+- Without a keyring, secrets last until you quit. A message says so, and you can choose to keep them in a file that only your user can read. The choice is `"password-store": "basic"` in `argv.json`, as in VS Code.
+- We could not try this on Linux yet. What happens without a keyring was tested on Windows.
+
 ## 0.847.0
 
 All shortcuts work in pages.

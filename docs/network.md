@@ -65,7 +65,7 @@ Some proxies want to know who you are. A question then names the proxy. Your ans
 | Choose | What happens |
 | --- | --- |
 | **Use My Account** | Your system proves who you are, without your password. The setting `http.proxyKerberosAllowedProxies` remembers that you agreed |
-| **Sign In and Remember…** | You type a name and a password. Windows or macOS keeps them encrypted |
+| **Sign In and Remember…** | You type a name and a password. Windows and macOS keep them encrypted. On Linux [the keyring](accounts.md#where-secrets-are-on-linux) has them |
 | **Sign In…** | The same until you quit Code GPUI |
 | **Cancel** | The request fails. Others don't ask again for a minute |
 

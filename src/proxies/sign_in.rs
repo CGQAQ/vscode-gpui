@@ -14,8 +14,6 @@ use ureq::{Proxy, ProxyProtocol};
 
 /// After a no, other requests don't ask again for a while.
 const PAUSE: Duration = Duration::from_secs(60);
-/// Whether the system keeps passwords safe for later.
-pub const KEEPS: bool = cfg!(any(windows, target_os = "macos"));
 
 /// A proxy, without the name and the password that its address can have.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Hash)]
@@ -187,7 +185,7 @@ pub fn answers(place: &Place) -> u64 {
 
 /// The name and the password for a proxy, if the user has given them.
 pub fn password(place: &Place) -> Option<Arc<Password>> {
-    if KEEPS && known(|known| known.looked.insert(place.clone())) {
+    if known(|known| known.looked.insert(place.clone())) {
         let found = safe::read(place);
         known(|known| {
             if let Some(found) = found {

@@ -283,6 +283,8 @@ fn main() -> Result<()> {
             })
             .detach();
             workbench::proxy_sign_in::watch(cx);
+            #[cfg(keyring)]
+            workbench::keyring::watch(cx);
             #[cfg(drawn_pages)]
             cx.set_global(webview::PageClipboard {
                 put: workbench::clipboard::put,

@@ -1,6 +1,6 @@
 # Code GPUI roadmap
 
-**Current release** [0.847.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.848.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 This page says [what works and what is missing](#what-works-today), and [what nobody has seen working yet](#behavior-still-to-verify).
 
@@ -58,6 +58,7 @@ What comes first is at the top.
 
 ## Recent milestones
 
+- [x] **0.848** · On Linux, extensions stay signed in: their secrets are in [the keyring of the desktop](docs/accounts.md#where-secrets-are-on-linux).
 - [x] **0.847** · [All shortcuts work in pages](docs/shortcuts.md#keys-in-pages), unless the page uses the key itself.
 - [x] **0.846** · [Browser tabs on Linux](docs/browser.md#on-linux), drawn by a browser that is installed there.
 - [x] **0.845** · [Pages of extensions on Linux](docs/extension-ui.md#pages-on-linux), drawn by a browser that is installed there.
@@ -688,7 +689,7 @@ The [changelog](CHANGELOG.md) records earlier releases and individual fixes.
 The tests pass for all of this, or there is no test. No person has seen it work.
 
 - [ ] **macOS** — The first use on a Mac since 0.337.0 found two faults, which 0.812 and 0.813 correct. Nobody has tried the corrections there yet. Checks on Windows only show that the code compiles for that system. Try the menus at the top of the screen, files from Finder, the icon in the Dock, terminals, and pages of extensions.
-- [ ] **Linux** — The app has only run there for less than a minute. Nobody has looked at its window or used an extension in it. Try GNOME and KDE, with Wayland and with X11, the [entry in the menu](scripts/README.md#linux), and [browser tabs](docs/browser.md#on-linux) and [pages of extensions](docs/extension-ui.md#pages-on-linux) with Chromium, Chrome and Edge.
+- [ ] **Linux** — The app has only run there for less than a minute. Nobody has looked at its window or used an extension in it. Try GNOME and KDE, with Wayland and with X11, the [entry in the menu](scripts/README.md#linux), and [browser tabs](docs/browser.md#on-linux) and [pages of extensions](docs/extension-ui.md#pages-on-linux) with Chromium, Chrome and Edge. Also open are the [keyrings](docs/accounts.md#where-secrets-are-on-linux) of both desktops.
 - [ ] **Installers** — The setup program and the disk image on a computer that never had the app, and an update from one version to the next. The recent folders in the menu of the app's icon also need an installed app.
 - [ ] **Keyboards** — Input methods for Chinese, Japanese and Korean on Windows. Shortcuts of Shift and a symbol on layouts other than US, on macOS and Linux.
 - [ ] **Screen readers** — The names and announcements are there, but no real screen reader has read them.

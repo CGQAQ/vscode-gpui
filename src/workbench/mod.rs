@@ -89,6 +89,8 @@ mod inline;
 mod insets;
 mod installs;
 mod kept_undo;
+#[cfg(keyring)]
+pub(crate) mod keyring;
 mod keys;
 mod language;
 mod languages;
@@ -148,6 +150,7 @@ pub mod quick_diff;
 mod quick_input;
 pub(crate) mod reading;
 mod readonly;
+pub(crate) mod startup_file;
 pub(crate) use browsers::{keys as browser_keys, open_key as browser_open_key};
 pub use completions::keys::trigger_keys;
 pub(crate) use crumbs::PICK as PICK_CRUMBS;

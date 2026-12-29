@@ -3,7 +3,7 @@
 use super::*;
 use crate::proxies::{
     Choice,
-    sign_in::{self, Answer, KEEPS, Password, Place, Question},
+    sign_in::{self, Answer, Password, Place, Question},
 };
 use gpui::App;
 use source_control::flow::Flow;
@@ -45,9 +45,7 @@ fn dialog(question: &Question) -> (String, Vec<(&'static str, Way)>) {
         ways.push(("Use My Account", Way::Account));
     }
     if wanted.password {
-        if KEEPS {
-            ways.push(("Sign In and Remember…", Way::Password { keep: true }));
-        }
+        ways.push(("Sign In and Remember…", Way::Password { keep: true }));
         ways.push(("Sign In…", Way::Password { keep: false }));
     }
     (format!("{title}\n\n{}", lines.join("\n")), ways)
@@ -167,7 +165,7 @@ mod tests {
         assert!(text.starts_with("Sign in to the proxy proxy.example:8080?\n\n"));
         assert!(text.ends_with("without encryption."));
         assert_eq!(ways.last(), Some(&"Sign In…"));
-        assert_eq!(ways.contains(&"Sign In and Remember…"), KEEPS);
+        assert!(ways.contains(&"Sign In and Remember…"));
 
         let (text, ways) = asked(false, true, false, false);
         assert!(!text.contains("encryption") && text.contains("Your account"));

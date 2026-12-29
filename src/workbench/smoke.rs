@@ -1400,6 +1400,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = system_proxy_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_NO_KEYRING_PROBE").is_some() {
+        let launch = no_keyring_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_PROXY_AUTH_PROBE").is_some() {
         let launch = proxy_auth_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -2752,6 +2756,8 @@ mod color_samples;
 mod diagrams_probe;
 #[path = "smoke/formulas.rs"]
 mod formulas_probe;
+#[path = "smoke/no_keyring.rs"]
+mod no_keyring_probe;
 #[path = "smoke/proxy_auth.rs"]
 mod proxy_auth_probe;
 #[path = "smoke/system_proxy.rs"]
@@ -3945,6 +3951,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_SYSTEM_PROXY_PROBE").is_some() {
         system_proxy_probe::exercise(&view, cx, draw).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_NO_KEYRING_PROBE").is_some() {
+        no_keyring_probe::exercise(handle, &view, &root, cx, draw).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_PROXY_AUTH_PROBE").is_some() {

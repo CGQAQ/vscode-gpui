@@ -1098,6 +1098,8 @@ export const probes = [
     'Verified explicit loopback approval, port attributes, browser proxy, the Ports view and stop.'],
   ['extensions', 'POWER', 'smoke.rs',
     'Verified read-only native power queries through the extension host.'],
+  ['extensions', 'NO_KEYRING', 'smoke/no_keyring.rs',
+    'Verified a secret of an extension without a keyring: in memory, a message, and then in a file.'],
   ['extensions', 'PROXY_AUTH', 'smoke/proxy_auth.rs',
     'Verified a sign-in to a proxy with a wrong and a right password, once for an extension and the gallery.'],
   ['extensions', 'QUICK_INPUT', 'smoke.rs',
