@@ -112,7 +112,9 @@ A page has to ask before it uses your location, camera, microphone or clipboard,
 
 Pages can't use devices such as USB, serial ports or Bluetooth.
 
-On macOS a page can ask for the camera and the microphone only, and gets nothing else of this list. The first time, macOS asks too whether Code GPUI may use them. On Linux a page can't show notifications.
+Notifications of a page are those of your system. A click on one shows the tab again. On macOS and Linux they only come from open tabs.
+
+macOS asks too, the first time that a page uses the location, the camera, the microphone or notifications. You can change these answers in **System Settings > Privacy & Security** and **Notifications**. We could not try the location and the notifications on a Mac yet.
 
 ## Messages and sign-ins
 

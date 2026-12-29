@@ -987,7 +987,7 @@ export const probes = [
   ['extensions', 'DRAWN_PAGES', 'smoke/drawn_pages.rs',
     'Verified pages that an installed browser draws: their pictures, clicks, keys, shortcuts of the workbench, an input method, the clipboard, lists, dragging, hidden tabs and a browser that ends.'],
   ['extensions', 'DRAWN_TABS', 'smoke/drawn_tabs.rs',
-    'Verified browser tabs that an installed browser draws: messages of pages, sign-ins, frames of other sites, clicks and keys through the window, and cookies that stay until someone clears them.'],
+    'Verified browser tabs that an installed browser draws: messages of pages, sign-ins, notifications, frames of other sites, clicks and keys through the window, and cookies that stay until someone clears them.'],
   ['extensions', 'EXTENSION_PAGES', 'smoke/extension_pages.rs',
     'Verified pages of extensions: another port of this computer, files that only an extension has, no forms, a picture of the folder and the state of a view after a restart.'],
   ['extensions', 'EXTENSION_SHELLS', 'smoke/extension_shells.rs',

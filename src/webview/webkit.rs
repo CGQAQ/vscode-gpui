@@ -2,9 +2,11 @@
 //! the data of sites stays, and the name that sites get.
 use super::*;
 use block2::RcBlock;
-use objc2::{MainThreadMarker, rc::Retained};
+use objc2::{MainThreadMarker, MainThreadOnly as _, rc::Retained};
 use objc2_foundation::{NSBundle, NSDate, NSProcessInfo, NSString, NSURL, NSUUID, ns_string};
-use objc2_web_kit::{WKWebView, WKWebViewConfiguration, WKWebsiteDataStore};
+use objc2_web_kit::{
+    WKUserScript, WKUserScriptInjectionTime, WKWebView, WKWebViewConfiguration, WKWebsiteDataStore,
+};
 use std::cell::OnceCell;
 
 #[path = "webkit/devices.rs"]
@@ -13,10 +15,14 @@ mod devices;
 mod downloads;
 #[path = "webkit/loads.rs"]
 mod loads;
+#[path = "webkit/location.rs"]
+mod location;
 #[path = "webkit/panels.rs"]
 mod panels;
 #[path = "webkit/sign_in.rs"]
 mod sign_in;
+#[path = "webkit/wishes.rs"]
+mod wishes;
 pub(super) use devices::tell_device;
 pub(super) use loads::{Loads, address};
 
@@ -41,13 +47,14 @@ pub(super) struct Store {
     /// Those of private tabs have none, and forget everything.
     number: Option<[u8; 16]>,
     open: OnceCell<Retained<WKWebsiteDataStore>>,
+    pub rights: wishes::Rights,
 }
 
 impl Store {
     pub fn numbered(number: [u8; 16]) -> Self {
         Self {
             number: Some(number),
-            open: OnceCell::new(),
+            ..Self::default()
         }
     }
 
@@ -91,8 +98,15 @@ impl Store {
         Ok(configuration)
     }
 
+    /// Allow or block something for a site, from its next page on. The app itself
+    /// knows it at once.
+    pub fn set_right(&self, origin: &str, right: Right, decision: Option<bool>) {
+        wishes::set(&self.rights, (origin.to_owned(), right), decision);
+    }
+
     /// Delete cookies, files and everything else that sites keep.
     pub fn clear(&self) -> Result<Work> {
+        self.rights.borrow_mut().clear();
         let main = MainThreadMarker::new().context("Expected the UI thread")?;
         let (tx, rx) = async_channel::bounded(1);
         let done = RcBlock::new(move || {
@@ -107,6 +121,34 @@ impl Store {
         }
         Ok(Box::pin(async move { Ok(rx.recv().await?) }))
     }
+}
+
+/// Put one of our own scripts in the place of the one from before. Pages run it
+/// before their own.
+fn exchange(view: &WKWebView, is_old: impl Fn(&str) -> bool, new: Option<&str>) -> Result<()> {
+    let main = MainThreadMarker::new().context("Expected the UI thread")?;
+    // SAFETY: This is the UI thread, and pages get only scripts of the app.
+    unsafe {
+        // WebKit can only forget all of them.
+        let scripts = view.configuration().userContentController();
+        let others = scripts.userScripts();
+        scripts.removeAllUserScripts();
+        for other in &others {
+            if !is_old(&other.source().to_string()) {
+                scripts.addUserScript(&other);
+            }
+        }
+        if let Some(script) = new {
+            let own = WKUserScript::initWithSource_injectionTime_forMainFrameOnly(
+                WKUserScript::alloc(main),
+                &NSString::from_str(script),
+                WKUserScriptInjectionTime::AtDocumentStart,
+                false,
+            );
+            scripts.addUserScript(&own);
+        }
+    }
+    Ok(())
 }
 
 /// The end of the name that sites get. Some turn away a WebKit that does not

@@ -31,6 +31,7 @@ pub(super) async fn exercise(
         let pane = app.tabs.get(app.active)?.pane()?;
         (pane.view_type.as_deref() == Some(EDITOR)).then(|| pane.id.clone())
     };
+    #[cfg(drawn_pages)]
     let is_changed = |app: &Workbench, _: &App| app.has_changes(app.active);
 
     // The editor opens, with a diagram where its text is.

@@ -12,7 +12,9 @@ pub const MAX_STATE_BYTES: usize = 1024 * 1024;
 #[path = "webview/asks.rs"]
 mod asks;
 #[allow(unused_imports)]
-pub use asks::{Download, Message, Request, Right, SignIn, Speech, Verdict, origin};
+pub use asks::{
+    Download, End, Message, Notice, Paste, Request, Right, SignIn, Speech, Verdict, origin,
+};
 // The standalone panel example does not use browser tabs.
 #[allow(dead_code)]
 #[path = "webview/browser.rs"]

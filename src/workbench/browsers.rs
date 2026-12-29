@@ -24,6 +24,7 @@ mod failures;
 mod finder;
 pub(super) mod list;
 mod menu;
+mod notices;
 #[cfg(feature = "smoke")]
 mod probe;
 mod refresh;
@@ -94,6 +95,8 @@ pub(super) struct Page {
     /// The device that shows the page, while its bar is open.
     emulated: Option<Box<devices::Emulated>>,
     questions: rights::Questions,
+    /// The names of its notifications, the oldest first.
+    notices: Vec<String>,
     /// Whether the page follows its file, if not as the setting says.
     refreshes: Option<bool>,
     icon: Option<Arc<gpui::Image>>,
@@ -505,6 +508,7 @@ impl Workbench {
             finder: None,
             emulated: None,
             questions: Default::default(),
+            notices: vec![],
             refreshes: None,
             icon: None,
             png: None,
@@ -591,6 +595,9 @@ impl Workbench {
             Ask::SignIn(sign_in) => {
                 return self.ask_for_page(id, rights::Question::SignIn(sign_in), w, cx);
             }
+            Ask::Notify(notice) => return self.show_notice(id, notice, w, cx),
+            Ask::Unnotify(key) => return self.hide_notice(id, &key, cx),
+            Ask::Paste(paste) => return self.paste_for_page(id, paste, cx),
             Ask::Downloaded { path, complete } => return self.downloaded(&path, complete, cx),
             Ask::Open { url, behind } => self.open_beside_page(ix, &url, behind, w, cx),
             Ask::Follow(url) => self.open_beside_page(ix, &url, false, w, cx),

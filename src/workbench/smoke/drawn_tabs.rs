@@ -25,6 +25,16 @@ const FRAME: &str = r#"<title>Frame</title>
 <input style="top:0" oninput="top.postMessage(value, '*')">
 <button style="top:50px" onclick="top.postMessage('sure ' + confirm('Frame?'), '*')">Ask</button>
 <a style="top:100px" href="/other" target="_blank">Another page</a>"#;
+const NOTES: &str = r#"<script>
+const heard = [Notification.permission];
+Notification.requestPermission().then(() => {
+    const told = new Notification('Built', { body: 'No errors' });
+    for (const type of ['click', 'close']) told['on' + type] = () => {
+        heard.push(type);
+        document.title = heard.join(' ');
+    };
+});
+</script>"#;
 
 /// Serves the pages of this check to this computer only.
 fn server() -> String {
@@ -52,6 +62,7 @@ fn server() -> String {
                         );
                         ("200 OK", "", page("Host", &frame))
                     }
+                    "/notes" => ("200 OK", "", page("Notes", NOTES)),
                     "/keep" => (
                         "200 OK",
                         "Set-Cookie: kept=yes; Max-Age=600\r\n",
@@ -331,6 +342,24 @@ pub(super) async fn exercise(
     key(cx, "escape");
     wait_for!(shows("Refused"));
 
+    // A site asks before it shows a notification, and hears of a click on it.
+    answer(cx, 0);
+    asked(cx);
+    go(cx, &at("/notes"));
+    wait_for!(shows("default click close"));
+    let questions = asked(cx);
+    assert_eq!(
+        questions,
+        [
+            format!("{host} wants access to Notifications"),
+            format!("Built: No errors\n{host}"),
+        ]
+    );
+    // It knows the answer the next time.
+    run(cx, browsers::RELOAD);
+    wait_for!(shows("granted click close"));
+    assert_eq!(asked(cx).len(), 1);
+
     // A browser that has ended keeps what sites stored, until someone clears
     // it. Open tabs load again then.
     go(cx, &at("/keep"));
@@ -346,6 +375,6 @@ pub(super) async fn exercise(
     run(cx, browsers::CLOSE_ALL);
     wait_for!(ended);
     println!(
-        "Verified browser tabs that an installed browser draws: messages of pages, sign-ins, frames of other sites, clicks and keys through the window, and cookies that stay until someone clears them."
+        "Verified browser tabs that an installed browser draws: messages of pages, sign-ins, notifications, frames of other sites, clicks and keys through the window, and cookies that stay until someone clears them."
     );
 }

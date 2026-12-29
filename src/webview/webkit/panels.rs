@@ -48,7 +48,7 @@ fn ask_rights(reporter: Reporter, site: String, rights: &'static [Right], decide
 }
 
 /// The site that asks. A file asks for itself.
-fn site(asks: &WKSecurityOrigin, view: &WKWebView) -> Option<String> {
+pub fn site(asks: &WKSecurityOrigin, view: &WKWebView) -> Option<String> {
     // SAFETY: This is the UI thread.
     let (scheme, host, port) = unsafe { (asks.protocol(), asks.host(), asks.port()) };
     let url = match (scheme.to_string().as_str(), port) {

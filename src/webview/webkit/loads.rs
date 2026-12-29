@@ -4,7 +4,9 @@ use super::{
     super::{Files, Phase, Trust, certificates, now, stays},
     downloads,
     panels::{Panels, Place, Reply, keys},
-    sign_in, *,
+    sign_in,
+    wishes::{Rights, Wishes},
+    *,
 };
 use crate::webview::{Ask, Certificate, Failure, Reporter};
 use block2::DynBlock;
@@ -42,6 +44,7 @@ struct State {
     trust: Rc<Trust>,
     reporter: Reporter,
     panels: Retained<Panels>,
+    wishes: Wishes,
     /// The one of Wry. It runs the scripts that came before the first page.
     before: Option<Retained<ProtocolObject<dyn WKNavigationDelegate>>>,
     /// Whether this page of a file already led to another one.
@@ -188,6 +191,7 @@ define_class!(
             self.ivars().seen.borrow_mut().clear();
             self.ivars().panels.listen();
             self.ivars().followed.set(false);
+            let _ = self.ivars().wishes.renew(view);
             self.loads(view);
         }
 
@@ -202,6 +206,7 @@ define_class!(
                 // SAFETY: The one of Wry has this method.
                 unsafe { before.webView_didCommitNavigation(view, load) };
             }
+            self.ivars().wishes.forget();
             self.ivars().reporter.tell(|news| news.load = true);
             self.look(view);
         }
@@ -412,9 +417,11 @@ impl Loads {
         view: Retained<WKWebView>,
         files: Option<Files>,
         trust: Rc<Trust>,
+        rights: &Rights,
         reporter: &Reporter,
     ) -> Result<Self> {
         let panels = Panels::attach(&view, reporter)?;
+        let wishes = Wishes::attach(&view, rights.clone(), reporter)?;
         let main = MainThreadMarker::new().context("Expected the UI thread")?;
         // SAFETY: This is the UI thread. WebKit does not keep the delegate, and
         // `Drop` ends the watch before it goes away.
@@ -424,6 +431,7 @@ impl Loads {
                 trust,
                 reporter: reporter.clone(),
                 panels,
+                wishes,
                 before: view.navigationDelegate(),
                 followed: Cell::new(false),
                 current: Cell::new(ptr::null()),
@@ -459,5 +467,6 @@ impl Drop for Loads {
             }
             self.view.setNavigationDelegate(None);
         }
+        self.watcher.ivars().wishes.detach(&self.view);
     }
 }

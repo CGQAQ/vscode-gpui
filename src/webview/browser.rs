@@ -90,6 +90,10 @@ pub enum Ask {
     Permission(Request),
     Message(Message),
     SignIn(SignIn),
+    Notify(Notice),
+    /// The page takes the notification with this name back.
+    Unnotify(String),
+    Paste(Paste),
     Download(Download),
     /// A download came to its end, or broke off.
     Downloaded {
@@ -240,7 +244,7 @@ impl Storage {
 pub struct Start<'a> {
     pub url: &'a str,
     pub agent: Option<String>,
-    /// What sites may do. The web views of the system know it themselves.
+    /// What sites may do. The web view of Windows knows it itself.
     pub rights: Vec<((String, Right), bool)>,
 }
 
@@ -576,7 +580,10 @@ mod native {
             let loads = {
                 let page = view.webview().into_super();
                 inspector::allow(&page);
-                webkit::Loads::new(page, files.clone(), trust, reporter)?
+                let known = start.rights.into_iter();
+                (storage.store.rights.borrow_mut()).extend(known);
+                let rights = &storage.store.rights;
+                webkit::Loads::new(page, files.clone(), trust, rights, reporter)?
             };
             let browser = Self {
                 surface,
@@ -876,7 +883,7 @@ mod native {
             #[cfg(windows)]
             let _ = edge::set_right(&self.view.webview(), origin, right, decision);
             #[cfg(target_os = "macos")]
-            let _ = (origin, right, decision);
+            self.storage.store.set_right(origin, right, decision);
         }
         pub fn set_zoom(&self, zoom: f64) {
             self.zoom.set((zoom, self.zoom.get().1));

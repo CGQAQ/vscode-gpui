@@ -1,7 +1,7 @@
 //! What a page of a browser tab asks people: rights, messages, and names with
 //! passwords. The browser itself has no window for that.
 use super::{
-    super::super::asks::{Message, Request, SignIn, Speech, Verdict},
+    super::super::asks::{End, Message, Notice, Request, SignIn, Speech},
     *,
 };
 
@@ -111,17 +111,25 @@ impl Page {
                 };
                 let page = Rc::downgrade(self);
                 let request = Request::new(site.clone(), right, move |verdict| {
-                    let decision = match verdict {
-                        Verdict::Allow | Verdict::Once(true) => Some(true),
-                        Verdict::Block => Some(false),
-                        Verdict::Once(false) => None,
-                    };
+                    let decision = verdict.decision();
                     if let Some(page) = page.upgrade() {
                         page.set_right(&site, right, decision);
                     }
-                    answer(true.into());
+                    answer(json!(decision));
                 });
                 tab.reporter.ask(Ask::Permission(request));
+            }
+            Some("notify") => {
+                let Some(site) = site else {
+                    return answer(json!(End::Error));
+                };
+                let notice = Notice::new(site, wish, move |end| answer(json!(end)));
+                tab.reporter.ask(Ask::Notify(notice));
+            }
+            Some("unnotify") => {
+                let key = wish["key"].as_str().unwrap_or_default().to_owned();
+                tab.reporter.ask(Ask::Unnotify(key));
+                answer(Value::Null);
             }
             Some("copy") => {
                 let text = |key: &str| wish[key].as_str();

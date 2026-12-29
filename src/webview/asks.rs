@@ -1,5 +1,6 @@
 //! What a page wants that needs a yes: to use a device of the computer, or to
 //! save a file. A question that nobody answers is a no.
+use serde_json::Value;
 use std::path::{Path, PathBuf};
 
 /// What a site can be allowed to use.
@@ -28,14 +29,10 @@ impl Right {
 
     /// What the pages of this system can ask for.
     pub fn offered() -> impl Iterator<Item = Self> {
-        let drawn = super::draws();
+        let moves = cfg!(windows) || super::draws();
         let all = Self::ALL.into_iter();
-        all.filter(move |right| match right {
-            Self::Camera | Self::Microphone => true,
-            // A browser without a window shows none.
-            Self::Notifications => cfg!(windows) && !drawn,
-            _ => cfg!(windows) || drawn,
-        })
+        // WebKit has no sensors on a computer.
+        all.filter(move |right| moves || *right != Self::Sensors)
     }
 
     /// Sites have it as long as nobody takes it away.
@@ -50,6 +47,17 @@ pub enum Verdict {
     Block,
     /// Yes or no, but only this time.
     Once(bool),
+}
+
+impl Verdict {
+    /// What a page hears of it. After a no for once it may ask again.
+    pub fn decision(self) -> Option<bool> {
+        match self {
+            Self::Allow | Self::Once(true) => Some(true),
+            Self::Block => Some(false),
+            Self::Once(false) => None,
+        }
+    }
 }
 
 /// What rights belong to: a site, or a single file.
@@ -93,6 +101,88 @@ impl Drop for Request {
     fn drop(&mut self) {
         if let Some(answer) = self.answer.take() {
             answer(Verdict::Once(false));
+        }
+    }
+}
+
+/// The text of the clipboard, for a site that may read it.
+pub struct Paste {
+    pub origin: String,
+    answer: Option<Box<dyn FnOnce(Option<String>)>>,
+}
+
+impl Paste {
+    pub fn new(origin: String, answer: impl FnOnce(Option<String>) + 'static) -> Self {
+        Self {
+            origin,
+            answer: Some(Box::new(answer)),
+        }
+    }
+
+    /// Nothing is a no.
+    pub fn answer(mut self, text: Option<String>) {
+        if let Some(answer) = self.answer.take() {
+            answer(text);
+        }
+    }
+}
+
+impl Drop for Paste {
+    fn drop(&mut self) {
+        if let Some(answer) = self.answer.take() {
+            answer(None);
+        }
+    }
+}
+
+/// How a notification went away.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum End {
+    Click,
+    Close,
+    /// The site may not show one.
+    Error,
+}
+
+/// A notification of a site.
+pub struct Notice {
+    pub origin: String,
+    /// The next one with the same name takes its place.
+    pub key: String,
+    pub title: String,
+    pub text: String,
+    answer: Option<Box<dyn FnOnce(End)>>,
+}
+
+impl Notice {
+    /// From what a script of the page wants.
+    pub fn new(origin: String, wish: &Value, answer: impl FnOnce(End) + 'static) -> Self {
+        let text = |name: &str, most: usize| {
+            let text = wish[name].as_str().unwrap_or_default();
+            let hidden = |c: &char| c.is_control() && *c != '\n';
+            text.chars().filter(|c| !hidden(c)).take(most).collect()
+        };
+        Self {
+            origin,
+            key: text("key", 100),
+            title: text("title", 200),
+            text: text("body", 1000),
+            answer: Some(Box::new(answer)),
+        }
+    }
+
+    pub fn answer(mut self, end: End) {
+        if let Some(answer) = self.answer.take() {
+            answer(end);
+        }
+    }
+}
+
+impl Drop for Notice {
+    fn drop(&mut self) {
+        if let Some(answer) = self.answer.take() {
+            answer(End::Close);
         }
     }
 }
@@ -238,6 +328,7 @@ impl SignIn {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
     use std::{cell::RefCell, rc::Rc};
 
     #[test]
@@ -285,6 +376,19 @@ mod tests {
             *heard.borrow(),
             [Verdict::Allow, Verdict::Block, Verdict::Once(false)]
         );
+        let ends = Rc::new(RefCell::new(vec![]));
+        let show = || {
+            let ends = ends.clone();
+            let wish = json!({"key": "n1", "title": "a\u{7}b", "body": "c\nd".repeat(1000)});
+            Notice::new("http://a.test".into(), &wish, move |end| {
+                ends.borrow_mut().push(end);
+            })
+        };
+        let notice = show();
+        assert_eq!((&*notice.title, notice.text.len()), ("ab", 1000));
+        notice.answer(End::Click);
+        drop(show());
+        assert_eq!(*ends.borrow(), [End::Click, End::Close]);
         let saved = Rc::new(RefCell::new(vec![]));
         let offer = || {
             let saved = saved.clone();

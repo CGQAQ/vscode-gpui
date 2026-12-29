@@ -1,5 +1,14 @@
 # Milestones
 
+## 0.876.0
+
+Sites in browser tabs can use more, if you allow it.
+
+- On macOS a page can ask for [your location and the clipboard](docs/browser.md#permissions), and show notifications. Until now WebKit refused all three without a word.
+- On Linux a page can show notifications, too.
+- A notification says which site it comes from, and a click on it shows the tab again.
+- We could not try this on a Mac yet.
+
 ## 0.875.0
 
 Write Markdown in its finished form, with the [Markdown Editor](docs/markdown.md#write-in-the-finished-page) of VS Code.

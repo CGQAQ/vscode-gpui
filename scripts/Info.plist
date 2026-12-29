@@ -59,9 +59,9 @@
     <key>CFBundleInfoDictionaryVersion</key>
     <string>6.0</string>
     <key>CFBundleShortVersionString</key>
-    <string>0.875.0</string>
+    <string>0.876.0</string>
     <key>CFBundleVersion</key>
-    <string>0.875.0</string>
+    <string>0.876.0</string>
     <key>NSHighResolutionCapable</key>
     <true/>
     <key>NSAppTransportSecurity</key>
@@ -77,6 +77,10 @@
     <string>A program in Code GPUI wants to control another application.</string>
     <key>NSCameraUsageDescription</key>
     <string>A web page in a browser tab can use your camera after you allow it for its site.</string>
+    <key>NSLocationUsageDescription</key>
+    <string>A web page in a browser tab can use your location after you allow it for its site.</string>
+    <key>NSLocationWhenInUseUsageDescription</key>
+    <string>A web page in a browser tab can use your location after you allow it for its site.</string>
     <key>NSMicrophoneUsageDescription</key>
     <string>A speech extension may use your microphone for dictation or keyword recognition when you start a listening session. A web page in a browser tab can use it after you allow it for its site.</string>
     <key>NSPrincipalClass</key>

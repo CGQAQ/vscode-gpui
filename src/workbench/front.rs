@@ -1,7 +1,7 @@
 //! Brings a window to the front.
 mod alert;
 use crate::workbench::services;
-pub(in crate::workbench) use alert::alert;
+pub(in crate::workbench) use alert::{alert, hide, notify};
 use gpui::{App, Window};
 
 /// GPUI presses Alt for this, because Windows then lets every program do it.

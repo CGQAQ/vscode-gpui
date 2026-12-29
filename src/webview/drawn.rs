@@ -486,7 +486,7 @@ impl Page {
             }
             Role::Tab(tab) => {
                 tell("Runtime.addBinding", json!({"name": "gpuiAsk"}));
-                let site = include_str!("drawn/site.js").trim_end();
+                let site = include_str!("site.js").trim_end();
                 if let Some(agent) = tab.agent() {
                     tell("Emulation.setUserAgentOverride", agent);
                 }
