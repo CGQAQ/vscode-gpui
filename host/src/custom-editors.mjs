@@ -15,7 +15,7 @@ import { say } from './words.mjs';
 import { containingFolder } from './workspace.mjs';
 import { localBackup, registerBackupWriter, retireRestored } from './custom-backups.mjs';
 import { createCustomNavigation } from './custom-navigation.mjs';
-import { createCustomComparisons } from './custom-comparisons.mjs';
+import { compares, createCustomComparisons } from './custom-comparisons.mjs';
 
 function fileStamp(path) {
   const info = statSync(path, { bigint: true });
@@ -245,7 +245,7 @@ export function editorTypes(contributions, notebooks) {
   ].filter(editor => editor.include.length);
 }
 
-export function createCustomEditors({ ext, activate, request, send, docs, panels, contributions, folders, storage, notebooks, settings, files, enabled }) {
+export function createCustomEditors({ ext, activate, request, send, docs, panels, contributions, folders, storage, notebooks, settings, files, enabled, configuration }) {
   const api = ext.ExtHostCustomEditors;
   const navigation = createCustomNavigation({ api, docs, panels, send });
   const providers = new Map();
@@ -636,7 +636,7 @@ export function createCustomEditors({ ext, activate, request, send, docs, panels
   const focused = () => pageOwner(panels.focused());
   return {
     offered,
-    compare: createCustomComparisons({ api, activate, docs, panels, providers, send, enter, start, leave }),
+    comparisons: createCustomComparisons({ api, activate, configuration, docs, panels, providers, send, enter, start, leave }),
     open, reopen, restore, moved, saveTarget, usual,
     navigation: navigation.navigate, invalidate: navigation.invalidate,
     symbolTarget: navigation.symbolTarget, shutdown: navigation.shutdown,
@@ -652,10 +652,10 @@ export function createCustomEditors({ ext, activate, request, send, docs, panels
     },
     service: {
       $registerTextEditorProvider(extension, viewType, options, capabilities) {
-        providers.set(viewType, { binary: false, options, owner: extension.id.value, navigation: !!capabilities?.supportsNavigation });
+        providers.set(viewType, { binary: false, options, owner: extension.id.value, navigation: !!capabilities?.supportsNavigation, compares: compares(capabilities) });
       },
       $registerCustomEditorProvider(extension, viewType, options, capabilities, supportsMultipleEditorsPerDocument) {
-        providers.set(viewType, { binary: true, single: !supportsMultipleEditorsPerDocument, options, owner: extension.id.value });
+        providers.set(viewType, { binary: true, single: !supportsMultipleEditorsPerDocument, options, owner: extension.id.value, compares: compares(capabilities) });
       },
       $unregisterEditorProvider(viewType) {
         providers.delete(viewType);

@@ -1,5 +1,13 @@
 # Milestones
 
+## 0.873.0
+
+[Previews of Markdown](docs/markdown.md#compare-previews) mark what has changed when you compare two versions of a file.
+
+- Until now both versions stood next to each other as if they had nothing to do with each other. Now each one knows the other: new, changed and removed parts have a color.
+- Set `diffEditor.renderSideBySide` to `false` to have one page with the changes in place of two. The open comparison changes with the setting.
+- Other extensions can do the same with their own editors.
+
 ## 0.872.0
 
 On macOS, pages of extensions can show other pages inside of them.

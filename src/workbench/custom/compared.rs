@@ -44,6 +44,8 @@ enum Seat {
     Waiting,
     /// The id of the page.
     Page(String),
+    /// The page of the other side shows this one, too.
+    Inside,
     Failed(String),
 }
 
@@ -393,6 +395,7 @@ impl Workbench {
             return self.send(json!({"type":"dispose","id":id}));
         };
         let text = self.index(&page.path).and_then(|ix| self.tabs[ix].doc());
+        let whole = place.whole;
         let mut seat = Seat::Page(id.clone());
         let own = self.tabs.len();
         if custom.binary || page.file().is_none() {
@@ -428,6 +431,10 @@ impl Workbench {
         }
         if let Some(pages) = self.tabs[ix].pages_mut() {
             pages.seats[side] = seat;
+            if whole {
+                pages.seats[1 - side] = Seat::Inside;
+                pages.used.set(side);
+            }
         }
         if self.tabs.len() > own {
             self.groups.put_side(own, ix, side == 1);
@@ -450,7 +457,7 @@ impl Workbench {
     pub(in crate::workbench) fn compared_failed(
         &mut self,
         tab: &str,
-        side: usize,
+        (side, whole): (usize, bool),
         error: String,
         w: &mut Window,
         cx: &mut Context<Self>,
@@ -466,8 +473,38 @@ impl Workbench {
         let pages = place(self).and_then(|ix| self.tabs[ix].pages_mut());
         if let Some(pages) = pages {
             pages.seats[side] = Seat::Failed(error);
+            if whole {
+                pages.seats[1 - side] = Seat::Inside;
+            }
         }
         cx.notify();
+    }
+
+    /// The pages of a comparison go, and the extension makes others.
+    pub(in crate::workbench) fn pages_again(
+        &mut self,
+        tab: &str,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let pair = self.tabs.iter().find(|other| other.tab_id() == tab);
+        let Some(Tab::Images(pair)) = pair.filter(|tab| tab.pages().is_some()) else {
+            return;
+        };
+        self.renew_pages(pair.id, w, cx);
+        self.ask_for_pages(tab.to_owned(), w, cx);
+        cx.notify();
+    }
+
+    /// The pages of a comparison go, and its sides wait for others.
+    fn renew_pages(&mut self, id: u64, w: &mut Window, cx: &mut Context<Self>) {
+        self.release_pages(id, w, cx);
+        let pair = self.pair_index(id).and_then(|ix| self.tabs[ix].pages_mut());
+        for seat in pair.into_iter().flat_map(|pages| &mut pages.seats) {
+            if !matches!(seat, Seat::Missing) {
+                *seat = Seat::Waiting;
+            }
+        }
     }
 
     /// A page leaves its comparison. Text that is not saved gets a tab of its own.
@@ -537,13 +574,7 @@ impl Workbench {
             _ => None,
         });
         for id in pairs.collect::<Vec<_>>() {
-            self.release_pages(id, w, cx);
-            let pair = self.pair_index(id).and_then(|ix| self.tabs[ix].pages_mut());
-            for seat in pair.into_iter().flat_map(|pages| &mut pages.seats) {
-                if !matches!(seat, Seat::Missing) {
-                    *seat = Seat::Waiting;
-                }
-            }
+            self.renew_pages(id, w, cx);
         }
     }
 
@@ -593,7 +624,7 @@ impl Workbench {
         };
         [0, 1].map(|side| {
             Some(match &pages.seats[side] {
-                Seat::Missing => return None,
+                Seat::Missing | Seat::Inside => return None,
                 Seat::Waiting => div().size_full().into_any_element(),
                 Seat::Failed(error) => {
                     let text = format!("An error occurred while loading view: {}", pages.view_type);

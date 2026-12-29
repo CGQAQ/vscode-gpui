@@ -154,6 +154,7 @@ Some extensions have an editor of their own for a kind of file. If the extension
 - **Ctrl+S** saves the file on the right, whichever side you used last. The tab has a dot until then.
 - You can change what the old side shows if the extension lets you, but this is not saved.
 - If the extension can't show a version, its side says why.
+- An extension can also show both versions together, such as the [preview of Markdown](markdown.md#compare-previews) does. If it can do that in one page and in two, `diffEditor.renderSideBySide` decides, as for texts.
 - The comparison can move to [another window](editor-windows.md), and it opens again after a restart.
 
 `workbench.diffEditorAssociations` chooses another editor. The longest pattern that fits counts, and `default` compares the texts:

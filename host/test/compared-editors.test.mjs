@@ -125,6 +125,28 @@ test('a side that cannot be shown says why, and the other one stays', async t =>
   await h.stop();
 });
 
+test('an extension can show both versions in one page or in two', async t => {
+  const { h, path, modified } = await setup(t, 'a.both', 'new', { 'diffEditor.renderSideBySide': false });
+  const before = join(path, '..', 'b.both');
+  writeFileSync(before, 'old');
+  const event = { type: 'compareCustom', id: 'pair', viewType: 'sheets.both', original: fileUri(before), modified };
+  layout(h, { id: 'pair', kind: 'images', title: 'Pair', original: event.original, modified });
+  h.send(event);
+  const whole = await h.next('panel');
+  assert.deepEqual([whole.custom.path, whole.custom.compared], [path, { tab: 'pair', side: 1, whole: true }]);
+  assert.equal(await shows(h, whole), 'old → new');
+  assert.deepEqual((await state(h)).texts.sort(), [modified, event.original]);
+  // The setting asks for two pages, and the window closes the one that is there.
+  h.command('sheets.columns');
+  assert.equal((await h.next('compareAgain')).id, 'pair');
+  h.send({ type: 'dispose', id: whole.id });
+  h.send(event);
+  const pages = [await h.next('panel'), await h.next('panel')];
+  assert.deepEqual(pages.map(({ custom }) => custom.compared), [{ tab: 'pair', side: 0 }, { tab: 'pair', side: 1 }]);
+  assert.deepEqual([await shows(h, pages[0]), await shows(h, pages[1])], ['original old', 'modified new']);
+  await h.stop();
+});
+
 test('settings choose the editor of comparisons', async t => {
   const { h, path } = await setup(t, 'a.sheet', 'new', {
     'workbench.diffEditorAssociations': { '*.big.sheet': 'default', '*': 'sheets.none', '*.one': 'sheets.grid' },

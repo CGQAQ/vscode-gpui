@@ -1430,6 +1430,9 @@ pub struct ComparedSide {
     pub tab: String,
     /// 0 for the original file, and 1 for the modified one.
     pub side: usize,
+    /// The page shows both files.
+    #[serde(default)]
+    pub whole: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, serde::Serialize, Deserialize)]
@@ -2192,11 +2195,18 @@ pub enum Event {
     Diff(Box<Diff>),
     ImageDiff(Box<ImageDiff>),
     CustomDiff(Box<CustomDiff>),
-    /// The page for a side of a comparison did not open.
+    /// The page for a side of a comparison did not open. `whole` says that it
+    /// would have shown both sides.
     ComparedPage {
         id: String,
         side: usize,
+        #[serde(default)]
+        whole: bool,
         error: String,
+    },
+    /// The extension shows a comparison in one page now, or in two.
+    CompareAgain {
+        id: String,
     },
     MultiDiff(Box<MultiDiff>),
     MultiDiffText(Box<MultiDiffText>),

@@ -12,6 +12,9 @@ const life = 3 * 60_000, most = 50;
 // `far` finds the way to a file of another computer, and to nothing else.
 export function createQuietDocuments({ known, shown, add, update, announce, language, encodingAt, usualCrlf, inWorkspace, log, far = () => {} }) {
   const held = new Map(), opening = new Map();
+  // How many comparisons need a file whose text no editor shows.
+  const wanted = new Map();
+  const stays = path => wanted.has(path) || shown(path);
 
   async function bytesOf(path) {
     const there = far(path);
@@ -52,7 +55,7 @@ export function createQuietDocuments({ known, shown, add, update, announce, lang
   function release(path) {
     const entry = held.get(path);
     // An editor beside those of the tabs still has it.
-    if (entry && shown(path)) return entry.timer = later(path);
+    if (entry && stays(path)) return entry.timer = later(path);
     if (take(path)) announce({ removedDocuments: [uriOf(path)] }).catch(log);
   }
 
@@ -71,7 +74,7 @@ export function createQuietDocuments({ known, shown, add, update, announce, lang
       entry.leave = () => unwatchFile(path, changed);
     }
     held.set(path, entry);
-    const oldest = held.size > most && [...held.keys()].find(path => !shown(path));
+    const oldest = held.size > most && [...held.keys()].find(path => !stays(path));
     if (oldest) release(oldest);
   }
 
@@ -93,6 +96,20 @@ export function createQuietDocuments({ known, shown, add, update, announce, lang
     return opening.get(path);
   }
 
+  /** Keep the text of a file until the returned function runs. */
+  async function hold(path) {
+    await open(path);
+    wanted.set(path, (wanted.get(path) ?? 0) + 1);
+    let isHeld = true;
+    return () => {
+      if (!isHeld) return;
+      isHeld = false;
+      const left = wanted.get(path) - 1;
+      if (left) wanted.set(path, left);
+      else wanted.delete(path);
+    };
+  }
+
   // A deleted file keeps its last text until the document goes.
   async function refresh(path) {
     const entry = held.get(path);
@@ -112,7 +129,7 @@ export function createQuietDocuments({ known, shown, add, update, announce, lang
   }
 
   return {
-    open, take, refresh, setLanguage, get: path => held.get(path)?.doc,
+    open, hold, take, refresh, setLanguage, get: path => held.get(path)?.doc,
     changed: paths => Promise.all(paths.filter(path => held.has(path)).map(refresh)),
   };
 }

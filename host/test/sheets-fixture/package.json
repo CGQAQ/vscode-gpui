@@ -6,16 +6,20 @@
   "engines": { "vscode": "^1.100.0" },
   "main": "./extension.cjs",
   "activationEvents": ["onFileSystem:past"],
+  "enabledApiProposals": ["customEditorDiffs"],
   "contributes": {
     "customEditors": [
       { "viewType": "sheets.text", "displayName": "Sheet", "selector": [{ "filenamePattern": "*.sheet" }],
         "priority": { "textEditor": "default", "diffEditor": "default" } },
       { "viewType": "sheets.grid", "displayName": "Grid", "selector": [{ "filenamePattern": "*.grid" }] },
       { "viewType": "sheets.broken", "displayName": "Broken", "selector": [{ "filenamePattern": "*.broken" }],
+        "priority": { "diffEditor": "default" } },
+      { "viewType": "sheets.both", "displayName": "Both", "selector": [{ "filenamePattern": "*.both" }],
         "priority": { "diffEditor": "default" } }
     ],
     "commands": [
       { "command": "sheets.add", "title": "Sheets: Add a Square" },
+      { "command": "sheets.columns", "title": "Sheets: Compare in Two Pages" },
       { "command": "sheets.state", "title": "Sheets: Show the State" }
     ]
   }

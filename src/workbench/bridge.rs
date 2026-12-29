@@ -635,9 +635,10 @@ impl Workbench {
             Event::Diff(request) => self.open_diff(*request, window, cx),
             Event::ImageDiff(request) => self.open_image_diff(*request, window, cx),
             Event::CustomDiff(request) => self.open_custom_diff(*request, window, cx),
-            Event::ComparedPage { id, side, error } => {
-                self.compared_failed(&id, side, error, window, cx)
+            Event::ComparedPage { id, side, whole, error } => {
+                self.compared_failed(&id, (side, whole), error, window, cx)
             }
+            Event::CompareAgain { id } => self.pages_again(&id, window, cx),
             Event::MultiDiff(request) => self.open_multi_diff(*request, window, cx),
             Event::MultiDiffText(texts) => self.multi_diff_text(*texts, cx),
             Event::MultiDiffFiles { source, files } => self.multi_diff_files(&source, files, cx),

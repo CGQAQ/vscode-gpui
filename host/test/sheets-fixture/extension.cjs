@@ -79,6 +79,27 @@ exports.activate = context => {
     },
   };
 
+  // It shows both versions itself, in one page or in two.
+  const both = {
+    ...sheet,
+    resolveCustomTextEditorInlineDiff({ original, modified }, panel) {
+      const update = show(panel, modified.uri, undefined, () => {
+        const texts = [original, modified].map(document => document.getText());
+        return { title: texts.join(' → '), colors: [...texts.join('')].map(letter => letter.charCodeAt(0)) };
+      });
+      const heard = workspace.onDidChangeTextDocument(event => { if ([original, modified].includes(event.document)) update(); });
+      panel.onDidDispose(() => heard.dispose());
+    },
+    resolveCustomTextEditorSideBySideDiff(documents, panels) {
+      for (const side of ['original', 'modified']) {
+        show(panels[side], documents[side].uri, undefined, () => {
+          const text = documents[side].getText();
+          return { title: side + ' ' + text, colors: [...text].map(letter => letter.charCodeAt(0)) };
+        });
+      }
+    },
+  };
+
   const several = { supportsMultipleEditorsPerDocument: true, webviewOptions: { retainContextWhenHidden: true } };
   context.subscriptions.push(
     workspace.registerFileSystemProvider('past', {
@@ -89,8 +110,10 @@ exports.activate = context => {
     }, { isReadonly: true }),
     window.registerCustomEditorProvider('sheets.text', sheet, several),
     window.registerCustomEditorProvider('sheets.grid', grid, several),
+    window.registerCustomEditorProvider('sheets.both', both, several),
     window.registerCustomEditorProvider('sheets.broken', { resolveCustomTextEditor() { throw new Error('This sheet is broken'); } }),
     commands.registerCommand('sheets.add', side => [...pages.values()].findLast(({ uri }) => (uri.scheme === 'file') === (side !== 'old'))?.add()),
+    commands.registerCommand('sheets.columns', () => workspace.getConfiguration('diffEditor').update('renderSideBySide', true, true)),
     commands.registerCommand('sheets.state', () => window.showInformationMessage(JSON.stringify({
       pages: [...pages].map(([{ active, visible, viewColumn }, { uri }]) => [uri.toString(), visible, active, viewColumn]),
       texts: workspace.textDocuments.map(({ uri }) => uri.toString()), gone,

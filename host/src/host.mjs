@@ -322,7 +322,7 @@ const custom = createCustomEditors({
   storage: URI.joinPath(init.environment.workspaceStorageHome, init.workspace.id).fsPath,
   notebooks: { typesOf: path => notebooks.typesOf(path), typeOf: path => notebooks.typeOf(path), open: (...args) => notebooks.openFile(...args) },
   settings: () => configuration.defaults.merge(configuration.userLocal, configuration.workspace), files: () => docs.services.MainThreadFileSystem,
-  enabled: when => menus.taskEnabled(when),
+  enabled: when => menus.taskEnabled(when), configuration: () => configuration,
 });
 let toldTypes;
 function tellEditorTypes() {
@@ -1080,6 +1080,7 @@ settings.start(ext.ExtHostConfiguration, () => {
   dataChannels.refresh();
   notebooks.settingsChanged();
   tunnels.settingsChanged();
+  custom.comparisons.settingsChanged();
   if (gate.isOpen('MainThreadDebugService')) debug.settingsChanged();
   terminals.refreshCompletions();
   menus.refresh();
@@ -1265,6 +1266,7 @@ const events = {
     multiDiff.attach(event.tabs);
     await tabs.sync(event);
     await diff.sync(event, multiDiff.listed());
+    custom.comparisons.sync(event.tabs);
     scm.lists.follow(event.tabs);
     await notebooks.syncEditors(event);
   },
@@ -1317,7 +1319,7 @@ const events = {
     send({ type: 'guessedEncoding', path, encoding: await encodings.guess(path).catch(() => undefined) });
   },
   customMoved(event) { custom.moved(event); },
-  compareCustom(event) { dispatch(custom.compare(event)); },
+  compareCustom(event) { dispatch(custom.comparisons.compare(event)); },
   // Another editor for a comparison that only an extension can read.
   compareAs({ original, modified, title, viewType, insteadOf }) {
     dispatch(diff.show([URI.parse(original, true), URI.parse(modified, true), title], undefined, { viewType, insteadOf }));

@@ -16,6 +16,16 @@ The preview follows the file while you type, before you save. It shows the file 
 
 Scroll the editor and the preview scrolls with it, and the other way round. A bar marks the block at the cursor if you turn on `markdown.preview.markEditorSelection`.
 
+### Compare previews
+
+To see the changes of a file in its finished page, open the comparison of the file, run **Reopen Editor With…** and choose **Markdown Preview**. What was added or changed has a color, and in two pages also what was removed. Set `diffEditor.renderSideBySide` to `false` to see only the page of the new version.
+
+To compare all Markdown files like this, name the preview in your settings:
+
+```json
+"workbench.diffEditorAssociations": { "*.md": "vscode.markdown.preview.editor" }
+```
+
 ## Links and images
 
 A click on a link to a heading scrolls to it. A link to another Markdown file opens in the same preview. Other files open in an editor. A link to a website opens in your browser. If you don't trust the folder, a [question](links.md) comes first.
