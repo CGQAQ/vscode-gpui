@@ -1,6 +1,6 @@
 # Code GPUI roadmap
 
-**Current release** [0.883.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.884.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 This page says [what works and what is missing](#what-works-today), and [what nobody has seen working yet](#behavior-still-to-verify).
 
@@ -58,6 +58,7 @@ What comes first is at the top.
 
 ## Recent milestones
 
+- [x] **0.884** · [Changed settings](docs/settings.md) reach extensions at once.
 - [x] **0.883** · Repairs after a full test, such as undo in the [Markdown Editor](docs/markdown.md#write-in-the-finished-page).
 - [x] **0.882** · Git's texts in the [language of a pack](docs/display-language.md).
 - [x] **0.881** · Debug the [pages of an extension](docs/extension-development.md#debug-its-pages) that you develop.

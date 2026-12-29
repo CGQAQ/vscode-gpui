@@ -21,6 +21,8 @@ test('JSONC settings, configuration events, external updates and workspace file 
         const problem = await config.update('value', value, false).then(() => undefined, error => error.message);
         await window.showInformationMessage(JSON.stringify([workspace.getConfiguration('demo').get('value'), problem]));
       });
+      commands.registerCommand('demo.value', () =>
+        window.showInformationMessage(String(workspace.getConfiguration('demo').get('value'))));
       commands.registerCommand('demo.settings', async () => {
       const message = value => window.showInformationMessage(JSON.stringify(value));
       const config = () => workspace.getConfiguration('demo');
@@ -54,6 +56,11 @@ test('JSONC settings, configuration events, external updates and workspace file 
   assert.match(readFileSync(settings, 'utf8'), /keep me/);
   writeFileSync(settings, '{"demo.value":4}');
   assert.equal(await h.message(), 4);
+  // What the window writes counts for the very next command.
+  writeFileSync(settings, '{"demo.value":5}');
+  h.send({ type: 'settingsWritten' });
+  h.command('demo.value');
+  assert.equal(await h.message(), 5);
   const path = join(p.root, 'test.watch');
   writeFileSync(path, 'new');
   assert.equal(await h.message(), 'created');
@@ -77,5 +84,8 @@ test('JSONC settings, configuration events, external updates and workspace file 
   assert.equal(value, 4);
   assert.match(problem, /Please open it to correct errors/);
   assert.equal(readFileSync(settings, 'utf8'), wrong);
+  h.send({ type: 'settingsWritten' });
+  h.command('demo.value');
+  assert.equal(await h.message(), 4);
   await h.stop(/Error: (Invalid JSONC object|Unable to write)/g);
 });

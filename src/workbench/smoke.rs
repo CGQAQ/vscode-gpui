@@ -9125,8 +9125,9 @@ async fn exercise(
                     .update_in(cx, |app, w, cx| app.command(&Cmd(id), w, cx))
                     .unwrap();
             };
+            // A second program with the same name has a number behind it.
             let paused = |app: &Workbench, name: &str, value: &str| {
-                app.debug.name == name
+                app.debug.name.starts_with(name)
                     && app.debug.status == host::debug::Status::Paused
                     && app.debug.variables.get(&1).is_some_and(|items| {
                         items.iter().any(|v| v.name == "count" && v.value == value)
@@ -9178,9 +9179,11 @@ async fn exercise(
                 .iter()
                 .any(|c| c.title == "Start Another Instance"));
             key(cx, "enter");
+            // Of two programs that start together, the one that stops first is
+            // selected.
             wait_for!(|app: &Workbench, _: &App| app.debug.sessions.len() == 3
                 && app.debug.show_stop_group()
-                && paused(app, "Debug Counter", "0")
+                && (paused(app, "Debug Counter", "0") || paused(app, "Counter from ten", "10"))
                 && app
                     .debug
                     .sessions

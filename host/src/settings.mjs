@@ -465,5 +465,19 @@ export function createSettings(workspace, dataDir, defaults, { scopeOf, exists, 
       far.follow(again);
     },
     refreshUser: () => refresh('userLocal'),
+    /** The window has written settings. The files are only looked at from time to time. */
+    async reread() {
+      const before = snapshot();
+      const strict = path => {
+        const { raw, error } = readable(path);
+        if (error) throw error;
+        return raw;
+      };
+      for (const scope of paths.keys()) {
+        if (scope === 'application' || far?.has(scope)) continue;
+        try { load(scope, strict); } catch { /* It is reported when somebody looks at the file. */ }
+      }
+      await publish([...snapshot()].map(([scope, raw]) => [before.get(scope), raw]));
+    },
   };
 }

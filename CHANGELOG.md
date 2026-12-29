@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.884.0
+
+- Extensions hear of a [changed setting](docs/settings.md) at once, so the next command already works with it. Before, it took them up to half a second.
+
 ## 0.883.0
 
 Repairs after a full test of everything, for which we also ran VS Code's own tests of the Markdown Editor.

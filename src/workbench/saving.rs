@@ -253,6 +253,8 @@ impl Workbench {
         self.saves.settings += 1;
         self.follow_policies();
         self.send_settings(cx);
+        // What comes next can already depend on them.
+        self.send(json!({"type":"settingsWritten"}));
         self.follow_allowed(cx);
         if self.developer.is_plain() {
             self.settings.user = json!({});

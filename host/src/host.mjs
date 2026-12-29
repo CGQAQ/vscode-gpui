@@ -1219,6 +1219,7 @@ const events = {
   addExtensions(event) {
     dispatch(addExtensions(event).catch(error => send({ type: 'extensionsRefused', reason: error.message })));
   },
+  settingsWritten() { dispatch(settings.reread()); },
   resolveAuthority(event) { dispatch(authority.resolve(event)); },
   there(event) {
     if (!there) return;
