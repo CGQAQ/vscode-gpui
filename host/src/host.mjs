@@ -313,7 +313,7 @@ const fileDecorations = createFileDecorations({ ext, send, report });
 const tabs = createTabs({ ext, request });
 // The file of the active editor of any kind, for variables, tasks and terminals.
 const activeFile = () => tabs.front() ? tabs.activeFile() : isElsewhere ? docs.activeDocument()?.path : docs.activeFile();
-const browsers = createBrowserTabs({ ext, request });
+const browsers = createBrowserTabs({ ext, request, send });
 const diff = createDiff({ docs, request, configuration, editors: customEditors });
 const multiDiff = createMultiDiff({ diff, docs, send, request });
 
@@ -1227,7 +1227,7 @@ const events = {
   },
   portPrinted({ host, port }) { if (isThere) dispatch(tunnels.printed({ host, port })); },
   provided(event) { dispatch(mounts.ask(event)); },
-  browserTabs: browsers.sync,
+  browserTabs: browsers.sync, browserTools: browsers.toolsSaid,
   power: power.changed,
   metered: metered.changed,
   policies: settings.setPolicies,

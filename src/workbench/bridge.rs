@@ -456,6 +456,7 @@ impl Workbench {
         self.outline.disconnect();
         self.crumbs.disconnect();
         self.host = None;
+        self.end_tools();
         self.forget_offers(window, cx);
         self.end_searches();
         self.accounts.now = Default::default();
@@ -623,6 +624,7 @@ impl Workbench {
             Event::GitThere(news) => self.hear_git_there(news, window, cx),
             Event::RequestTrust => self.ask_for_trust(window, cx),
             Event::BrowserTab(request) => self.handle_browser(request,window,cx),
+            Event::BrowserTools { line, message } => self.use_tools(line, message),
             Event::ReviewComments(data) => self.receive_comments(*data, window, cx),
             Event::EditorInset(request) => self.handle_inset(*request, window, cx)?,
             Event::ReviewSubmitted {token} => self.review_submitted(token, window, cx),

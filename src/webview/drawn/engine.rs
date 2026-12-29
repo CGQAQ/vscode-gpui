@@ -6,6 +6,7 @@ use super::{
     installed,
     program::{self, Heard, Home, Program, Wire},
 };
+use crate::webview::tools::{Lines, Reply, Route};
 use anyhow::{Context as _, Result};
 use futures_channel::oneshot;
 use gpui::App;
@@ -30,6 +31,8 @@ pub(super) struct Engine {
     waits: RefCell<HashMap<u64, (Option<String>, Answer)>>,
     /// The pages by the names of their connections. One page can have several.
     pages: RefCell<HashMap<String, Weak<Page>>>,
+    /// The developer tools for others, by the names of their connections.
+    lines: Lines,
     /// The windows that the app made, and not a page.
     known: RefCell<HashSet<String>>,
     gone: Cell<bool>,
@@ -83,6 +86,7 @@ impl Engine {
             home: home.clone(),
             waits: RefCell::default(),
             pages: RefCell::default(),
+            lines: Lines::default(),
             known: RefCell::default(),
             gone: Cell::new(false),
             program: RefCell::new(Some(program)),
@@ -209,10 +213,13 @@ impl Engine {
             }
             return;
         }
-        let params = message["params"].take();
+        let mut params = message["params"].take();
         let method = text(&message["method"]);
         match (message["sessionId"].as_str(), method) {
             (Some(session), _) => {
+                if self.lines.hear(session, method, &mut params) {
+                    return;
+                }
                 let page = self.pages.borrow().get(session).and_then(Weak::upgrade);
                 if let Some(page) = page {
                     page.hear(session, method, params, cx);
@@ -294,5 +301,16 @@ impl Engine {
         for page in self.all() {
             page.end(trouble.as_deref(), cx);
         }
+    }
+}
+
+impl Route for Engine {
+    fn call(&self, session: Option<&str>, method: &str, params: Value, then: Option<Reply>) {
+        let then = then.map(|then| -> Answer { Box::new(move |answer, _| then(answer)) });
+        Engine::call(self, session, method, params, then);
+    }
+
+    fn lines(&self) -> &Lines {
+        &self.lines
     }
 }

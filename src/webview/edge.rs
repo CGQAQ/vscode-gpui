@@ -27,6 +27,9 @@ type Reply = ::windows::core::Result<()>;
 #[path = "edge/asks.rs"]
 mod asks;
 pub(in crate::webview) use asks::{clear, set_right};
+#[path = "edge/tools.rs"]
+mod tools;
+pub(in crate::webview) use tools::open as tools;
 
 /// Ask WebView2 itself. Only our own fixed calls use this.
 pub(in crate::webview) async fn ask(

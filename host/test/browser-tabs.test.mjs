@@ -142,15 +142,16 @@ test('approved sessions expose one page and reject other targets, scripts and un
   assert.equal((await h.message()).ok, false);
   const session = await attach(0, first.id);
   assert.equal(session, 0);
-  const info = { targetId: first.id, type: 'page', title: first.title, url: first.url, attached: true, canAccessOpener: false };
+  const info = { targetId: first.id, type: 'page', title: first.title, url: first.url, attached: true, canAccessOpener: false, vscodeBrowserViewId: first.id };
   assert.deepEqual((await send(session, 'Target.getTargets')).result.targetInfos, [info]);
-  assert.deepEqual((await send(session, 'Target.getTargets', { filter: [{ type: 'page', exclude: true }] })).result.targetInfos, []);
+  assert.equal((await send(session, 'Target.getTargetInfo')).result.targetInfo.type, 'browser');
+  assert.equal((await send(session, 'Browser.getVersion')).result.product, 'Code GPUI');
   assert.deepEqual((await send(session, 'Target.getTargetInfo', { targetId: first.id })).result.targetInfo, info);
   assert.equal((await send(session, 'Target.getTargetInfo', { targetId: second.id })).error.code, -32000);
-  assert.equal((await send(session, 'Page.getFrameTree', {}, 'another-session')).error.code, -32000);
-  assert.equal((await send(session, 'Target.getTargets', { filter: 'invalid' })).error.code, -32602);
+  assert.match((await send(session, 'Page.getFrameTree', {}, 'another-session')).error.message, /Session not found/);
+  assert.equal((await send(session, 'Target.attachToTarget', { targetId: first.id })).error.code, -32602);
   assert.equal((await send(session, 'Page.reload', { scriptToEvaluateOnLoad: 'private-credential' })).error.code, -32602);
-  for (const method of ['Runtime.evaluate', 'Browser.getVersion', 'Target.attachToTarget', 'Page.navigate']) {
+  for (const method of ['Runtime.evaluate', 'Browser.crash', 'Target.exposeDevToolsProtocol', 'Page.navigate']) {
     const { error } = await send(session, method, { expression: 'private-credential' });
     assert.equal(error.code, -32601);
     assert.doesNotMatch(error.message, /private-credential/);
@@ -159,6 +160,89 @@ test('approved sessions expose one page and reject other targets, scripts and un
   assert.deepEqual((await run('closeSession', session)).events, [['detached', session]]);
   assert.deepEqual((await run('closeSession', session)).events, []);
   assert.equal((await run('send', session, { id: 1, method: 'Page.enable' })).ok, false);
+  await stop();
+});
+
+test('a session of a page that can only be read has the same reader behind a connection', async t => {
+  const { run, sync, attach, send, stop } = await setup(t);
+  sync([first], first.id);
+  const session = await attach(0, first.id);
+  const { sessionId } = (await send(session, 'Target.attachToTarget', { targetId: first.id, flatten: true })).result;
+  assert.equal((await send(session, 'Page.getFrameTree', {}, sessionId)).result.frameTree.frame.url, first.url);
+  assert.equal((await send(session, 'Runtime.evaluate', { expression: '1' }, sessionId)).error.code, -32601);
+  await send(session, 'Page.enable', {}, sessionId);
+  sync([changed], first.id);
+  const { events } = await run('snapshot');
+  assert.deepEqual(events.slice(1).map(([, , { method, sessionId }]) => [method, sessionId]), [['Page.frameNavigated', sessionId]]);
+  assert.deepEqual((await send(session, 'Target.detachFromTarget', { sessionId })).result, {});
+  assert.match((await send(session, 'Page.enable', {}, sessionId)).error.message, /Session not found/);
+  await stop();
+});
+
+test('with developer tools a session reaches the page, its workers and tabs of its own', async t => {
+  const { h, call, run, sync, action, send, stop } = await setup(t);
+  const line = async (number, id) => {
+    const request = await action('tools');
+    assert.deepEqual([request.id, request.line], [id, number]);
+    h.result(request, true);
+  };
+  const said = (line, message) => h.send({ type: 'browserTools', line, message });
+  const asked = async (line, method, params = {}, sessionId) => {
+    const { type, ...event } = await h.next('browserTools'), { id } = event.message;
+    assert.deepEqual(event, { line, message: { id, method, params, ...sessionId && { sessionId } } });
+    return result => said(line, { id, result });
+  };
+  const ends = async line => assert.deepEqual(await h.next('browserTools'), { type: 'browserTools', line });
+  const meet = async (number, tab, targetId) => {
+    await line(number, tab.id);
+    (await asked(number, 'Target.getTargetInfo'))({ targetInfo: { targetId, type: 'page', title: '', url: tab.url, browserContextId: 'home' } });
+  };
+  sync([first], first.id);
+  call('attach', 0);
+  h.result(await action('attach'), 'tools');
+  await meet(1, first, 'P');
+  (await asked(1, 'Browser.getVersion'))({ product: 'Edg/1' });
+  await ends(1);
+  const { session } = await h.message();
+  assert.equal((await send(session, 'Browser.getVersion')).result.product, 'Edg/1');
+  assert.deepEqual((await send(session, 'Target.getTargets')).result.targetInfos.map(info => [info.targetId, info.title, info.vscodeBrowserViewId]),
+    [['P', first.title, first.id]]);
+  const events = list => list.filter(([type, , message]) => type === 'cdp' && message.method).map(([, , { method, params, sessionId }]) => [method, params, sessionId]);
+
+  call('send', session, { id: 100, method: 'Target.attachToTarget', params: { targetId: 'P', flatten: true } });
+  await line(2, first.id);
+  const joined = await h.message(), { sessionId } = joined.reply.result;
+  assert.deepEqual(events(joined.events).map(([method, params]) => [method, params.sessionId]), [['Target.attachedToTarget', sessionId]]);
+  call('send', session, { id: 101, method: 'Runtime.evaluate', params: { expression: '1' }, sessionId });
+  (await asked(2, 'Runtime.evaluate', { expression: '1' }))({ result: { value: 1 } });
+  assert.deepEqual((await h.message()).reply, { id: 101, result: { result: { value: 1 } }, sessionId });
+
+  // Events of the page and of a worker in it.
+  said(2, { method: 'Runtime.consoleAPICalled', params: { type: 'log' } });
+  said(2, { method: 'Target.attachedToTarget', params: { sessionId: 'W', targetInfo: { targetId: 'w', type: 'worker', url: '', title: '' }, waitingForDebugger: true } });
+  said(2, { method: 'Debugger.paused', params: {}, sessionId: 'W' });
+  const seen = events((await run('snapshot')).events);
+  assert.deepEqual(seen.map(([method, , id]) => [method, id]),
+    [['Runtime.consoleAPICalled', sessionId], ['Target.attachedToTarget', sessionId], ['Debugger.paused', 'W']]);
+  assert.equal(seen[1][1].waitingForDebugger, true);
+  call('send', session, { id: 102, method: 'Runtime.runIfWaitingForDebugger', sessionId: 'W' });
+  (await asked(2, 'Runtime.runIfWaitingForDebugger', {}, 'W'))({});
+  assert.deepEqual((await h.message()).reply, { id: 102, result: {}, sessionId: 'W' });
+
+  // A tab that the session opens belongs to it, and it goes on without the first.
+  call('send', session, { id: 103, method: 'Target.createTarget', params: { url: 'https://example.invalid/more' } });
+  const open = await action('open'), more = { id: 'c', url: 'https://example.invalid/more', title: 'More' };
+  assert.equal(open.own, true);
+  sync([first, more], first.id);
+  h.result(open, more);
+  await meet(3, more, 'M');
+  await ends(3);
+  assert.deepEqual((await h.message()).reply.result, { targetId: 'M' });
+  sync([more], more.id);
+  assert.deepEqual((await run('snapshot')).events.filter(([type]) => type === 'detached'), []);
+  assert.deepEqual((await send(session, 'Target.getTargets')).result.targetInfos.map(info => info.targetId), ['M']);
+  sync([]);
+  assert.deepEqual((await run('snapshot')).events.filter(([type]) => type === 'detached'), [['detached', session]]);
   await stop();
 });
 
@@ -176,7 +260,7 @@ test('frame events are scoped to enabled sessions and revoked on close', async t
   assert.equal(before.securityOrigin, 'https://example.invalid');
   sync([{ ...first, title: 'New title' }, second], first.id);
   assert.deepEqual((await run('snapshot')).events, [['change', first.url, 'New title']]);
-  assert.equal((await send(page, 'Target.getTargetInfo')).result.targetInfo.title, 'New title');
+  assert.equal((await send(page, 'Target.getTargetInfo', { targetId: first.id })).result.targetInfo.title, 'New title');
   sync([changed, second], first.id);
   const { events } = await run('snapshot');
   assert.deepEqual(events[0], ['change', changed.url, changed.title]);
@@ -195,7 +279,7 @@ test('frame events are scoped to enabled sessions and revoked on close', async t
     ['detached', page], ['detached', quiet], ['close', first.url], ['active', second.url],
   ]);
   assert.equal((await run('send', page, { id: 100, method: 'Target.getTargets' })).ok, false);
-  assert.equal((await send(other, 'Target.getTargetInfo')).result.targetInfo.targetId, second.id);
+  assert.equal((await send(other, 'Target.getTargets')).result.targetInfos[0].targetId, second.id);
   await stop();
 });
 

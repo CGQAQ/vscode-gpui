@@ -968,6 +968,10 @@ impl Browser {
     /// The browser keeps the device for all pages of the tab.
     pub fn renew_device(&self) {}
 
+    pub fn tools(&self, said: tools::Said) -> Result<tools::Tools> {
+        Ok(self.page.tools(said))
+    }
+
     pub fn show_devtools(&self) -> Result<()> {
         anyhow::bail!("There are no developer tools for browser tabs on Linux yet")
     }

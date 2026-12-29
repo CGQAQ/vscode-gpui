@@ -230,6 +230,23 @@ impl View {
         }
     }
 
+    pub fn tools(&self, said: tools::Said) -> Result<tools::Tools> {
+        match self {
+            #[cfg(windows)]
+            Self::Native(page) => {
+                use wry::WebViewExtWindows;
+                Ok(super::browser::edge::tools(page.browser.webview(), said))
+            }
+            #[cfg(target_os = "macos")]
+            Self::Native(_) => {
+                drop(said);
+                anyhow::bail!("Nobody else can have the developer tools of a page on macOS")
+            }
+            #[cfg(drawn_pages)]
+            Self::Drawn(page) => Ok(page.tools(said)),
+        }
+    }
+
     pub fn open_tools(&self) -> Result<()> {
         match self {
             #[cfg(windows)]

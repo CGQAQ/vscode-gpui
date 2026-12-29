@@ -1,6 +1,6 @@
 # Code GPUI roadmap
 
-**Current release** [0.877.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.878.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 This page says [what works and what is missing](#what-works-today), and [what nobody has seen working yet](#behavior-still-to-verify).
 
@@ -58,6 +58,7 @@ What comes first is at the top.
 
 ## Recent milestones
 
+- [x] **0.878** · Extensions get the whole [developer tools of a browser tab](docs/browser.md#developer-tools), after a question.
 - [x] **0.877** · Saved pages and workspaces with several folders for [files in browser tabs](docs/browser.md#files) on macOS.
 - [x] **0.876** · Location, clipboard and notifications for [sites in browser tabs](docs/browser.md#permissions) on macOS, and notifications on Linux.
 - [x] **0.875** · The [Markdown Editor](docs/markdown.md#write-in-the-finished-page) of VS Code, to write in the finished page.

@@ -770,6 +770,12 @@ impl Panel {
         self.browser.open_tools()
     }
 
+    /// The developer tools for someone else, who gets the answers.
+    #[allow(dead_code)]
+    pub fn tools(&self, said: tools::Said) -> Result<tools::Tools> {
+        self.browser.tools(said)
+    }
+
     /// Load the same page again. It keeps the state that it has saved.
     #[allow(dead_code)] // The standalone example has one page only.
     pub fn reload(&mut self) -> Result<()> {

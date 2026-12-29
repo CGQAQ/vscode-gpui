@@ -513,12 +513,23 @@ pub enum BrowserAction {
         /// Open it in the group that browser tabs have to themselves.
         #[serde(default)]
         side: bool,
+        /// The debugger opens it, or somebody who may control a tab already.
+        #[serde(default)]
+        own: bool,
     },
     Close {
         id: String,
     },
     Attach {
         id: String,
+        /// For the debugger, which the user has started.
+        #[serde(default)]
+        own: bool,
+    },
+    /// Connect to the developer tools of a tab.
+    Tools {
+        id: String,
+        line: u64,
     },
     Reload {
         id: String,
@@ -2139,6 +2150,11 @@ pub enum Event {
     #[serde(skip)]
     GitThere(crate::remote::git::News),
     BrowserTab(BrowserRequest),
+    /// Something for the developer tools of a tab, or their end.
+    BrowserTools {
+        line: u64,
+        message: Option<Value>,
+    },
     Power(power::Request),
     /// One for each folder of the workspace, or one without a folder.
     TerminalEnvironment {

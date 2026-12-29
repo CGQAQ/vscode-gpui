@@ -1,5 +1,15 @@
 # Milestones
 
+## 0.878.0
+
+Extensions that you allow to look into a [browser tab](docs/browser.md#developer-tools) get the same developer tools as in VS Code.
+
+- They can run scripts in the page, stop at breakpoints and watch the network. This also counts for frames of other sites and for workers.
+- They can open more tabs and connect to each of them.
+- Each extension has a connection of its own, so two of them don't get in each other's way.
+- The question before it says what an extension can do then.
+- This works on Windows and Linux. On macOS extensions can still only read a page.
+
 ## 0.877.0
 
 [Files in browser tabs](docs/browser.md#files) can do the same on macOS as on Windows and Linux.

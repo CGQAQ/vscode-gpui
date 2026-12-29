@@ -170,7 +170,7 @@ const LATER = ' You trust this folder now, so restart the extensions first.';
 // What the workbench tells the parts that are closed.
 const DROPPED = new Set([
   'task', 'cancelInput', 'debug', 'testing', 'terminal', 'notebook', 'notebookToolbarCommand', 'notebookCellCommand',
-  'readNotebooks', 'browserTabs',
+  'readNotebooks', 'browserTabs', 'browserTools',
 ]);
 const GIT = new Set(['gitUpdated', 'gitOutput', 'gitMessage', 'gitAsk']);
 

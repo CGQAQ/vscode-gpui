@@ -78,6 +78,8 @@ On macOS and Linux the search leaves out the text of input fields and frames of 
 
 Press F12, or use the button at the end of the bar. The tools have a window of their own: those of Chromium on Windows, and the Web Inspector of WebKit on macOS. There, **Inspect Element** in the menu of the page opens them too. On Linux there are none. Choose **Open in External Browser** in the menu at the end of the bar to look into the page with your browser.
 
+An extension that wants to look into a page asks you first. On Windows and Linux it then gets everything that these tools have for this page, and it can open more tabs. It can run scripts there and see what you type, so allow only extensions that you trust. On macOS it can only read the page.
+
 ## Files
 
 Right-click an HTML file in Explorer or on its tab and choose **Open in Integrated Browser**, or click the globe above the editor. The page can use the other files of your workspace. It can't read files outside of it. The folder has to be [trusted](extensions.md).

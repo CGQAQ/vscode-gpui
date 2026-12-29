@@ -1,8 +1,8 @@
 import { CancellationTokenSource } from 'vs/base/common/cancellation.js';
 import { match } from 'vs/base/common/glob.js';
 import { URI } from 'vs/base/common/uri.js';
-import { CDPErrorCode } from 'vs/platform/browserView/common/cdp/types.js';
-import { forgetDom, handleDom, isDomMethod } from './browser-dom.mjs';
+import { createReader } from './browser-reader.mjs';
+import { createLines, createSession } from './browser-tools.mjs';
 import { targetColumn } from './tabs.mjs';
 
 function browserUrl(value) {
@@ -26,81 +26,13 @@ function fits(filter, address) {
   return [...new URLSearchParams(wanted.query)].every(([key, value]) => match(value, query.get(key) ?? ''));
 }
 
-// Only facts available from the approved native view are exposed. The IDs
-// name one page and its top-level navigation, never a system browser target.
-function frame(tab) {
-  const { id, url } = tab.dto;
-  const address = new URL(url);
-  return {
-    id, loaderId: id + ':' + tab.navigation, securityOrigin: address.origin,
-    url: url.split('#', 1)[0], urlFragment: address.hash || undefined,
-  };
-}
-
-function targetInfo({ id, url, title }) {
-  return { type: 'page', targetId: id, title, url, attached: true, canAccessOpener: false };
-}
-
-const failure = (code, message) => ({ error: { code, message } });
-const invalid = () => failure(CDPErrorCode.InvalidParams, 'Unsupported parameters for this tab.');
-const unavailable = () => failure(CDPErrorCode.ServerError, 'Target is outside this session.');
-
-function matches(filter) {
-  if (filter === undefined) return true;
-  if (!Array.isArray(filter) || filter.some(f => !f || typeof f !== 'object' || Array.isArray(f) ||
-      Object.keys(f).some(k => k !== 'type' && k !== 'exclude') ||
-      (f.type !== undefined && typeof f.type !== 'string') ||
-      (f.exclude !== undefined && typeof f.exclude !== 'boolean'))) return;
-  const first = filter.find(f => f.type === undefined || f.type === 'page');
-  return !!first && !first.exclude;
-}
-
-// No raw CDP command, expression or navigation reaches the OS view. Reload
-// and focus are fixed native actions. DOM methods become typed, read-only
-// queries for the site the user approved.
-async function handleMessage(session, { method, params = {}, sessionId }, request) {
-  if (sessionId !== undefined) return unavailable();
-  if (!params || typeof params !== 'object' || Array.isArray(params)) return invalid();
-  const keys = Object.keys(params);
-  const { tab } = session;
-  const { id } = tab.dto;
-  if (isDomMethod(method)) return handleDom(session, method, params, { request, failure, invalid });
-  switch (method) {
-    case 'Target.getTargets': {
-      if (keys.some(key => key !== 'filter')) return invalid();
-      const include = matches(params.filter);
-      if (include === undefined) return invalid();
-      return { result: { targetInfos: include ? [targetInfo(tab.dto)] : [] } };
-    }
-    case 'Target.getTargetInfo':
-      if (keys.some(key => key !== 'targetId')) return invalid();
-      if (params.targetId !== undefined && params.targetId !== id) return unavailable();
-      return { result: { targetInfo: targetInfo(tab.dto) } };
-    case 'Page.getFrameTree':
-      if (keys.length) return invalid();
-      return { result: { frameTree: { frame: frame(tab) } } };
-    case 'Page.enable':
-    case 'Page.disable':
-      if (keys.length) return invalid();
-      session.pageEvents = method === 'Page.enable';
-      return { result: {} };
-    case 'Page.reload':
-    case 'Page.bringToFront': {
-      if (keys.length) return invalid();
-      const op = method === 'Page.reload' ? 'reload' : 'focus';
-      const reply = await request({ type: 'browserTab', op, id }, session.source.token);
-      return reply.ok && reply.value === true ? { result: {} }
-        : failure(CDPErrorCode.ServerError, 'The browser action was declined or unavailable.');
-    }
-    default:
-      return failure(CDPErrorCode.MethodNotFound, 'Unsupported CDP method for this browser tab.');
-  }
-}
-
-export function createBrowserTabs({ ext, request }) {
+export function createBrowserTabs({ ext, request, send }) {
   const api = ext.ExtHostBrowsers;
   const tabs = new Map(), sessions = new Map(), retired = new Set();
+  const lines = createLines({ request, send });
   let active, sequence = 0, attached = 0, stopped = false;
+  // With those that extensions don't get, such as files.
+  let shown = [];
 
   function requireTab(id) {
     const tab = tabs.get(id);
@@ -108,12 +40,44 @@ export function createBrowserTabs({ ext, request }) {
     return tab;
   }
 
+  const place = { viewColumn: undefined, preserveFocus: true, inactive: false };
+
+  /** What a session or the debugger does with tabs. The user has agreed to that, or started it. */
+  const own = {
+    async open(url, options = place) {
+      const reply = await request({ type: 'browserTab', op: 'open', url, ...options, own: true });
+      if (!reply.ok || !reply.value?.id) throw new Error('The browser tab was not opened.');
+      return { title: '', ...reply.value };
+    },
+    async act(op, id) {
+      const reply = await request({ type: 'browserTab', op, id });
+      if (!reply.ok) throw new Error('The browser tab is not available.');
+    },
+  };
+  const acts = {
+    async open(value) {
+      const url = browserUrl(value);
+      if (!url) throw new Error('Expected an HTTP(S) URL without credentials or about:blank');
+      return own.open(url);
+    },
+    focus: id => own.act('focus', id),
+    close: id => own.act('close', id),
+  };
+
+  /** Reads a page for a session. The page tells the readers apart by a number. */
+  function read(id, tell) {
+    const tab = requireTab(id);
+    const reader = createReader({ tab, number: ++attached, origin: new URL(tab.dto.url).origin, request, tell });
+    tab.readers.add(reader);
+    return { ...reader, close(gone) { tab.readers.delete(reader); reader.close(gone); } };
+  }
+
   function closeSession(id) {
     const session = sessions.get(id);
     if (!session) return;
     sessions.delete(id);
-    if (tabs.get(session.tab.dto.id) === session.tab) forgetDom(session, request);
-    session.source.dispose(true);
+    session.reader.close(tabs.get(session.tab.dto.id) !== session.tab);
+    session.tools.stop();
     return api.$onCDPSessionClosed(id);
   }
 
@@ -121,6 +85,7 @@ export function createBrowserTabs({ ext, request }) {
   // changes made by the user and by the page itself, independently of RPCs.
   async function sync(snapshot) {
     if (stopped || !Array.isArray(snapshot.tabs)) return;
+    shown = snapshot.tabs.map(({ id, url, title }) => ({ id, url, title, isActive: id === snapshot.active }));
     const next = new Map(), loads = new Map();
     for (const row of snapshot.tabs) {
       const id = row?.id, url = browserUrl(row?.url);
@@ -136,41 +101,35 @@ export function createBrowserTabs({ ext, request }) {
       // able to attach to a later browser with a recycled native identifier.
       retired.add(id);
       tab.approval.dispose(true);
-      for (const [key, session] of sessions) if (session.tab === tab) events.push(closeSession(key));
+      // A session goes on with the other tabs that it has opened.
+      for (const [key, session] of sessions) if (session.tools.has(id) && !session.tools.closed(id)) events.push(closeSession(key));
+      for (const reader of tab.readers) reader.close(true);
       events.push(api.$onDidCloseBrowserTab(id));
     }
     for (const [id, dto] of next) {
       const tab = tabs.get(id);
       if (!tab) {
         tabs.set(id, {
-          dto, opened: ++sequence, navigation: 1, loads: loads.get(id), approval: new CancellationTokenSource(),
+          dto, opened: ++sequence, navigation: 1, loads: loads.get(id), approval: new CancellationTokenSource(), readers: new Set(),
         });
         events.push(api.$onDidOpenBrowserTab(dto));
         continue;
       }
-      const notify = (wants, message) => {
-        for (const [key, session] of sessions) {
-          if (session.tab === tab && wants(session)) events.push(api.$onCDPSessionMessage(key, message()));
-        }
-      };
       const navigated = tab.dto.url !== dto.url;
       if (navigated || tab.dto.title !== dto.title) {
         tab.dto = dto;
         events.push(api.$onDidChangeBrowserTabState(dto));
+        for (const { tools } of sessions.values()) tools.changed(dto);
       }
       if (navigated) {
         tab.navigation++;
         tab.approval.dispose(true);
         tab.approval = new CancellationTokenSource();
-        notify(s => s.pageEvents, () => ({
-          method: 'Page.frameNavigated', params: { frame: frame(tab), type: 'Navigation' },
-        }));
+        for (const reader of tab.readers) events.push(reader.navigated());
       }
-      // Node IDs from an earlier document fail on their own. Tell clients to
-      // ask for the new document even if its address did not change.
       if (tab.loads !== loads.get(id)) {
         tab.loads = loads.get(id);
-        notify(s => s.dom.events, () => ({ method: 'DOM.documentUpdated', params: {} }));
+        for (const reader of tab.readers) events.push(reader.loaded());
       }
     }
     const focused = tabs.has(snapshot.active) ? snapshot.active : undefined;
@@ -183,6 +142,22 @@ export function createBrowserTabs({ ext, request }) {
 
   return {
     sync,
+    toolsSaid: lines.hear,
+    /** The debugger gets tabs without a question, and also those with files. */
+    debugger: {
+      tabs: () => shown,
+      open: url => own.open(url, { ...place, preserveFocus: false }),
+      close: acts.close,
+      /** `tell` gets the messages, and `over` runs when no tab is left. */
+      async attach(tab, { tell, over }) {
+        const reply = await request({ type: 'browserTab', op: 'attach', id: tab.id, own: true });
+        if (!reply.ok) throw new Error('The browser tab has closed.');
+        if (reply.value !== 'tools') throw new Error('Browser tabs can only be debugged on Windows and Linux.');
+        const session = createSession({ first: tab, tabs: acts, lines, tell, over });
+        await session.start();
+        return session;
+      },
+    },
     /** Opens a tab for a URL or for options with one. Tells whether the user agreed. */
     async open(target) {
       const { url = 'about:blank', openToSide, reuseUrlFilter } = typeof target === 'string' ? { url: target } : target;
@@ -220,28 +195,39 @@ export function createBrowserTabs({ ext, request }) {
         const tab = requireTab(id);
         const token = tab.approval.token;
         const reply = await request({ type: 'browserTab', op: 'attach', id }, token);
-        if (!reply.ok || reply.value !== true || token.isCancellationRequested ||
+        if (!reply.ok || !reply.value || token.isCancellationRequested ||
             stopped || tabs.get(id) !== tab || sessions.has(sessionId)) {
           throw new Error('Browser session was not approved or the page changed');
         }
         // A navigation cancels the approval, so this is the address the user saw.
-        sessions.set(sessionId, {
-          tab, number: ++attached, turns: 0, origin: new URL(tab.dto.url).origin, pageEvents: false,
-          dom: { events: false, whitespace: false }, source: new CancellationTokenSource(),
+        const tell = message => api.$onCDPSessionMessage(sessionId, message);
+        const tools = createSession({
+          first: tab.dto, tabs: acts, lines: reply.value === 'tools' ? lines : undefined, read, tell,
+          over: () => void closeSession(sessionId),
         });
+        const session = { tab, tools, reader: read(id, tell) };
+        sessions.set(sessionId, session);
+        try {
+          await tools.start();
+        } catch (error) {
+          sessions.delete(sessionId);
+          session.reader.close();
+          tools.stop();
+          throw error;
+        }
+        if (sessions.get(sessionId) !== session) throw new Error('Session is closed');
       },
       $closeCDPSession: closeSession,
       async $sendCDPMessage(sessionId, message) {
         const session = sessions.get(sessionId);
         if (!session) throw new Error('Session is closed');
         if (!Number.isSafeInteger(message?.id)) throw new Error('Expected an integer CDP request ID');
-        const { events = [], after, ...response } = await handleMessage(session, message, request);
+        // A browser has no page of its own, but this one also answers for the first.
+        if (message.sessionId !== undefined || /^(Browser|Target)\./.test(message.method)) return session.tools.send(message);
+        const { answer, then } = await session.reader.handle(message.method, message.params);
         if (sessions.get(sessionId) !== session) throw new Error('Session is closed');
-        for (const event of events) await api.$onCDPSessionMessage(sessionId, event);
-        await api.$onCDPSessionMessage(sessionId, { id: message.id, ...response });
-        after?.(async event => {
-          if (sessions.get(sessionId) === session) await api.$onCDPSessionMessage(sessionId, event);
-        }).catch(() => {});
+        await api.$onCDPSessionMessage(sessionId, { id: message.id, ...answer });
+        then();
       },
     },
     async shutdown() {
@@ -249,6 +235,7 @@ export function createBrowserTabs({ ext, request }) {
       for (const tab of tabs.values()) tab.approval.dispose(true);
       tabs.clear();
       await Promise.allSettled([...sessions.keys()].map(closeSession));
+      lines.close();
     },
   };
 }

@@ -940,6 +940,15 @@ mod native {
             inspector::show(&self.view.webview())?;
             Ok(())
         }
+        pub fn tools(&self, said: tools::Said) -> Result<tools::Tools> {
+            #[cfg(windows)]
+            return Ok(edge::tools(self.view.webview(), said));
+            #[cfg(target_os = "macos")]
+            {
+                drop(said);
+                anyhow::bail!("Nobody else can have the developer tools of a page on macOS")
+            }
+        }
         /// Certificates that were accepted are no longer.
         pub fn forget_certificates(&self) {
             #[cfg(windows)]
@@ -1216,6 +1225,11 @@ impl Browser {
 
     pub fn show_devtools(&self) -> Result<()> {
         each!(self, page => page.show_devtools())
+    }
+
+    /// The developer tools for someone else, who gets the answers.
+    pub fn tools(&self, said: tools::Said) -> Result<tools::Tools> {
+        each!(self, page => page.tools(said))
     }
 
     pub fn forget_certificates(&self) {

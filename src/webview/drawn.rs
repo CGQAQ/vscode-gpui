@@ -15,7 +15,7 @@ use serde_json::json;
 use std::{
     cell::{Cell, RefCell},
     collections::BTreeSet,
-    rc::Rc,
+    rc::{Rc, Weak},
     time::{Duration, Instant},
 };
 use surface::Surface;
@@ -138,6 +138,8 @@ struct Page {
     address: RefCell<String>,
     wanted: RefCell<Option<String>>,
     waiting: RefCell<Vec<(&'static str, Value, Option<Answer>)>>,
+    /// The developer tools of others.
+    lines: RefCell<Vec<Weak<tools::Line>>>,
     surface: WeakEntity<Surface>,
     begun: Cell<Option<Instant>>,
     ended: Cell<bool>,
@@ -316,12 +318,34 @@ impl Page {
         }
     }
 
+    fn lines(&self) -> impl Iterator<Item = Rc<tools::Line>> + use<> {
+        let lines = self.lines.borrow().clone();
+        lines.into_iter().filter_map(|line| line.upgrade())
+    }
+
+    fn tools(&self, said: tools::Said) -> tools::Tools {
+        let tools = tools::Tools::new(said);
+        self.lines.borrow_mut().push(Rc::downgrade(tools.line()));
+        let engine = self.engine.borrow().clone();
+        if let Some(engine) = engine.filter(|_| self.session.borrow().is_some()) {
+            let route = engine as Rc<dyn tools::Route>;
+            tools.line().begin(&route, &self.target.borrow());
+        }
+        tools
+    }
+
     /// Close the page in its browser, and forget it.
     fn leave(&self) {
         let session = self.session.take();
         let (frames, context) = (self.frames.take(), self.context.take());
         let target = self.target.take();
         self.told.take();
+        self.lines
+            .borrow_mut()
+            .retain(|line| line.strong_count() > 0);
+        for line in self.lines().filter(|line| line.has_begun()) {
+            line.end();
+        }
         let Some(engine) = self.engine.take() else {
             return;
         };
@@ -416,6 +440,10 @@ impl Page {
         self.target.replace(made.target);
         let waiting = self.waiting.take();
         self.session.replace(Some(session.clone()));
+        let route = engine.clone() as Rc<dyn tools::Route>;
+        for line in self.lines() {
+            line.begin(&route, &self.target.borrow());
+        }
         if let Role::Tab(tab) = &self.role {
             tab.renew(made.agent);
         }
@@ -960,6 +988,7 @@ fn create(role: Role, window: &Window, cx: &mut App) -> Result<(Rc<Page>, Entity
             address: RefCell::default(),
             wanted: RefCell::default(),
             waiting: RefCell::default(),
+            lines: RefCell::default(),
             surface: cx.weak_entity(),
             begun: Cell::default(),
             ended: Cell::new(false),
@@ -1013,6 +1042,10 @@ impl View {
 
     pub fn load_url(&self, url: &str) {
         self.page.load(url);
+    }
+
+    pub fn tools(&self, said: tools::Said) -> tools::Tools {
+        self.page.tools(said)
     }
 
     pub fn run(&self, script: &str, heard: impl Fn(String) + 'static) {

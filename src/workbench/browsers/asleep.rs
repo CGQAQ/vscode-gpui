@@ -169,6 +169,11 @@ impl Sleeper {
         Some(self.page()?.selected())
     }
 
+    /// The developer tools for someone else, who gets the answers.
+    pub fn tools(&self, said: async_channel::Sender<Value>) -> Result<crate::webview::Tools> {
+        self.awake()?.tools(said)
+    }
+
     pub fn show_devtools(&self) -> Result<()> {
         self.awake()?.show_devtools()
     }

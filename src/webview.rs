@@ -184,8 +184,13 @@ mod ports;
 mod saved;
 #[path = "webview/shown.rs"]
 mod shown;
+#[allow(dead_code)] // Neither in the example nor on macOS.
+#[path = "webview/tools.rs"]
+mod tools;
 #[allow(unused_imports)] // The standalone example has no such pages.
 pub use shown::shows_files;
+#[allow(unused_imports)]
+pub use tools::Tools;
 #[cfg(drawn_pages)]
 #[path = "webview/drawn.rs"]
 mod drawn;

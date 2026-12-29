@@ -2,7 +2,7 @@
 //! metadata but must ask separately before opening a URL or attaching.
 use super::*;
 use crate::webview::{
-    Ask, Browser, DomQuery, Failure, Files, News, PATIENCE, Phase, Reporter, Start, Trust,
+    Ask, Browser, DomQuery, Failure, Files, News, PATIENCE, Phase, Reporter, Start, Tools, Trust,
     browser_url, dom_reply, now, page_origin,
 };
 use crate::workbench::locale::Hint;
@@ -32,6 +32,7 @@ mod rights;
 mod storage;
 mod store;
 mod suggest;
+mod tools;
 mod zoom;
 
 pub(super) use asleep::Saved;
@@ -119,6 +120,7 @@ pub(super) struct Page {
     visit: Option<(i64, store::Visit)>,
     /// Sites where the user let an extension read the page.
     approved: BTreeSet<String>,
+    tools: tools::Lines,
     loads: u64,
     _input: gpui::Subscription,
 }
@@ -519,6 +521,7 @@ impl Workbench {
             typed: false,
             visit: None,
             approved: BTreeSet::new(),
+            tools: Default::default(),
             loads: 0,
             _input,
         });
@@ -870,10 +873,14 @@ impl Workbench {
             return;
         }
         let question = match &request.action {
+            BrowserAction::Open { own: true, .. } | BrowserAction::Attach { own: true, .. } => {
+                self.answer_browser(request, true, w, cx);
+                return;
+            }
             BrowserAction::Open { url, .. } => browser_url(url)
                 .ok()
                 .map(|url| ("Allow an extension to open this browser tab?", url)),
-            BrowserAction::Attach { id } => self.browser_page(id).map(|page| {
+            BrowserAction::Attach { id, .. } => self.browser_page(id).map(|page| {
                 (
                     "Allow an extension to inspect and control this browser tab?",
                     page.url.clone(),
@@ -908,9 +915,14 @@ impl Workbench {
             let site = page_origin(&url)
                 .filter(|origin| origin != "null")
                 .unwrap_or_else(|| "a blank page".to_owned());
-            format!(
-                "{url}\n\nThis session can read the page’s HTML, follow its changes and measure its elements while the tab stays on {site}. Until it closes, it can also read the tab’s title and URL, receive navigation events, reload the tab and bring it to the front."
-            )
+            match Tools::EXIST {
+                true => format!(
+                    "{url}\n\nThis session has the developer tools of the tab. It can read and change everything there, run code in the page, see what you type and act in your name on sites where you are signed in. This also holds for the sites that the tab goes to later. The session can open more tabs like this one. It ends when the extension closes it or when you close the tab."
+                ),
+                false => format!(
+                    "{url}\n\nThis session can read the page’s HTML, follow its changes and measure its elements while the tab stays on {site}. Until it closes, it can also read the tab’s title and URL, receive navigation events, reload the tab and bring it to the front."
+                ),
+            }
         } else {
             url.clone()
         };
@@ -932,7 +944,7 @@ impl Workbench {
                     return;
                 }
                 let current = match &request.action {
-                    BrowserAction::Attach { id } => app.browser_page(id).is_some_and(|p| {
+                    BrowserAction::Attach { id, .. } => app.browser_page(id).is_some_and(|p| {
                         p.url == url && p.browser.url().is_ok_and(|actual| actual == url)
                     }),
                     _ => true,
@@ -1034,6 +1046,7 @@ impl Workbench {
                 inactive,
                 reuse,
                 side,
+                own,
             } => {
                 let known = reuse.and_then(|id| self.browser_index(&id));
                 if let Some(ix) = known
@@ -1046,30 +1059,35 @@ impl Workbench {
                 if side {
                     return self.open_aside(&url, true, w, cx);
                 }
-                return self.open_browser(
-                    &url,
-                    host::Placement {
-                        column: view_column,
-                        preserve_focus,
-                        background: inactive,
-                        preview: Some(false),
-                        ..Default::default()
-                    },
-                    w,
-                    cx,
-                );
+                let placement = host::Placement {
+                    column: view_column,
+                    preserve_focus,
+                    background: inactive,
+                    preview: Some(false),
+                    ..Default::default()
+                };
+                // Extensions never see the tab of a file.
+                return match crate::webview::file_path(&url).filter(|_| own) {
+                    Some(path) => self.open_browser_file(&path, placement, w, cx),
+                    None => self.open_browser(&url, placement, w, cx),
+                };
             }
             BrowserAction::Close { id } => {
                 self.close(self.browser_index(&id).ok_or_else(closed)?, w, cx);
                 ensure!(self.browser_index(&id).is_none(), "Browser is still open");
             }
-            BrowserAction::Attach { id } => {
+            BrowserAction::Attach { id, .. } => {
                 let ix = self.browser_index(&id).ok_or_else(closed)?;
                 self.wake_browser(&id, w, cx);
                 if let Tab::Browser(page) = &mut self.tabs[ix] {
                     page.approved.extend(page_origin(&page.url));
+                    page.tools.granted = Tools::EXIST;
+                }
+                if Tools::EXIST {
+                    return Ok("tools".into());
                 }
             }
+            BrowserAction::Tools { id, line } => self.open_tools(&id, line, cx)?,
             BrowserAction::Inspect { .. } => anyhow::bail!("Unexpected page query"),
             BrowserAction::Reload { id } => self
                 .browser_page(&id)
