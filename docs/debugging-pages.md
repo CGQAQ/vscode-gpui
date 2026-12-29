@@ -5,6 +5,7 @@
 - [Find your files](#find-your-files)
 - [Start the server, too](#start-the-server-too)
 - [A browser that runs already](#a-browser-that-runs-already)
+- [A browser tab](#a-browser-tab)
 - [Performance profiles](#performance-profiles)
 - [What is missing](#what-is-missing)
 
@@ -87,6 +88,26 @@ Start the browser with `--remote-debugging-port=9222` and with a profile of its 
 
 Anybody on your computer can control a browser with such a port. Close it when you are done.
 
+## A browser tab
+
+On Windows and Linux the page can also be in a [browser tab](browser.md) of Code GPUI. Then you see it next to your files, and you don't need Chrome or Edge on Windows. Use **Integrated Browser: Launch**:
+
+```json
+{
+  "type": "editor-browser",
+  "request": "launch",
+  "name": "My page",
+  "url": "http://localhost:8080",
+  "webRoot": "${workspaceFolder}/public"
+}
+```
+
+`file` opens a [file](browser.md#files) of your workspace instead. `webRoot`, `pathMapping`, `server`, `skipFiles` and the properties for source maps work as above. Those for the program of a browser don't count here.
+
+**Integrated Browser: Attach** connects to a tab that is open. You choose it from a list. With `urlFilter` the debugger takes the tab with this address, if only one fits.
+
+The tab stays open when you stop. If you close it, debugging ends. A tab that the page opens isn't part of it.
+
 ## Performance profiles
 
 **Debug: Take Performance Profile** works for pages and workers, too. See [Performance profiles](debugging-javascript.md#performance-profiles).
@@ -96,5 +117,5 @@ Anybody on your computer can control a browser with such a port. Close it when y
 - Names that a tool has made shorter stay short in **Variables** and in the call stack. Lines and files are your own.
 - Files of other sites aren't found in your folder, unless `pathMapping` names their addresses.
 - The debugger works with folders of this computer, not with those of [other computers](remote.md).
-- [Browser tabs](browser.md) of the editor have developer tools of their own instead.
+- On macOS, pages in [browser tabs](browser.md) can't be debugged. WebKit only has [developer tools](browser.md#developer-tools) in a window of their own.
 - Firefox and Safari need an extension.

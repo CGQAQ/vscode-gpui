@@ -319,6 +319,70 @@ test('connecting to a browser that runs already', { skip }, async t => {
   await assert.rejects(other.start({ type, request: 'attach', port: debugPort, urlFilter: 'nowhere/*', timeout: 500 }), /fits nowhere/);
 });
 
+test('a page in a browser tab of the app', { skip }, async t => {
+  const { at } = files(t, {
+    'site/index.html': '<!doctype html><title>Tab</title><button onclick="press()">Press</button><script src="tab.js"></script>\n',
+    'site/tab.js': "function press() {\n  document.title = 'pressed';\n}\nnew Worker('worker.js');\n",
+    'site/worker.js': "console.log('worker is there');\n",
+  });
+  const { url } = await serve(t, at('site')), free = createServer().listen(0);
+  await once(free, 'listening');
+  const { port } = free.address();
+  free.close();
+  const { shared, ended } = startBrowser(findBrowser(type), { args: HEADLESS, profile: at('profile'), port, env: process.env, cwd: at('.') });
+  atEnd(t, async () => { await shared.close(); await ended; });
+  await shared.root.call('Target.getTargets');
+  // This does what the window and the extension host do: a session with only one page.
+  const opened = [], ends = new Map(), filters = [], tabs = {
+    async open(url) {
+      opened.push(url);
+      return { id: (await shared.root.call('Target.createTarget', { url })).targetId, url };
+    },
+    async attach({ id }, { tell, over }) {
+      const { webSocketDebuggerUrl } = await (await fetch(`http://127.0.0.1:${port}/json/version`)).json();
+      const socket = new WebSocket(webSocketDebuggerUrl);
+      await once(socket, 'open');
+      socket.addEventListener('message', ({ data }) => {
+        const message = JSON.parse(data);
+        if (message.result?.targetInfos) message.result.targetInfos = message.result.targetInfos.filter(info => info.targetId === id);
+        tell(message);
+      });
+      ends.set(id, over);
+      return { send: message => socket.send(JSON.stringify(message)), stop: () => socket.close() };
+    },
+  };
+  let chosen;
+  const host = { tabs: () => tabs, tab: async filter => { filters.push(filter); return chosen; } };
+  const c = new Client(t, host), config = { type: 'editor-browser', webRoot: at('site') };
+  await c.start({ ...config, request: 'launch', url }, { breakpoints: { [at('site/tab.js')]: [2, 4] } });
+  assert.deepEqual(opened, ['about:blank']);
+  let stop = await c.stop();
+  assert.equal(stop.place, '<anonymous> tab.js:4');
+  await c.send('continue', { threadId: stop.threadId });
+  await c.says('worker is there');
+  await c.send('restart', {});
+  stop = await c.stop();
+  assert.equal(stop.place, '<anonymous> tab.js:4');
+  await c.send('terminate');
+  await c.next('terminated');
+  // The tab stays, and somebody can connect to it again.
+  const { targetInfos } = await shared.root.call('Target.getTargets');
+  chosen = { id: targetInfos.find(info => info.url === url).targetId, url };
+  const other = new Client(t, host);
+  await other.start({ ...config, request: 'attach', urlFilter: 'localhost:*' }, { breakpoints: { [at('site/tab.js')]: [2] } });
+  assert.deepEqual(filters, ['localhost:*']);
+  await other.until(() => other.events.find(({ event }) => event === 'loadedSource'));
+  void other.send('evaluate', { expression: "document.querySelector('button').click()", context: 'repl' }).catch(() => {});
+  assert.equal((await other.stop()).place, 'press tab.js:2');
+  // Somebody closes the tab.
+  ends.get(chosen.id)();
+  await other.next('terminated');
+  chosen = undefined;
+  const none = new Client(t, host);
+  await none.start({ ...config, request: 'attach' });
+  await none.next('terminated');
+});
+
 test('a page of a file, without the debugger, and mistakes', { skip }, async t => {
   const { at } = files(t, { 'site/index.html': '<!doctype html><title>File</title>\n<script>\n  console.log(location.protocol);\n</script>\n' });
   const c = new Client(t);

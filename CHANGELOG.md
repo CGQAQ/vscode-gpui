@@ -1,5 +1,14 @@
 # Milestones
 
+## 0.879.0
+
+The debugger also stops in pages that are in a [browser tab](docs/debugging-pages.md#a-browser-tab).
+
+- **Integrated Browser: Launch** in `launch.json` opens the page in a tab and debugs it there. It doesn't need Chrome or Edge on Windows.
+- **Integrated Browser: Attach** connects to a tab that is open. You choose it from a list, or `urlFilter` finds it.
+- Configurations with the type `editor-browser` that you wrote for VS Code work, too.
+- This works on Windows and Linux. The browser tabs of macOS can't do it.
+
 ## 0.878.0
 
 Extensions that you allow to look into a [browser tab](docs/browser.md#developer-tools) get the same developer tools as in VS Code.

@@ -192,7 +192,7 @@ export class Shared {
   find(sessionId) { return this.#threads.get(sessionId); }
 
   receive(text) {
-    const message = JSON.parse(text);
+    const message = typeof text === 'string' ? JSON.parse(text) : text;
     (message.sessionId ? this.#threads.get(message.sessionId) : this.root)?.receive(message);
   }
 

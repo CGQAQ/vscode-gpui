@@ -6,8 +6,10 @@ import { promisify } from 'node:util';
 import vscode from 'vscode';
 import { findBrowser, kindOfBrowser, nameOfBrowser } from './browser.mjs';
 import { slashes } from './glob.mjs';
+import { fits } from './pages.mjs';
+import bridge from './tabs.cjs';
 
-export const PAGE_TYPES = ['chrome', 'pwa-chrome', 'msedge', 'pwa-msedge'];
+export const PAGE_TYPES = ['chrome', 'pwa-chrome', 'msedge', 'pwa-msedge', 'editor-browser', 'pwa-editor-browser'];
 
 const run = promisify(execFile);
 const settings = scope => vscode.workspace.getConfiguration('debug.javascript', scope);
@@ -86,11 +88,34 @@ export const firstPages = type => ({
   },
 });
 
+function tabs() {
+  if (bridge.tabs) return bridge.tabs;
+  throw new Error('This window has no browser tabs that can be debugged.');
+}
+
+/** The browser tab that fits a filter. The user chooses if it isn't the only one. */
+async function chooseTab(filter) {
+  const all = tabs().tabs().filter(({ url }) => fits(filter, url));
+  if (filter && all.length === 1) return all[0];
+  const { Separator } = vscode.QuickPickItemKind, icon = name => ({ iconPath: new vscode.ThemeIcon(name) });
+  const row = tab => ({ label: tab.title || tab.url, detail: tab.url, ...icon('globe'), tab });
+  const [active, others] = [all.filter(tab => tab.isActive), all.filter(tab => !tab.isActive)];
+  const chosen = await vscode.window.showQuickPick([
+    ...active.length ? [{ label: 'Active', kind: Separator }, ...active.map(row)] : [],
+    ...others.length ? [{ label: 'Other', kind: Separator }, ...others.map(row)] : [],
+    { label: '', kind: Separator }, { label: 'Open new…', ...icon('add') },
+  ], { placeHolder: 'Select a browser tab to debug', matchOnDetail: true });
+  if (!chosen || chosen.tab) return chosen?.tab;
+  const url = await vscode.window.showInputBox({ prompt: 'Enter a URL to open', placeHolder: 'https://example.com',
+    validateInput: text => URL.canParse(whole(text)) ? undefined : 'Please enter a valid URL' });
+  return url && tabs().open(whole(url));
+}
+
 let last = 0;
 
 /** What a session with a browser can't do itself. */
 export const pageHost = storage => ({
-  storage,
+  storage, tabs, tab: chooseTab,
   async pick(pages) {
     return (await vscode.window.showQuickPick(pages, { placeHolder: 'Select a page to debug', matchOnDescription: true }))?.id;
   },

@@ -23,10 +23,12 @@ const KINDS = {
     mac: { stable: 'Microsoft Edge', beta: 'Microsoft Edge Beta', dev: 'Microsoft Edge Dev', canary: 'Microsoft Edge Canary' },
     linux: { stable: ['microsoft-edge-stable', 'microsoft-edge'], beta: ['microsoft-edge-beta'], dev: ['microsoft-edge-dev'], canary: ['microsoft-edge-canary'] },
   },
+  // The tabs of the app itself. Nobody has to find them.
+  'editor-browser': { name: 'Integrated Browser' },
 };
 
 /** The kind of browser that a type of configurations means, such as `pwa-chrome`. */
-export const kindOfBrowser = type => ['chrome', 'msedge'].find(kind => type === kind || type === 'pwa-' + kind);
+export const kindOfBrowser = type => Object.keys(KINDS).find(kind => type === kind || type === 'pwa-' + kind);
 export const nameOfBrowser = kind => KINDS[kind].name;
 
 function editions(kind, env) {

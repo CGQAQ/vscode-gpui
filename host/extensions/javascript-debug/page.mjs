@@ -109,7 +109,8 @@ export class Page extends Target {
 
   async follow() {
     // The browser itself tells of the other kinds if the debugger has started it.
-    const kinds = this.debug.config.request === 'attach' ? KINDS : ['iframe', 'worker'];
+    const { config, program } = this.debug;
+    const kinds = config.request === 'attach' || program.isTab ? KINDS : ['iframe', 'worker'];
     await this.channel.tell('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: true, flatten: true, filter: filterOf(kinds) });
   }
 

@@ -262,7 +262,7 @@ export function activate(context) {
   factory.storage = (context.storageUri ?? context.globalStorageUri).fsPath;
   context.subscriptions.push(
     ...PAGE_TYPES.flatMap(type => [debug.registerDebugAdapterDescriptorFactory(type, factory), debug.registerDebugConfigurationProvider(type, pageProvider(type))]),
-    ...['chrome', 'msedge'].map(type => debug.registerDebugConfigurationProvider(type, firstPages(type))),
+    ...['chrome', 'msedge', 'editor-browser'].map(type => debug.registerDebugConfigurationProvider(type, firstPages(type))),
     vscode.window.registerTerminalLinkProvider(linkProvider(terminal => ours.has(terminal) || terminal.name === TERMINAL)),
     command('extension.js-debug.debugLink', address => openLink(typeof address === 'string' ? address : undefined)),
     ...WINDOW_TYPES.flatMap(type => [debug.registerDebugAdapterDescriptorFactory(type, factory), debug.registerDebugConfigurationProvider(type, windowProvider)]),

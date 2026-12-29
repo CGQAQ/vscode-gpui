@@ -9,7 +9,7 @@
 
 Shortcuts are for Windows unless noted. The settings below are also in Settings and can differ for each language.
 
-[JavaScript and TypeScript](debugging-javascript.md) work at once, also [in pages](debugging-pages.md) in Chrome and Edge. For another language, install an extension with a debugger first.
+[JavaScript and TypeScript](debugging-javascript.md) work at once, also [in pages](debugging-pages.md) in Chrome, Edge and browser tabs. For another language, install an extension with a debugger first.
 
 ## Breakpoints
 

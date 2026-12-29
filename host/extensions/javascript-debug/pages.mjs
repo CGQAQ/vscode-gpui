@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { findBrowser, freeProfile, kindOfBrowser, nameOfBrowser, startBrowser } from './browser.mjs';
-import { connectBrowser } from './channel.mjs';
+import { connectBrowser, Shared } from './channel.mjs';
 import { filterOf, KINDS, Page, title } from './page.mjs';
 import { isInner } from './web.mjs';
 
@@ -44,6 +44,9 @@ export class Pages {
 
   get config() { return this.debug.config; }
 
+  /** The page is in a tab of the app itself. */
+  get isTab() { return kindOfBrowser(this.config.type) === 'editor-browser'; }
+
   /** No program of a terminal belongs to it. */
   knows() { return false; }
 
@@ -76,6 +79,7 @@ export class Pages {
       this.server = await debug.host.server?.(config.server);
       if (/^https?:/.test(address) && !await answers(address, Date.now() + timeout)) throw new Error(`The server didn't answer at ${address}.`);
     }
+    if (this.isTab) return this.#open(address);
     const env = { ...process.env }, cwd = config.cwd ?? (config.webRoot || dirname(config.file ?? '.'));
     for (const name of Object.keys(env)) if (/^(CODE_GPUI_|ELECTRON_RUN_AS_NODE$|NODE_OPTIONS$)/.test(name)) delete env[name];
     for (const [name, value] of Object.entries(config.env ?? {})) {
@@ -107,12 +111,49 @@ export class Pages {
     await this.#show(page.channel, address);
   }
 
+  /** Opens a tab of the app. Its page loads when the debugger is there. */
+  async #open(address) {
+    const isFile = /^file:/i.test(address), tab = await this.debug.host.tabs().open(isFile ? address : 'about:blank');
+    const page = this.#main = await this.#join(tab);
+    if (!isFile) return this.#show(page.channel, address);
+    page.leave?.();
+    await page.channel.tell('Page.reload');
+  }
+
+  /** Connects to a tab of the app. */
+  async #join(tab) {
+    const { debug, config } = this, shared = new Shared(text => void session.send(JSON.parse(text)));
+    const session = await debug.host.tabs().attach(tab, {
+      tell: message => shared.receive(message),
+      over: () => {
+        shared.end();
+        // Nothing else says that this page has gone.
+        if (config.noDebug) debug.finish();
+      },
+    });
+    shared.close = () => {
+      session.stop();
+      shared.end();
+    };
+    const root = this.#use(shared);
+    this.#first.promise.catch(() => {});
+    const { targetInfos: [{ targetId }] } = await root.call('Target.getTargets');
+    void root.tell('Target.attachToTarget', { targetId, flatten: true });
+    const page = await Promise.race([this.#first.promise, wait(config.timeout ?? 10000, undefined, { ref: false })]);
+    if (!page) throw new Error("The browser tab didn't answer.");
+    return page;
+  }
+
   async #show(channel, url) {
     const said = await Promise.race([channel.call('Page.navigate', { url }), wait(2000, {}, { ref: false })]);
     if (said.errorText && said.errorText !== 'net::ERR_ABORTED') this.debug.output({ category: 'stderr', output: `${this.name} couldn't open ${url} (${said.errorText})\n` });
   }
 
   async attach() {
+    if (this.isTab) {
+      const tab = await this.debug.host.tab(this.config.urlFilter || this.config.url);
+      return tab ? void await this.#join(tab) : this.debug.finish();
+    }
     const { config, debug } = this, { address = 'localhost', port = 9222, timeout = 10000, urlFilter, targetSelection, remoteHostHeader } = config;
     const end = Date.now() + timeout, place = `${address}:${port}`;
     let shared, problem;
@@ -202,7 +243,9 @@ export class Pages {
       const { targetInfo } = await channel.tell('Target.getTargetInfo') ?? {};
       page.leave?.();
       // The browser ends the scripts of a page that loads again, also one that is paused.
-      if (!address || targetInfo?.url === URL.parse(address)?.href) return channel.tell('Page.reload');
+      const isHere = !address || targetInfo?.url === URL.parse(address)?.href;
+      // A tab with a file never goes elsewhere.
+      if (isHere || (this.isTab && /^file:/i.test(address))) return channel.tell('Page.reload');
       if (page.paused) await page.go('resume');
       await this.#show(channel, address);
     }));
@@ -212,6 +255,8 @@ export class Pages {
     const { config, debug } = this;
     if (config.request === 'attach') return debug.detach();
     this.server?.stop();
+    // The tab stays, as somebody may still read the page.
+    if (this.isTab) return debug.detach();
     if (config.cleanUp === 'onlyTab' && this.#main?.info) return void await this.#shared.root.tell('Target.closeTarget', { targetId: this.#main.info.targetId });
     await this.#browser?.shared.close();
   }
@@ -219,7 +264,7 @@ export class Pages {
   dispose() {
     this.over = true;
     this.server?.stop();
-    if (this.config.request === 'attach') this.#shared?.close();
+    if (this.config.request === 'attach' || this.isTab) this.#shared?.close();
     else if (this.config.cleanUp !== 'onlyTab') void this.#browser?.shared.close();
   }
 }

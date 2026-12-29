@@ -86,7 +86,7 @@ async function fetchAndCacheShellGlobals(`],
 
 /** Those of this project. Their files are in `extensions`. */
 const own = {
-  'javascript-debug': { files: ['package.json', 'bootloader.cjs'] },
+  'javascript-debug': { files: ['package.json', 'bootloader.cjs', 'tabs.cjs'] },
   'javascript-profiles': { files: ['package.json', 'view.css'], threads: ['reader'], pages: ['view'] },
 };
 
@@ -153,7 +153,7 @@ export async function buildExtensions(license) {
     await Promise.all([
       ...['extension', ...threads].map(part => build({
         ...common, entryPoints: [join(from, part + '.mjs')], outfile: join(target, part + '.cjs'),
-        platform: 'node', format: 'cjs', target: 'node24', external: ['vscode'], define: { 'import.meta.dirname': '__dirname' },
+        platform: 'node', format: 'cjs', target: 'node24', external: ['vscode', './tabs.cjs'], define: { 'import.meta.dirname': '__dirname' },
       })),
       ...pages.map(part => build({ ...common, entryPoints: [join(from, part + '.mjs')], outfile: join(target, part + '.js'), format: 'iife', target: 'chrome120' })),
     ]);

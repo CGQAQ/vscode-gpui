@@ -56,7 +56,7 @@ import { createMenus } from './menus.mjs';
 import { createPlaceMenus } from './place-menus.mjs';
 import { createSchemas } from './schemas.mjs';
 import { createWaker } from './arrivals.mjs';
-import { createScriptDebugger, needsScriptDebugger } from './script-debugger.mjs';
+import { createScriptDebugger, needsScriptDebugger, lendTabs } from './script-debugger.mjs';
 import { createThemes } from './themes.mjs';
 import { createWordSegments } from './word-segments.mjs';
 import { createTabs } from './tabs.mjs';
@@ -314,6 +314,7 @@ const tabs = createTabs({ ext, request });
 // The file of the active editor of any kind, for variables, tasks and terminals.
 const activeFile = () => tabs.front() ? tabs.activeFile() : isElsewhere ? docs.activeDocument()?.path : docs.activeFile();
 const browsers = createBrowserTabs({ ext, request, send });
+lendTabs(init.extensions.allExtensions, browsers.debugger);
 const diff = createDiff({ docs, request, configuration, editors: customEditors });
 const multiDiff = createMultiDiff({ diff, docs, send, request });
 

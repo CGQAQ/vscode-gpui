@@ -39,6 +39,8 @@
     "onDebugResolve:pwa-chrome",
     "onDebugResolve:msedge",
     "onDebugResolve:pwa-msedge",
+    "onDebugResolve:editor-browser",
+    "onDebugResolve:pwa-editor-browser",
     "onCommand:extension.js-debug.debugLink",
     "onCommand:extension.js-debug.startProfile",
     "onCommand:extension.js-debug.stopProfile"
@@ -2903,6 +2905,409 @@
               "remoteHostHeader": {
                 "type": "string",
                 "description": "A `Host` header for the connection to the inspector."
+              }
+            }
+          }
+        }
+      },
+      {
+        "type": "editor-browser",
+        "label": "Web App (Integrated Browser)",
+        "languages": [
+          "html",
+          "css",
+          "scss",
+          "less",
+          "vue",
+          "svelte",
+          "handlebars"
+        ],
+        "configurationAttributes": {
+          "launch": {
+            "required": [],
+            "properties": {
+              "url": {
+                "type": "string",
+                "description": "The address of the page.",
+                "default": "http://localhost:8080"
+              },
+              "file": {
+                "type": "string",
+                "description": "A file to open in the browser tab, instead of an address.",
+                "default": "${workspaceFolder}/index.html"
+              },
+              "webRoot": {
+                "type": "string",
+                "description": "The folder that the server shows. The debugger finds the files of a page there.",
+                "default": "${workspaceFolder}"
+              },
+              "pathMapping": {
+                "type": "object",
+                "description": "Starts of addresses, and the folders where their files are.",
+                "default": {
+                  "/static": "${workspaceFolder}/static"
+                },
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "disableNetworkCache": {
+                "type": "boolean",
+                "description": "Load files again, even if the browser has them already.",
+                "default": true
+              },
+              "resolveSourceMapLocations": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "string"
+                },
+                "description": "Patterns for the files whose source maps the debugger reads.",
+                "default": null
+              },
+              "showAsyncStacks": {
+                "type": "boolean",
+                "description": "Show the async calls that led to the current call stack.",
+                "default": true
+              },
+              "skipFiles": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Patterns for files that the debugger skips. They can also be addresses.",
+                "default": [
+                  "${workspaceFolder}/node_modules/**"
+                ]
+              },
+              "smartStep": {
+                "type": "boolean",
+                "description": "Step through generated code that no source file has.",
+                "default": true
+              },
+              "sourceMapPathOverrides": {
+                "type": "object",
+                "description": "Names in source maps, and where these files are.",
+                "default": {
+                  "webpack:///src/*": "${webRoot}/*"
+                },
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "sourceMaps": {
+                "type": "boolean",
+                "description": "Use source maps if they exist.",
+                "default": true
+              },
+              "timeout": {
+                "type": "number",
+                "description": "Milliseconds to wait for the browser.",
+                "default": 10000
+              },
+              "server": {
+                "type": "object",
+                "description": "A server to start before the page: a configuration with a `program` for Node.js, or with a `command` for the terminal.",
+                "default": {
+                  "command": "npm start"
+                }
+              },
+              "profileStartup": {
+                "type": "boolean",
+                "default": false,
+                "description": "Start a performance profile as soon as the program starts. It ends with the program, or when you stop it."
+              }
+            }
+          },
+          "attach": {
+            "required": [],
+            "properties": {
+              "urlFilter": {
+                "type": "string",
+                "description": "Which tab to debug. A star stands for any text. If not exactly one tab fits, you can choose.",
+                "default": "localhost:*/*"
+              },
+              "webRoot": {
+                "type": "string",
+                "description": "The folder that the server shows. The debugger finds the files of a page there.",
+                "default": "${workspaceFolder}"
+              },
+              "pathMapping": {
+                "type": "object",
+                "description": "Starts of addresses, and the folders where their files are.",
+                "default": {
+                  "/static": "${workspaceFolder}/static"
+                },
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "disableNetworkCache": {
+                "type": "boolean",
+                "description": "Load files again, even if the browser has them already.",
+                "default": true
+              },
+              "resolveSourceMapLocations": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "string"
+                },
+                "description": "Patterns for the files whose source maps the debugger reads.",
+                "default": null
+              },
+              "showAsyncStacks": {
+                "type": "boolean",
+                "description": "Show the async calls that led to the current call stack.",
+                "default": true
+              },
+              "skipFiles": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Patterns for files that the debugger skips. They can also be addresses.",
+                "default": [
+                  "${workspaceFolder}/node_modules/**"
+                ]
+              },
+              "smartStep": {
+                "type": "boolean",
+                "description": "Step through generated code that no source file has.",
+                "default": true
+              },
+              "sourceMapPathOverrides": {
+                "type": "object",
+                "description": "Names in source maps, and where these files are.",
+                "default": {
+                  "webpack:///src/*": "${webRoot}/*"
+                },
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "sourceMaps": {
+                "type": "boolean",
+                "description": "Use source maps if they exist.",
+                "default": true
+              },
+              "timeout": {
+                "type": "number",
+                "description": "Milliseconds to wait for the browser.",
+                "default": 10000
+              }
+            }
+          }
+        },
+        "configurationSnippets": [
+          {
+            "label": "Integrated Browser: Launch",
+            "description": "Open a page in a browser tab of this window and debug it",
+            "body": {
+              "type": "editor-browser",
+              "request": "launch",
+              "name": "Launch Integrated Browser",
+              "url": "${2:http://localhost:8080}",
+              "webRoot": "^\"${3:\\${workspaceFolder\\}}\""
+            }
+          },
+          {
+            "label": "Integrated Browser: Attach",
+            "description": "Connect to a browser tab that is open",
+            "body": {
+              "type": "editor-browser",
+              "request": "attach",
+              "name": "Attach to Integrated Browser",
+              "webRoot": "^\"${2:\\${workspaceFolder\\}}\""
+            }
+          }
+        ]
+      },
+      {
+        "type": "pwa-editor-browser",
+        "label": "Web App (Integrated Browser)",
+        "deprecated": "Please use type editor-browser instead",
+        "configurationAttributes": {
+          "launch": {
+            "required": [],
+            "properties": {
+              "url": {
+                "type": "string",
+                "description": "The address of the page.",
+                "default": "http://localhost:8080"
+              },
+              "file": {
+                "type": "string",
+                "description": "A file to open in the browser tab, instead of an address.",
+                "default": "${workspaceFolder}/index.html"
+              },
+              "webRoot": {
+                "type": "string",
+                "description": "The folder that the server shows. The debugger finds the files of a page there.",
+                "default": "${workspaceFolder}"
+              },
+              "pathMapping": {
+                "type": "object",
+                "description": "Starts of addresses, and the folders where their files are.",
+                "default": {
+                  "/static": "${workspaceFolder}/static"
+                },
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "disableNetworkCache": {
+                "type": "boolean",
+                "description": "Load files again, even if the browser has them already.",
+                "default": true
+              },
+              "resolveSourceMapLocations": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "string"
+                },
+                "description": "Patterns for the files whose source maps the debugger reads.",
+                "default": null
+              },
+              "showAsyncStacks": {
+                "type": "boolean",
+                "description": "Show the async calls that led to the current call stack.",
+                "default": true
+              },
+              "skipFiles": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Patterns for files that the debugger skips. They can also be addresses.",
+                "default": [
+                  "${workspaceFolder}/node_modules/**"
+                ]
+              },
+              "smartStep": {
+                "type": "boolean",
+                "description": "Step through generated code that no source file has.",
+                "default": true
+              },
+              "sourceMapPathOverrides": {
+                "type": "object",
+                "description": "Names in source maps, and where these files are.",
+                "default": {
+                  "webpack:///src/*": "${webRoot}/*"
+                },
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "sourceMaps": {
+                "type": "boolean",
+                "description": "Use source maps if they exist.",
+                "default": true
+              },
+              "timeout": {
+                "type": "number",
+                "description": "Milliseconds to wait for the browser.",
+                "default": 10000
+              },
+              "server": {
+                "type": "object",
+                "description": "A server to start before the page: a configuration with a `program` for Node.js, or with a `command` for the terminal.",
+                "default": {
+                  "command": "npm start"
+                }
+              },
+              "profileStartup": {
+                "type": "boolean",
+                "default": false,
+                "description": "Start a performance profile as soon as the program starts. It ends with the program, or when you stop it."
+              }
+            }
+          },
+          "attach": {
+            "required": [],
+            "properties": {
+              "urlFilter": {
+                "type": "string",
+                "description": "Which tab to debug. A star stands for any text. If not exactly one tab fits, you can choose.",
+                "default": "localhost:*/*"
+              },
+              "webRoot": {
+                "type": "string",
+                "description": "The folder that the server shows. The debugger finds the files of a page there.",
+                "default": "${workspaceFolder}"
+              },
+              "pathMapping": {
+                "type": "object",
+                "description": "Starts of addresses, and the folders where their files are.",
+                "default": {
+                  "/static": "${workspaceFolder}/static"
+                },
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "disableNetworkCache": {
+                "type": "boolean",
+                "description": "Load files again, even if the browser has them already.",
+                "default": true
+              },
+              "resolveSourceMapLocations": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "string"
+                },
+                "description": "Patterns for the files whose source maps the debugger reads.",
+                "default": null
+              },
+              "showAsyncStacks": {
+                "type": "boolean",
+                "description": "Show the async calls that led to the current call stack.",
+                "default": true
+              },
+              "skipFiles": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Patterns for files that the debugger skips. They can also be addresses.",
+                "default": [
+                  "${workspaceFolder}/node_modules/**"
+                ]
+              },
+              "smartStep": {
+                "type": "boolean",
+                "description": "Step through generated code that no source file has.",
+                "default": true
+              },
+              "sourceMapPathOverrides": {
+                "type": "object",
+                "description": "Names in source maps, and where these files are.",
+                "default": {
+                  "webpack:///src/*": "${webRoot}/*"
+                },
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "sourceMaps": {
+                "type": "boolean",
+                "description": "Use source maps if they exist.",
+                "default": true
+              },
+              "timeout": {
+                "type": "number",
+                "description": "Milliseconds to wait for the browser.",
+                "default": 10000
               }
             }
           }

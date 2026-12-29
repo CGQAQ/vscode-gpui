@@ -105,7 +105,7 @@ test('a new launch file has the main program, and the list of debuggers has the 
   const { h, p, action } = await start(t, { 'package.json': { main: './lib/index.js', scripts: { build: 'node build.js', 'my test': 'node --test' } }, 'lib/index.js': '' });
   action('configure');
   const debuggers = await h.next('pick');
-  assert.deepEqual(debuggers.items.map(({ label }) => label), ['Node.js', 'VS Code Extension Development', 'Web App (Chrome)', 'Web App (Edge)']);
+  assert.deepEqual(debuggers.items.map(({ label }) => label), ['Node.js', 'VS Code Extension Development', 'Web App (Chrome)', 'Web App (Edge)', 'Web App (Integrated Browser)']);
   h.result(debuggers, 0);
   const open = await h.next('open'), text = readFileSync(join(p.root, '.vscode/launch.json'), 'utf8');
   h.send({ type: 'document', path: open.path, version: 1, active: true, text, languageId: 'jsonc' });
@@ -257,7 +257,7 @@ test('an HTML file asks for its browser, and addresses can be opened with the de
   show('index.html', 'html');
   action('start', { file: at('index.html') });
   const browsers = await h.next('pick');
-  assert.deepEqual([browsers.title, ...browsers.items.map(({ label }) => label)], ['Select debugger', 'Web App (Chrome)', 'Web App (Edge)']);
+  assert.deepEqual([browsers.title, ...browsers.items.map(({ label }) => label)], ['Select debugger', 'Web App (Chrome)', 'Web App (Edge)', 'Web App (Integrated Browser)']);
   h.result(browsers, undefined, false);
   h.command('extension.js-debug.debugLink');
   const box = await h.next('pick');
