@@ -1,5 +1,15 @@
 # Milestones
 
+## 0.868.0
+
+You see when [an extension works on what you paste](docs/copying.md#paste-in-another-way), and don't have to wait for it.
+
+- If an extension needs more than half a second for a paste, a sign turns at the cursor. Click it to paste the plain text at once. Until now the editor gave up after two seconds without a word, so slow extensions never had a chance.
+- The same sign appears when you drop a file into a text. A click on it stops the drop.
+- If you type or move the cursor, the paste ends and your text stays as it is.
+- **Paste As...** shows in the status bar that it works. The last row of its list lets you choose which way comes first.
+- If an extension can't prepare what you chose, a message has the reason.
+
 ## 0.867.0
 
 Small notes tell you [what is left out](docs/find.md#limits), and what you could lose.

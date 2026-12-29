@@ -52,6 +52,7 @@ exports.activate = context => {
     },
     resolveDocumentPasteEdit(edit) {
       if (!edit.source) return;
+      if (edit.source === 'broken') throw new Error('No pair for this');
       edit.additionalEdit = new v.WorkspaceEdit();
       edit.additionalEdit.insert(edit.doc.uri, new v.Position(0, 0), '// imported\n');
       edit.insertText = new v.SnippetString().appendPlaceholder(edit.source).appendText(' = ').appendTabstop(1).appendText(';');

@@ -59,9 +59,9 @@
     <key>CFBundleInfoDictionaryVersion</key>
     <string>6.0</string>
     <key>CFBundleShortVersionString</key>
-    <string>0.867.0</string>
+    <string>0.868.0</string>
     <key>CFBundleVersion</key>
-    <string>0.867.0</string>
+    <string>0.868.0</string>
     <key>NSHighResolutionCapable</key>
     <true/>
     <key>NSAppTransportSecurity</key>

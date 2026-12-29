@@ -615,7 +615,7 @@ export const probes = [
   ['editor', 'MODAL_EDITOR', 'smoke/modal_editor.rs',
     'Verified editors above the others: settings, shortcuts, extensions and all files, their size and place, keys, unsaved changes, a restart and a large video.'],
   ['editor', 'PASTE_CHOICES', 'smoke/paste_choices.rs',
-    'Verified the button for other ways to paste, its list by key and mouse, plain text, preferences and hiding it.'],
+    'Verified the button for other ways to paste, its list by key and mouse, plain text, preferences, hiding it and the sign of a slow extension.'],
   ['editor', 'WINDOW_PARTS', 'smoke/window_parts.rs',
     'Verified the secondary side bar over the whole window and in new folders, edges that light up and are easy to grab, editors that scroll together, and the delay of tooltips.'],
   ['editor', 'EDGE_CORNERS', 'smoke/edge_corners.rs',

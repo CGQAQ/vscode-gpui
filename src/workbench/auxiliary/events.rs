@@ -37,6 +37,7 @@ fn follows_editor(event: &Event) -> bool {
             | Event::SelectionRanges { .. }
             | Event::DefaultPaste { .. }
             | Event::TransferChoices { .. }
+            | Event::TransferWait { .. }
             // Places in texts.
             | Event::ShowLocations { .. }
             | Event::FindReferences { .. }

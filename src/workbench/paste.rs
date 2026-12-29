@@ -59,6 +59,8 @@ pub(super) struct ExtensionPaste {
     waiting: Option<Waiting>,
     /// The button that offers something else.
     pub choices: Option<paste_choices::Choices>,
+    /// The sign that an extension still works.
+    pub wait: Option<paste_choices::Wait>,
 }
 
 impl ExtensionPaste {

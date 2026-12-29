@@ -220,7 +220,8 @@ test('links in copied text still lead to their files after a paste elsewhere', a
   // The text goes in as it is, unless the user asks for more.
   paste(to, { text: copied, copyId: 'one' });
   await h.next('defaultPaste');
-  assert.deepEqual(await choose('one'), ['Insert Plain Text', 'Paste and update pasted links']);
+  assert.deepEqual(await choose('one'), ['Insert Plain Text', 'Paste and update pasted links',
+    'Configure preferred paste action...']);
   const change = await h.next('edit');
   assert.equal(change.text, '[Page](../page.md) and [ref][x]\n\n[x]: https://example.com');
   h.result(change);

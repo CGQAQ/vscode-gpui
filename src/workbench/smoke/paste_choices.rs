@@ -113,6 +113,51 @@ pub(super) async fn exercise(
     key(cx, "cmd-z");
     wait_for!(|app: &Workbench, _: &App| text(app) == "old");
 
+    // An extension that takes long: a sign turns behind the text, and a click
+    // on it pastes at once.
+    view.update(cx, |_, cx| {
+        clipboard::put(gpui::ClipboardItem::new_string("stalled".into()), cx);
+    });
+    paste(cx);
+    wait_for!(|app: &Workbench, _: &App| app.extension_paste.wait.is_some());
+    draw(cx, "paste-waits");
+    assert!(view.read_with(cx, |app, _| text(app) == "old"));
+    let found = screen_reader_probe::read(view, cx, &draw).await;
+    let title = "Running paste handlers. Click to cancel and do basic paste";
+    found.find("Button", title);
+    let place = view.read_with(cx, |app, cx| app.wait_bounds(cx).unwrap());
+    let place = place.center();
+    let rests = gpui::PlatformInput::MouseMove(gpui::MouseMoveEvent {
+        position: place,
+        pressed_button: None,
+        modifiers: Default::default(),
+    });
+    view.downgrade()
+        .update_in(cx, |_, w, cx| {
+            let window = w.window_handle();
+            cx.defer(move |cx| {
+                let _ = cx.update_window(window, |_, w, cx| w.dispatch_event(rests, cx));
+            });
+        })
+        .unwrap();
+    draw(cx, "");
+    draw(cx, "paste-waits-mouse");
+    click(cx, f32::from(place.x), f32::from(place.y));
+    draw(cx, "paste-waits-clicked");
+    wait_for!(|app: &Workbench, _: &App| text(app) == "stalled");
+    view.read_with(cx, |app, _| assert!(app.extension_paste.wait.is_none()));
+    key(cx, "cmd-z");
+    wait_for!(|app: &Workbench, _: &App| text(app) == "old");
+    // Another place of the cursor stops the paste, and the text stays.
+    paste(cx);
+    wait_for!(|app: &Workbench, _: &App| app.extension_paste.wait.is_some());
+    key(cx, "left");
+    wait_for!(|app: &Workbench, _: &App| app.extension_paste.wait.is_none());
+    assert!(view.read_with(cx, |app, _| text(app) == "old"));
+    view.update(cx, |_, cx| {
+        clipboard::put(gpui::ClipboardItem::new_string("auto".into()), cx);
+    });
+
     // The preferred way, without a button.
     set(
         cx,
@@ -133,6 +178,6 @@ pub(super) async fn exercise(
         })
         .unwrap();
     println!(
-        "Verified the button for other ways to paste, its list by key and mouse, plain text, preferences and hiding it."
+        "Verified the button for other ways to paste, its list by key and mouse, plain text, preferences, hiding it and the sign of a slow extension."
     );
 }

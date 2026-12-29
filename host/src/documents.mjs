@@ -1278,6 +1278,7 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
     announceFiles: disk.announce,
     prepareCopy: transfers.prepareCopy, clearCopy: transfers.clearCopy,
     paste: transfers.paste, drop: transfers.drop, automaticPaste: transfers.automaticPaste, changeTransfer: transfers.changeTransfer,
+    stopTransfer: transfers.stopTransfer,
     /** The commands of the editor itself treat the cells of notebooks alone. */
     activeDocument, enteredText, shownDocuments, comparedEditor, speechTarget,
     putCell: (book, cell) => { cells.put(book, cell); invalidateQueries(); },

@@ -23,7 +23,7 @@ test('Paste As ranks providers by yieldTo, resolves the choice and commits its s
   const { h, paste } = await setup(t);
   await paste('name');
   const pick = await h.next('pick');
-  assert.deepEqual(pick.items.map(i => i.label), ['Insert linked pair', 'List ranges', 'Insert Plain Text']);
+  assert.deepEqual(pick.items.map(i => i.label), ['Insert linked pair', 'List ranges', 'Insert Plain Text', 'Configure preferred paste action...']);
   h.result(pick, 0);
   const edit = await h.next('edit');
   assert.equal(edit.text, '// imported\r\n😀 name = name; tail\r\n');
@@ -74,7 +74,7 @@ test('moving the caret cancels a pending provider and dismisses a stale picker, 
   h.result(pick, 0);
   h.command('test.disposePaste');
   await paste('disposed', { kind: 'text.pair' });
-  assert.match((await h.next('message')).text, /No matching paste/);
+  assert.match((await h.next('message')).text, /^No paste edits for 'text\.pair' found$/);
   await h.stop();
 });
 
@@ -88,7 +88,6 @@ test('automatic paste advertises only matching files, uses kind preferences and 
     ['test', ['missing', 'text.pair.ranges'], 'second test'],
     ['test', ['text.plain']],
     ['plain', []],
-    ['stalled', []],
   ]) {
     h.send({ ...event, type: 'automaticPaste', text, preferences });
     if (!expected) {
@@ -106,6 +105,47 @@ test('automatic paste advertises only matching files, uses kind preferences and 
   assert.equal(remaining.canCopy, false);
   assert.equal(remaining.plain, false);
   await h.stop();
+});
+
+test('a slow paste shows a sign, and a click on it pastes plain text at once', async t => {
+  const { h, event } = await setup(t);
+  await h.next('pasteSupport');
+  const gesture = { ...event, type: 'automaticPaste', text: 'stalled', preferences: [], chooses: true };
+  h.send(gesture);
+  const sign = await h.next('transferWait');
+  // The sign is where the selected text ends.
+  assert.deepEqual(sign.place, { path: event.path, drop: false, position: pos(6) });
+  h.send({ type: 'stopTransfer' });
+  assert.deepEqual(await h.next('transferWait'), { type: 'transferWait', id: sign.id });
+  const paste = await h.next('defaultPaste');
+  assert.deepEqual([paste.path, paste.version, paste.choices], [event.path, event.version, false]);
+
+  // Moving the cursor stops it, too, without a paste.
+  h.send(gesture);
+  const second = await h.next('transferWait');
+  assert.notEqual(second.id, sign.id);
+  h.send({ ...event, anchor: pos(0) });
+  assert.deepEqual(await h.next('transferWait'), { type: 'transferWait', id: second.id });
+  // Nothing waits any more.
+  h.send({ type: 'stopTransfer' });
+  h.send({ ...gesture, anchor: pos(0), text: 'plain' });
+  await h.next('defaultPaste');
+  await h.stop();
+  assert(!h.pendingTypes().includes('transferWait'));
+});
+
+test('Paste As shows that it works, and a way that cannot be prepared is named', async t => {
+  const { h, paste } = await setup(t);
+  await paste('wait');
+  const works = await h.next('progress');
+  assert.deepEqual([works.title, works.place, works.done], ['Running paste handlers', 'window', false]);
+  h.send({ type: 'stopTransfer' });
+  const done = await h.next('progress');
+  assert.deepEqual([done.id, done.done], [works.id, true]);
+  await paste('broken');
+  h.result(await h.next('pick'), 0);
+  assert.match((await h.next('error')).text, /^Error resolving edit 'Insert linked pair':\nNo pair for this$/);
+  await h.stop(/Error: /);
 });
 
 test('what was pasted can become another choice, and plain text again', async t => {
@@ -231,7 +271,7 @@ test('explicit Paste As supplies image bytes without inventing a file URI and ho
   await paste({ image }, undefined, 'editor.action.pasteAsText');
   await paste({ image });
   const pick = await h.next('pick');
-  assert.deepEqual(pick.items.map(i => i.label), ['Insert PNG details']);
+  assert.deepEqual(pick.items.map(i => i.label), ['Insert PNG details', 'Configure preferred paste action...']);
   h.result(pick, 0);
   const edit = await h.next('edit');
   assert.equal(edit.text, '😀 image.png / 137 / false tail\r\n');
@@ -245,7 +285,8 @@ test('copied files offer lazy file bytes, URI list and workspace-relative paths'
   writeFileSync(file, Buffer.from([31, 0, 99]));
   await paste({ paths: [file] });
   const pick = await h.next('pick');
-  assert.deepEqual(pick.items.map(i => i.label), ['Insert PNG details', 'Insert Relative Path', 'Insert Path']);
+  assert.deepEqual(pick.items.map(i => i.label), ['Insert PNG details', 'Insert Relative Path', 'Insert Path',
+    'Configure preferred paste action...']);
   h.result(pick, 0);
   const edit = await h.next('edit');
   assert.equal(edit.text, '😀 a #.png / 31 / true tail\r\n');

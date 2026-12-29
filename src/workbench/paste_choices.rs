@@ -38,6 +38,30 @@ pub(super) struct Choices {
     selections: Vec<(Range<usize>, bool)>,
 }
 
+/// An extension still works on what was pasted or dropped here.
+pub(super) struct Wait {
+    id: u64,
+    pub editor: Entity<EditorState>,
+    pub at: usize,
+    pub title: SharedString,
+}
+
+/// What happens at the sign, and what a click does.
+fn wait_title(place: &host::TransferPlace) -> String {
+    let title = match (&place.edit, place.drop) {
+        (Some(edit), false) => {
+            let text = format!("Resolving paste edit for '{edit}'. Click to cancel");
+            phrase(&text).into_owned()
+        }
+        (_, true) => say("Running drop handlers. Click to cancel").to_owned(),
+        (None, false) => {
+            say("Running paste handlers. Click to cancel and do basic paste").to_owned()
+        }
+    };
+    // The names of extensions can have line breaks.
+    title.replace(['\r', '\n'], " ")
+}
+
 /// Which command a key means.
 fn meaning(key: &Keystroke, drop: bool, os: OperatingSystem) -> Option<&'static str> {
     let wanted = |id| matches!(id, DROP | HIDE_DROP) == drop;
@@ -67,6 +91,38 @@ impl Workbench {
             }
         });
         cx.notify();
+    }
+
+    /// Shows where an extension works and what a click does, or no longer.
+    pub(super) fn show_wait(
+        &mut self,
+        id: u64,
+        place: Option<host::TransferPlace>,
+        cx: &mut Context<Self>,
+    ) {
+        let doc = self.tabs.get(self.active).and_then(Tab::text);
+        let wait = place.and_then(|place| {
+            let doc = doc.filter(|doc| doc.key() == Some(&*place.path))?;
+            Some(Wait {
+                id,
+                editor: doc.editor.clone(),
+                at: place.position.byte(doc.editor.read(cx).text()),
+                title: wait_title(&place).into(),
+            })
+        });
+        let known = &mut self.extension_paste.wait;
+        if wait.is_some() || known.as_ref().is_some_and(|known| known.id == id) {
+            *known = wait;
+            cx.notify();
+        }
+    }
+
+    /// The user doesn't want to wait for the extension.
+    pub(super) fn stop_wait(&mut self, cx: &mut Context<Self>) {
+        if self.extension_paste.wait.take().is_some() {
+            self.send(json!({"type":"stopTransfer"}));
+            cx.notify();
+        }
     }
 
     /// The button is gone when the cursor moves or the text changes.
@@ -199,6 +255,18 @@ pub(super) fn preferences() -> impl Iterator<Item = host::Preference> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_sign_says_what_a_click_does() {
+        let mut place = host::TransferPlace::default();
+        let paste = "Running paste handlers. Click to cancel and do basic paste";
+        assert_eq!(wait_title(&place), paste);
+        place.edit = Some("As a\nlink".into());
+        let link = "Resolving paste edit for 'As a link'. Click to cancel";
+        assert_eq!(wait_title(&place), link);
+        place.drop = true;
+        assert_eq!(wait_title(&place), "Running drop handlers. Click to cancel");
+    }
 
     #[test]
     fn the_same_keys_change_what_was_pasted_or_dropped() {

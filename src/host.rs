@@ -366,6 +366,16 @@ pub struct LinkedNames {
     pub word: Option<PatternSource>,
 }
 
+/// Where an extension works on what was pasted or dropped.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct TransferPlace {
+    pub path: PathBuf,
+    pub position: Pos,
+    pub drop: bool,
+    /// The chosen way, while it is prepared.
+    pub edit: Option<String>,
+}
+
 #[derive(Debug, Copy, Clone, Deserialize)]
 pub struct TextRange {
     pub start: Pos,
@@ -3074,6 +3084,11 @@ pub enum Event {
         /// Whether extensions know other ways.
         #[serde(default)]
         choices: bool,
+    },
+    /// An extension works on what was pasted or dropped at a place, or is done.
+    TransferWait {
+        id: u64,
+        place: Option<TransferPlace>,
     },
     /// What was pasted or dropped can be inserted in another way.
     TransferChoices {

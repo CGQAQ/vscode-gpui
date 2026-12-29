@@ -1618,6 +1618,7 @@ impl Workbench {
                 choices,
             } => self.default_paste(&path, version, choices, window, cx),
             Event::TransferChoices { path, drop } => self.show_choices(&path, drop, cx),
+            Event::TransferWait { id, place } => self.show_wait(id, place, cx),
             Event::DocumentLinks {
                 session,
                 path,

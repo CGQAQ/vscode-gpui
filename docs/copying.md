@@ -48,6 +48,8 @@ Set `editor.formatOnPaste` to `true` to format pasted text with an extension tha
 
 Extensions can know several ways to paste the same thing: as a link, with its imports, or as plain text. The first one is used, and a button appears below the text. Click it or press **Ctrl+.** (⌘. on macOS) to choose another way. The button hides when you type, move the cursor or press Escape.
 
+If an extension needs more than half a second, a sign turns at the cursor. Click it to stop waiting and paste the plain text. If you type or move the cursor, the paste ends without a change. After a drop, a click on the sign inserts nothing.
+
 You see the same button after you [drop a file into a text](#drop-files-into-a-text) with Shift. All of this also works in [cells of notebooks](notebooks.md#paste-and-drop-in-cells).
 
 | Setting | What it does |
