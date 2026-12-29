@@ -1,5 +1,12 @@
 # Milestones
 
+## 0.880.0
+
+Debug the tests of an extension that uses the [test CLI](docs/extension-development.md#tests-with-the-test-cli).
+
+- `testConfiguration` in `launch.json` names the file of `@vscode/test-cli`, such as `.vscode-test.mjs`. The debugger reads from it which tests there are and how their window starts.
+- If there are several, choose one from a list, or name it in `testConfigurationLabel`.
+
 ## 0.879.0
 
 The debugger also stops in pages that are in a [browser tab](docs/debugging-pages.md#a-browser-tab).

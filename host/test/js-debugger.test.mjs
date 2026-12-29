@@ -13,6 +13,7 @@ import { ownerBefore } from '../extensions/javascript-debug/completions.mjs';
 import { matcher } from '../extensions/javascript-debug/glob.mjs';
 import { listenFor, newAddress, readEnvironment, variables, words } from '../extensions/javascript-debug/launch.mjs';
 import { SourceMap } from '../extensions/javascript-debug/source-map.mjs';
+import { withTests } from '../extensions/javascript-debug/test-cli.mjs';
 import { format } from '../extensions/javascript-debug/values.mjs';
 import { Client, files } from './js-debug-client.mjs';
 
@@ -376,6 +377,36 @@ process.stdin.resume().on('end', () => process.exit());
   assert.match(c.output, /^--extensionDevelopmentPath=/m);
   await c.send('disconnect', { terminateDebuggee: true });
   await c.next('terminated');
+});
+
+test('tests of an extension that its test CLI names', async t => {
+  const tests = [
+    { config: { label: 'unit', launchArgs: ['--disable-extensions'] }, extensionDevelopmentPath: '/bird', extensionTestsPath: '/cli/runner.cjs', env: { TESTS: 'unit' } },
+    { config: {}, extensionDevelopmentPath: ['/bird', '/egg'], extensionTestsPath: '/cli/runner.cjs', env: {} },
+  ];
+  const { at } = files(t, {
+    'node_modules/@vscode/test-cli/out/bin.mjs': `import { basename } from 'node:path';
+const [, , name, file, wish] = process.argv;
+if (name !== '--config' || wish !== '--list-configuration') process.exit(2);
+if (basename(file) === 'broken.mjs') throw new Error('no such thing');
+console.log(basename(file) === 'none.mjs' ? '[]' : ${JSON.stringify(JSON.stringify(tests))});
+`,
+    'bird/.vscode-test.mjs': '', 'bird/broken.mjs': '', 'bird/none.mjs': '',
+  });
+  const config = { type: 'extensionHost', testConfiguration: at('bird/.vscode-test.mjs'), args: '--user-data-dir "my data"', env: { TESTS: 'all', MORE: '1' } };
+  const never = () => assert.fail('Nobody has to choose');
+  const unit = await withTests({ ...config, testConfigurationLabel: 'unit' }, never);
+  assert.deepEqual(unit.args, ['--user-data-dir', 'my data', '--disable-extensions', '--extensionDevelopmentPath=/bird', '--extensionTestsPath=/cli/runner.cjs']);
+  assert.deepEqual(unit.env, { TESTS: 'unit', MORE: '1' });
+  const second = await withTests({ ...config, args: undefined }, all => {
+    assert.deepEqual(all.map(({ label }) => label), ['unit', '#2']);
+    return all[1];
+  });
+  assert.deepEqual(second.args, ['--extensionDevelopmentPath=/bird', '--extensionDevelopmentPath=/egg', '--extensionTestsPath=/cli/runner.cjs']);
+  assert.equal(await withTests(config, () => undefined), undefined);
+  await assert.rejects(withTests({ ...config, testConfigurationLabel: 'other' }, never), /Cannot find "other" in .*It has "unit", "#2"/);
+  await assert.rejects(withTests({ ...config, testConfiguration: at('bird/broken.mjs') }, never), /Cannot read the tests in [^]*no such thing/);
+  await assert.rejects(withTests({ ...config, testConfiguration: at('bird/none.mjs') }, never), /There are no tests/);
 });
 
 test('attaching to programs that run already', async t => {

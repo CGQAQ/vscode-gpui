@@ -126,7 +126,7 @@ Extensions get the whole module `vscode` of version 1.150.0. Every call that isn
 | Gray suggestions | While the list of suggestions is open, this text only shows if the selected suggestion keeps the letters that are there |
 | Pages | A hidden page always keeps its content, also without `retainContextWhenHidden`. `portMapping` only works with the same port on both sides on macOS. On Linux an [installed browser](../docs/extension-ui.md#pages-on-linux) draws them |
 | Dialogs | macOS shows no titles above its dialogs, as in VS Code. On Linux, one dialog can't choose files and folders together |
-| Pages with a debugger | [`debugWebviews` and `debugWebWorkerHost`](../docs/extension-development.md#what-is-missing) do nothing |
+| Pages with a debugger | [`debugWebviews`](../docs/extension-development.md#what-is-missing) does nothing |
 | Terminals | The Command Prompt of Windows has no shell integration, as in VS Code. `creationOptions.env` of the user's own terminals is left out |
 | `extensions.onDidChange` | Fires for extensions that the user installs or turns on. After an update, or without one of them, [all start again](../docs/install-extensions.md#when-extensions-restart) |
 | Settings | Names with `password`, `token` and the like are not on the Settings page. They work in the file |

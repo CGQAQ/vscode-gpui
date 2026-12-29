@@ -1288,6 +1288,16 @@
                 "type": "boolean",
                 "description": "Use source maps if they exist.",
                 "default": true
+              },
+              "testConfiguration": {
+                "type": "string",
+                "markdownDescription": "Path to a test configuration file for the [test CLI](https://code.visualstudio.com/api/working-with-extensions/testing-extension#quick-setup-the-test-cli).",
+                "default": "${workspaceFolder}/.vscode-test.js"
+              },
+              "testConfigurationLabel": {
+                "type": "string",
+                "markdownDescription": "A single configuration to run from the file. If not specified, you may be asked to pick.",
+                "default": ""
               }
             }
           }
@@ -1456,6 +1466,16 @@
                 "type": "boolean",
                 "description": "Use source maps if they exist.",
                 "default": true
+              },
+              "testConfiguration": {
+                "type": "string",
+                "markdownDescription": "Path to a test configuration file for the [test CLI](https://code.visualstudio.com/api/working-with-extensions/testing-extension#quick-setup-the-test-cli).",
+                "default": "${workspaceFolder}/.vscode-test.js"
+              },
+              "testConfigurationLabel": {
+                "type": "string",
+                "markdownDescription": "A single configuration to run from the file. If not specified, you may be asked to pick.",
+                "default": ""
               }
             }
           }

@@ -12,6 +12,7 @@ import { expression, slashes } from './glob.mjs';
 import { lenses } from './npm-lens.mjs';
 import { listenFor, NAME, newAddress, OPTIONS, variables } from './launch.mjs';
 import { profiling } from './profiling.mjs';
+import { withTests } from './test-cli.mjs';
 import { WINDOW_TYPES } from './window.mjs';
 
 const TYPES = ['node', 'pwa-node', 'node-terminal'];
@@ -180,14 +181,20 @@ const provider = {
 /** The window of an extension that somebody works on. */
 const windowProvider = {
   resolveDebugConfiguration(folder, config) {
-    if (config.testConfiguration) {
-      void vscode.window.showErrorMessage('The debugger does not read "testConfiguration". Name the tests in "args" with --extensionTestsPath.');
-      return;
-    }
-    return { ...!config.request && !config.name && ofExtension(folder ?? firstFolder()), runtimeExecutable: '${execPath}', args: EXTENSION.args, autoAttachChildProcesses: false, skipFiles: SKIP, ...config, request: 'launch' };
+    return { ...!config.request && !config.name && ofExtension(folder ?? firstFolder()), runtimeExecutable: '${execPath}', args: config.testConfiguration ? [] : EXTENSION.args, autoAttachChildProcesses: false, skipFiles: SKIP, ...config, request: 'launch' };
   },
-  resolveDebugConfigurationWithSubstitutedVariables(folder, config) {
+  async resolveDebugConfigurationWithSubstitutedVariables(folder, config) {
     const root = folder?.uri.fsPath ?? vscode.workspace.workspaceFolders?.[0]?.uri.fsPath, base = root ?? process.cwd();
+    if (config.testConfiguration) {
+      try {
+        config = await withTests({ ...config, testConfiguration: resolve(base, config.testConfiguration) },
+          tests => vscode.window.showQuickPick(tests, { placeHolder: 'Select test configuration to run' }));
+      } catch (error) {
+        void vscode.window.showErrorMessage(error.message);
+        return;
+      }
+      if (!config) return;
+    }
     // The app is not what the author of an extension looks for.
     const own = [vscode.env.appRoot, resolve(vscode.env.appRoot, '../builtin')].map(path => slashes(path) + '/**');
     return {

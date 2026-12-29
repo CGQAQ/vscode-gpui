@@ -83,10 +83,26 @@ A configuration in [`launch.json`](debugging.md#write-a-configuration) has the t
 | `preLaunchTask` | Compiles the extension first |
 | `env`, `envFile` | Variables for the window and the extension |
 | `runtimeExecutable` | Another copy of the app. Without it, the window is one of the app that you use |
+| `testConfiguration` | [A file with your tests](#tests-with-the-test-cli) |
 | `autoAttachChildProcesses` | With `true`, Node.js programs that your extension starts are debugged as well |
 | `skipFiles` | [Files that you don't want to see](debugging-javascript.md#files-that-you-dont-want-to-see). The files of the app are among them |
 
 Configurations that you wrote for VS Code work, too.
+
+### Tests with the test CLI
+
+The package `@vscode/test-cli` keeps your tests in a file such as `.vscode-test.mjs`. Name this file instead of the paths in `args`:
+
+```json
+{
+  "name": "Extension Tests",
+  "type": "extensionHost",
+  "request": "launch",
+  "testConfiguration": "${workspaceFolder}/.vscode-test.mjs"
+}
+```
+
+If the file has several configurations, you choose one from a list. `testConfigurationLabel` names it at once. The package has to be installed in the folder of the file or above it.
 
 ## Start such a window yourself
 
@@ -102,6 +118,5 @@ In the extension, `context.extensionMode` is `Development` in such a window, and
 ## What is missing
 
 - The second window can't be on another computer.
-- Pages of an extension, such as webviews, have no debugger. `debugWebviews` and `debugWebWorkerHost` do nothing.
-- `testConfiguration`, for the package `@vscode/test-cli`, doesn't work. Name the tests in `args`.
-- An extension for browsers runs in Node.js here, too, as the [compatibility table](../host/README.md#compatibility) says.
+- Pages of an extension, such as webviews, have no debugger. `debugWebviews` does nothing.
+- An extension for browsers runs in Node.js here, too, as the [compatibility table](../host/README.md#compatibility) says. The debugger reaches it like any other, without `debugWebWorkerHost`.

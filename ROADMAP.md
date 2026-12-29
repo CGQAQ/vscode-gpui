@@ -1,6 +1,6 @@
 # Code GPUI roadmap
 
-**Current release** [0.879.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.880.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 This page says [what works and what is missing](#what-works-today), and [what nobody has seen working yet](#behavior-still-to-verify).
 
@@ -58,6 +58,7 @@ What comes first is at the top.
 
 ## Recent milestones
 
+- [x] **0.880** · Debug tests of extensions that use the [test CLI](docs/extension-development.md#tests-with-the-test-cli).
 - [x] **0.879** · Debug pages in [browser tabs](docs/debugging-pages.md#a-browser-tab).
 - [x] **0.878** · Extensions get the whole [developer tools of a browser tab](docs/browser.md#developer-tools), after a question.
 - [x] **0.877** · Saved pages and workspaces with several folders for [files in browser tabs](docs/browser.md#files) on macOS.
