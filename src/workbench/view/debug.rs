@@ -1,6 +1,7 @@
 mod disassembly;
 mod exception;
 mod exception_box;
+pub(super) mod hover;
 mod launcher;
 mod memory;
 mod notebook_variables;

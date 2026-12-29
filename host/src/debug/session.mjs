@@ -989,7 +989,7 @@ export class Session {
       const target = await raceTimeout(raceCancellation(resolve(source.token), source.token), 2000, () => source.cancel());
       if (!target || !valid()) return;
       const { expression, range } = target;
-      let markdown;
+      let markdown, value;
       if (this.#capabilities.supportsEvaluateForHovers === true) {
         const args = { frameId: this.#frame, context: 'hover', expression };
         const raw = this.localSource(path);
@@ -1002,14 +1002,18 @@ export class Session {
         const reply = await raceTimeout(result, 3000, () => source.cancel());
         if (!valid()) return;
         markdown = hoverMarkdown(expression, reply?.result, reply?.type);
+        value = reply;
       } else {
         // Never send evaluate without opt-in. Only read the variables of the frame.
         const names = expression.split('.').map(name => name.trim()).filter(Boolean);
         const found = await raceTimeout(this.#findVariable(names, valid), 3000, () => source.cancel());
         if (!valid()) return;
         if (found) markdown = hoverMarkdown(expression, found.value, found.type);
+        value = found;
       }
-      if (markdown) return { markdown, range };
+      if (!markdown) return;
+      this.#lists.learn([value]);
+      return { markdown, range, value: { name: expression, ...describe(value, this.isStyled(false)), changed: undefined } };
     } catch {
       // An unevaluable symbol should fall through to the normal hover.
     } finally {

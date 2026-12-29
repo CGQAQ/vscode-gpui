@@ -14,6 +14,12 @@ pub(in crate::workbench) enum Pane {
     #[default]
     Variables,
     Watch,
+    /// What is inside of the value under the mouse.
+    Hover,
+}
+
+impl Pane {
+    pub const ALL: [Self; 3] = [Self::Variables, Self::Watch, Self::Hover];
 }
 
 #[derive(Default)]
@@ -97,6 +103,7 @@ impl Debugger {
         match pane {
             Pane::Variables => &self.values,
             Pane::Watch => &self.watch,
+            Pane::Hover => &self.hover,
         }
     }
 
@@ -104,6 +111,7 @@ impl Debugger {
         match pane {
             Pane::Variables => &mut self.values,
             Pane::Watch => &mut self.watch,
+            Pane::Hover => &mut self.hover,
         }
     }
 
@@ -112,6 +120,10 @@ impl Debugger {
         let (parent, items) = match pane {
             Pane::Variables => (Some(0), self.variables.get(&0)),
             Pane::Watch => (None, Some(&self.watches)),
+            Pane::Hover => {
+                let around = self.hovered.filter(|id| *id > 0);
+                (around, around.and_then(|id| self.variables.get(&id)))
+            }
         };
         if let Some(items) = items {
             self.add_rows(self.tree(pane), (parent, items), &[], &mut rows);
@@ -171,7 +183,7 @@ impl Debugger {
     /// The values to ask for, so that the lists look as before the last step.
     pub(super) fn values_to_open(&mut self) -> Vec<i64> {
         let mut found = vec![];
-        for pane in [Pane::Variables, Pane::Watch] {
+        for pane in Pane::ALL {
             let tree = self.tree(pane);
             for row in self.value_rows(pane) {
                 if row.item.expands()
@@ -216,8 +228,26 @@ impl Debugger {
         }
     }
 
+    /// The mouse is over a value. The answer is the one to ask the debugger for.
+    pub(in crate::workbench) fn hover_over(&mut self, reference: i64) -> Option<i64> {
+        self.end_hover();
+        self.hovered = Some(reference);
+        let asks = reference > 0 && !self.variables.contains_key(&reference);
+        (asks && self.asked.insert(reference)).then_some(reference)
+    }
+
+    pub(in crate::workbench) fn end_hover(&mut self) {
+        self.hovered = None;
+        let tree = &mut self.hover;
+        (tree.list.chosen, tree.opened, tree.shut) = Default::default();
+        self.hover_scroll.set_offset(Default::default());
+        if self.last_pane == Pane::Hover {
+            self.last_pane = Pane::default();
+        }
+    }
+
     pub(super) fn forget_open_values(&mut self) {
-        for pane in [Pane::Variables, Pane::Watch] {
+        for pane in Pane::ALL {
             let tree = self.tree_mut(pane);
             tree.opened.clear();
             tree.shut.clear();
@@ -446,6 +476,35 @@ mod tests {
         assert!(!lazy.expands());
         assert!(value("box", 5).expands());
         assert!(!value("other", -3).expands());
+    }
+
+    #[test]
+    fn the_hover_shows_what_is_inside_of_a_value() {
+        let mut debug = paused();
+        let item = |name: &str, reference| Variable {
+            name: name.into(),
+            reference,
+            ..Default::default()
+        };
+        assert!(debug.value_rows(Pane::Hover).is_empty());
+        // A value without parts has no list.
+        assert_eq!(debug.hover_over(0), None);
+        assert!(debug.value_rows(Pane::Hover).is_empty());
+        assert_eq!(debug.hover_over(70), Some(70));
+        // The question is on its way.
+        assert_eq!(debug.hover_over(70), None);
+        debug.receive_variables(70, vec![item("a", 0), item("b", 71)]);
+        assert_eq!(trails(&debug, Pane::Hover), ["a", "b"]);
+        assert_eq!(debug.toggle(Pane::Hover, &trail(&["b"])), Some(71));
+        debug.receive_variables(71, vec![item("c", 0)]);
+        assert_eq!(trails(&debug, Pane::Hover), ["a", "b", "b/c"]);
+        debug.last_pane = Pane::Hover;
+        // The next one starts anew, with values that are known already.
+        assert_eq!(debug.hover_over(70), None);
+        assert_eq!(trails(&debug, Pane::Hover), ["a", "b"]);
+        assert_eq!(debug.last_pane, Pane::Variables);
+        debug.end_hover();
+        assert!(debug.value_rows(Pane::Hover).is_empty());
     }
 
     #[test]

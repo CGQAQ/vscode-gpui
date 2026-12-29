@@ -148,6 +148,10 @@ The values of variables are at the ends of the lines of the selected frame. `deb
 
 Rest the mouse on a variable to see its value, or press Ctrl+K Ctrl+I at the cursor. This works in the file of the selected frame.
 
+An object shows a list of what is inside of it. Open the values there as in **Variables**, or right-click one for **Copy Value** and **Add to Watch**. Press Ctrl+K Ctrl+I once more to move the keyboard to the list, and Esc to close it.
+
+Hold Alt, or Option on macOS, to see what the language says about the name instead, such as its type.
+
 ### Move through the program
 
 | Command | What it does |

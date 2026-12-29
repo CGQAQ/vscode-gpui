@@ -1,13 +1,14 @@
 //! The rows of Variables and Watch.
 use super::*;
 use crate::workbench::debug::{
-    VARIABLES, WATCH, memory as bytes,
+    HOVER, VARIABLES, WATCH, memory as bytes,
     values::{Pane, Trail, ValueRow},
 };
 use crate::workbench::list_commands::{List, ROW};
 use crate::workbench::menus::{items::Facts, rows::tools};
 use crate::workbench::repl::ansi::{self, Pen, Runs};
 use crate::workbench::view::{
+    hover_card::Look,
     repl::line::{link_tip, linked, look},
     shown_rows::shown_rows,
 };
@@ -18,9 +19,9 @@ use std::{ops::Range, time::Duration};
 const ANSWER: u64 = 2000;
 
 /// How much of a value a row shows.
-const LONGEST: usize = 1024;
+pub(super) const LONGEST: usize = 1024;
 /// Of a very long text only the start is looked at.
-const ENOUGH: usize = 16 * LONGEST;
+pub(super) const ENOUGH: usize = 16 * LONGEST;
 /// How long a value that has changed shines.
 const SHINES: Duration = Duration::from_secs(1);
 
@@ -31,6 +32,8 @@ static BYTES: LazyLock<Vec<u8>> = LazyLock::new(|| icons::codicon('\u{eae8}').un
 fn spot_of(pane: Pane, row: &ValueRow, context: Option<&String>) -> MenuSpot {
     let mut target = json!({"context":context, "parent":row.parent, "index":row.index});
     match pane {
+        // Extensions can add nothing there.
+        Pane::Hover => MenuSpot::new("", None, target),
         Pane::Variables => MenuSpot::new("debug/variables/context", row.item.menu, target),
         Pane::Watch => {
             if row.parent.is_none() {
@@ -56,6 +59,14 @@ pub(in crate::workbench::view) fn color_of(kind: Option<&str>, value: &str) -> &
         _ if is_text => "debugTokenExpression.string",
         _ => "debugTokenExpression.value",
     }
+}
+
+pub(super) fn value_color(item: &host::debug::Variable, surface: u32, cx: &gpui::App) -> u32 {
+    let name = match item.failed {
+        true => "debugTokenExpression.error",
+        false => color_of(item.kind.as_deref(), &item.value),
+    };
+    theme::named(cx, name, surface)
 }
 
 /// Whether JavaScript reads the text as a number.
@@ -93,13 +104,13 @@ pub(in crate::workbench::view) struct ValueText {
 }
 
 /// A value as a row shows it, and the parts with a style.
-fn shorten(item: &host::debug::Variable) -> (String, Runs) {
+pub(super) fn shorten(item: &host::debug::Variable, longest: usize) -> (String, Runs) {
     let start = |text: &str| text[..text.floor_char_boundary(ENOUGH)].to_owned();
     let (text, runs) = match &item.raw {
         Some(raw) => ansi::read(&start(raw), &mut Pen::default()),
         None => (start(&item.value), Runs::new()),
     };
-    ansi::shorten_to(&text, &runs, LONGEST).unwrap_or((text, runs))
+    ansi::shorten_to(&text, &runs, longest).unwrap_or((text, runs))
 }
 
 /// How bright the ground of a changed value is, as in Code - OSS.
@@ -113,9 +124,10 @@ fn brightness(part: f32) -> f32 {
 impl Workbench {
     pub(in crate::workbench::view) fn value_list(&self, pane: Pane, cx: &mut Context<Self>) -> Div {
         let list = List::Values(pane);
-        let (id, context) = match pane {
-            Pane::Variables => ("variable-list", "Variables"),
-            Pane::Watch => ("watch-list", "Watch"),
+        let (id, context, name) = match pane {
+            Pane::Variables => ("variable-list", "Variables", "Variables"),
+            Pane::Watch => ("watch-list", "Watch", "Watch"),
+            Pane::Hover => ("hover-list", "DebugHover", "Debug Hover"),
         };
         let rows = self.debug.shown_values(pane);
         let count = rows.len();
@@ -132,14 +144,15 @@ impl Workbench {
             });
             made.collect()
         });
-        let scroll = self.debug_scroll(match pane {
-            Pane::Variables => Inner::Variables,
-            Pane::Watch => Inner::Watch,
-        });
+        let scroll = match pane {
+            Pane::Variables => self.debug_scroll(Inner::Variables),
+            Pane::Watch => self.debug_scroll(Inner::Watch),
+            Pane::Hover => &self.debug.hover_scroll,
+        };
         let own = &self.debug.tree(pane).list;
         let rows = col()
             .id(id)
-            .rows(context, count)
+            .rows(name, count)
             .group(tree_lines::GROUP)
             .relative()
             .w_full()
@@ -192,20 +205,9 @@ impl Workbench {
             0 => 0,
             count => count + 2,
         };
-        let tone = match item.failed {
-            true => "debugTokenExpression.error",
-            false => color_of(item.kind.as_deref(), &item.value),
-        };
-        let plain = color(tone);
-        let (text, runs) = shorten(item);
-        let links = match item.failed {
-            true => Rc::default(),
-            false => self.value_links(&text, item.location, session),
-        };
-        let styles = (runs.iter())
-            .map(|(range, style)| (range.clone(), look(style, plain.into(), surface, cx)));
-        let styles = gpui::combine_highlights(styles, marks(after, &text));
-        let words = StyledText::new(text).with_highlights(styles.collect::<Vec<_>>());
+        let (text, runs) = shorten(item, LONGEST);
+        let marked = marks(after, &text);
+        let ground = (surface, session);
         let name = part("name")
             .flex_shrink_0()
             .max_w(gpui::relative(0.6))
@@ -215,11 +217,8 @@ impl Workbench {
         let kind = part("type")
             .text_color(color("debugTokenExpression.type"))
             .when_some(kind, |s, kind| s.child(format!("{kind} =")));
-        let has_links = !links.is_empty();
-        let words = match has_links {
-            true => linked("words".into(), words, &links, cx).into_any_element(),
-            false => words.into_any_element(),
-        };
+        let plain = rgb(value_color(item, surface, cx));
+        let (words, has_links) = self.value_words(item, (text, runs), marked, ground, cx);
         let words = match item.changed && !item.failed && list.is_some() {
             true => self.shining(words, surface, cx),
             false => words,
@@ -233,6 +232,33 @@ impl Workbench {
             kind,
             text,
             has_links,
+        }
+    }
+
+    /// A value in its colors, and whether it has links.
+    pub(super) fn value_words(
+        &self,
+        item: &host::debug::Variable,
+        (text, runs): (String, Runs),
+        marks: Vec<(Range<usize>, gpui::HighlightStyle)>,
+        (surface, session): (u32, Option<&str>),
+        cx: &mut Context<Self>,
+    ) -> (AnyElement, bool) {
+        let plain = rgb(value_color(item, surface, cx));
+        let links = match item.failed {
+            true => Rc::default(),
+            false => self.value_links(&text, item.location, session),
+        };
+        let styles = (runs.iter())
+            .map(|(range, style)| (range.clone(), look(style, plain.into(), surface, cx)));
+        let styles: Vec<_> = gpui::combine_highlights(styles, marks).collect();
+        let words = StyledText::new(text).with_highlights(styles);
+        match links.is_empty() {
+            true => (words.into_any_element(), false),
+            false => {
+                let words = linked("words".into(), words, &links, cx);
+                (words.into_any_element(), true)
+            }
         }
     }
 
@@ -269,6 +295,10 @@ impl Workbench {
             is_open,
             ..
         } = row_;
+        let surface = match pane {
+            Pane::Hover => Look::new(cx).back,
+            _ => colors.sidebar,
+        };
         let (parent, expands) = (*parent, item.expands());
         let list = &self.debug.tree(pane).list;
         let is_chosen = list.chosen.as_ref() == Some(trail);
@@ -277,11 +307,11 @@ impl Workbench {
             kind,
             text,
             has_links,
-        } = self.value_text(item, Holder::Pane(pane), colors.sidebar, cx);
+        } = self.value_text(item, Holder::Pane(pane), surface, cx);
         let value = text.font_family(fonts::mono(cx)).text_size(px(12.));
         let mut tip = item.name.clone();
         if !item.value.is_empty() {
-            tip = format!("{tip}: {}", shorten(item).0);
+            tip = format!("{tip}: {}", shorten(item, LONGEST).0);
         }
         if let Some(kind) = &item.kind {
             tip = format!("{tip}\n{kind}");
@@ -295,6 +325,7 @@ impl Workbench {
         let bar = match pane {
             Pane::Variables => "variable",
             Pane::Watch => "watch",
+            Pane::Hover => "hover-value",
         };
         let bar = self.row_buttons(bar, list.focus.as_ref().filter(|_| is_chosen), trail);
         let mut line = row()
@@ -378,7 +409,7 @@ impl Workbench {
             .children(self.value_buttons(pane, row_, cx));
         let line = bar.close(line.child(buttons), cx);
         match pane {
-            Pane::Variables => line,
+            Pane::Variables | Pane::Hover => line,
             Pane::Watch => self.drag_watch(line, trail, cx),
         }
     }
@@ -429,6 +460,7 @@ impl Workbench {
         let name = match pane {
             Pane::Variables => VARIABLES,
             Pane::Watch => WATCH,
+            Pane::Hover => HOVER,
         };
         let facts = Facts::default().with(self.debug.value_facts(row));
         let mut own = vec![];

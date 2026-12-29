@@ -614,6 +614,15 @@ z_commands@200 | debug.breakWhenValueIsRead | Break on Value Read | breakWhenVal
 z_commands@210 | debug.breakWhenValueChanges | Break on Value Change | breakWhenValueChangesSupported
 z_commands@220 | debug.breakWhenValueIsAccessed | Break on Value Access | breakWhenValueIsAccessedSupported
 
+## DebugHoverContext
+inline@15 | workbench.debug.viewlet.action.viewMemory | View Binary Data | canViewMemory | can inDebugMode
+5_cutcopypaste@10 | workbench.debug.viewlet.action.copyValue | Copy Value
+5_cutcopypaste@20 | debug.copyEvaluatePath | Copy as Expression | variableEvaluateNamePresent
+z_commands@100 | debug.addToWatchExpressions | Add to Watch | variableEvaluateNamePresent
+z_commands@200 | debug.breakWhenValueIsRead | Break on Value Read | breakWhenValueIsReadSupported
+z_commands@210 | debug.breakWhenValueChanges | Break on Value Change | breakWhenValueChangesSupported
+z_commands@220 | debug.breakWhenValueIsAccessed | Break on Value Access | breakWhenValueIsAccessedSupported
+
 ## DebugWatchContext
 3_modification@20 | debug.copyWatchExpression | Copy Expression | watchItemType == 'expression' | can watchExpressionsExist
 3_modification@45 | workbench.debug.viewlet.action.copyAllWatchExpressions | Copy All | can watchExpressionsExist

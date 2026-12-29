@@ -57,6 +57,11 @@ pub fn largest(editor: (f32, f32), window: (f32, f32)) -> (f32, f32) {
     (wide.min(window.0 - 2. * BESIDE), high)
 }
 
+/// How much room the list in the hover of a debugger can take.
+pub fn list_height(editor: f32) -> f32 {
+    (editor * 0.55).max(266.)
+}
+
 pub struct Place {
     pub window: (f32, f32),
     /// The top and the bottom of the line.

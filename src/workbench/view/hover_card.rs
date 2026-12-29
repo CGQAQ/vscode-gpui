@@ -13,7 +13,7 @@ use gpui_kit::{
         text::{TextView, TextViewState, TextViewStyle},
     },
 };
-use host::{HoverText, Problem};
+use host::{Hover, HoverText, Problem};
 use hovers::{Card, Fixes, Says, art, rules};
 use std::sync::Arc;
 
@@ -299,7 +299,8 @@ impl Workbench {
         )
     }
 
-    fn hover_card(&self, w: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+    /// `high` is the room for a list in it.
+    fn hover_card(&self, high: f32, w: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let card = self.hovers.card.as_ref()?;
         let look = Look::new(cx);
         let metrics = self.hover_metrics(&card.editor);
@@ -329,6 +330,17 @@ impl Workbench {
                 }
                 Says::Loading => {
                     line(div().px(px(8.)).py(px(4.)).child("Loading...")).into_any_element()
+                }
+                Says::Texts {
+                    hover:
+                        Hover {
+                            value: Some(item), ..
+                        },
+                    texts,
+                } => {
+                    let sizes = (metrics.font, high);
+                    let value = self.hover_value(item, &texts[0], look, sizes, cx);
+                    line(value).into_any_element()
                 }
                 Says::Texts { hover, texts } => {
                     let texts = texts.iter().map(|(state, said)| {
@@ -465,9 +477,14 @@ impl Workbench {
                             });
                             return None;
                         };
-                        let narrow = owner.read(cx).hovers.card.as_ref()?.narrowest();
-                        let mut card = owner.update(cx, |app, cx| app.hover_card(w, cx))?;
-                        let (wide, high) = rules::largest(space, place.window);
+                        let card = owner.read(cx).hovers.card.as_ref()?;
+                        let (narrow, has_list) = (card.narrowest(), card.has_list());
+                        let list = rules::list_height(space.1);
+                        let mut card = owner.update(cx, |app, cx| app.hover_card(list, w, cx))?;
+                        let (wide, mut high) = rules::largest(space, place.window);
+                        if has_list {
+                            high = debug::hover::highest(space.1);
+                        }
                         let natural = card.layout_as_root(
                             size(AvailableSpace::MaxContent, AvailableSpace::MaxContent),
                             w,

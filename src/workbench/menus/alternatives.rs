@@ -75,6 +75,7 @@ impl Workbench {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.hover_alt(event.modifiers.alt, cx);
         if self.contributions.alt_held != event.modifiers.alt {
             self.contributions.alt_held = event.modifiers.alt;
             cx.notify();

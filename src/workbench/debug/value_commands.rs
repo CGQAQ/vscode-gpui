@@ -11,6 +11,7 @@ use values::{Pane, ValueRow};
 /// The menus of both lists.
 pub(in crate::workbench) const VARIABLES: &str = "DebugVariablesContext";
 pub(in crate::workbench) const WATCH: &str = "DebugWatchContext";
+pub(in crate::workbench) const HOVER: &str = "DebugHoverContext";
 
 const COPY: &str = "workbench.debug.viewlet.action.copyValue";
 const COPY_EXPRESSION: &str = "debug.copyEvaluatePath";
@@ -95,9 +96,11 @@ impl Debugger {
     /// neither has a name without a value.
     pub(in crate::workbench) fn value_menu(&self, pane: Pane, row: &ValueRow) -> Option<RowMenu> {
         let name = match pane {
-            Pane::Variables if row.is_scope() || row.item.value.is_empty() => return None,
+            Pane::Variables if row.is_scope() => return None,
+            Pane::Variables | Pane::Hover if row.item.value.is_empty() => return None,
             Pane::Variables => VARIABLES,
             Pane::Watch => WATCH,
+            Pane::Hover => HOVER,
         };
         Some(RowMenu::new(name).with(self.value_facts(row)))
     }
@@ -167,9 +170,11 @@ impl Workbench {
         let pane = match id {
             SET | CLOSE_VARIABLES => Pane::Variables,
             SET_WATCHED | RENAME | REMOVE | COPY_WATCHED | COPY_ALL | CLOSE_WATCHED => Pane::Watch,
-            _ if self.values_focused(Pane::Watch, window) => Pane::Watch,
-            _ if self.values_focused(Pane::Variables, window) => Pane::Variables,
-            _ => self.debug.last_pane,
+            _ => {
+                let mut panes = Pane::ALL.into_iter();
+                let focused = panes.find(|pane| self.values_focused(*pane, window));
+                focused.unwrap_or(self.debug.last_pane)
+            }
         };
         match id {
             CLOSE_VARIABLES | CLOSE_WATCHED => {
@@ -239,7 +244,7 @@ impl Workbench {
         match (expression, &self.debug.context) {
             (Some(expression), Some(context)) => {
                 let view = match pane {
-                    Pane::Variables => "variables",
+                    Pane::Variables | Pane::Hover => "variables",
                     Pane::Watch => "watch",
                 };
                 self.send(
@@ -278,6 +283,7 @@ mod tests {
         let name = match pane {
             Pane::Variables => VARIABLES,
             Pane::Watch => WATCH,
+            Pane::Hover => HOVER,
         };
         let facts = Facts::default().with(debug.value_facts(&row));
         let facts = facts.with([("watchExpressionsExist", flag(true))]);
@@ -331,6 +337,9 @@ mod tests {
             titles(&debug, Pane::Watch, Some(1), &plain),
             "Copy All, Add Expression, Set Value-, Copy Value, Remove All Expressions"
         );
+        let hover = titles(&debug, Pane::Hover, Some(1), &full);
+        assert!(hover.contains("Copy as Expression, Add to Watch"));
+        assert!(!hover.contains("Set Value"));
         let root = titles(&debug, Pane::Watch, None, &full);
         assert!(root.contains("Edit Expression") && root.contains("Remove Expression"));
         // An expression changes in another way than a variable.

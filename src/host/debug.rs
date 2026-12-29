@@ -290,7 +290,7 @@ pub struct InstructionBreakpoint {
     pub message: Option<String>,
 }
 
-#[derive(Clone, Debug, Default, Deserialize)]
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 pub struct Variable {
     /// The numbers of its menus in Variables and in Watch.
     pub menu: Option<usize>,

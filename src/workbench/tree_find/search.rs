@@ -64,6 +64,7 @@ impl Workbench {
             List::Crumbs,
             List::Values(Pane::Variables),
             List::Values(Pane::Watch),
+            List::Values(Pane::Hover),
             List::Stack,
             List::Points,
             List::Scripts,

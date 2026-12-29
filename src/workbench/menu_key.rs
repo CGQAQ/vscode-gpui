@@ -337,6 +337,7 @@ impl Workbench {
             .or_else(|| noted(&debug.stack, scroll(Inner::CallStack), w))
             .or_else(|| noted(values(Pane::Variables), scroll(Inner::Variables), w))
             .or_else(|| noted(values(Pane::Watch), scroll(Inner::Watch), w))
+            .or_else(|| noted(values(Pane::Hover), &debug.hover_scroll, w))
     }
 }
 

@@ -124,6 +124,10 @@ impl Workbench {
                 self.hide_hover(cx);
                 return true;
             }
+            // The list in the hover of a debugger has its own keys.
+            if self.values_focused(debug::values::Pane::Hover, w) {
+                return false;
+            }
             let id = command(key, cx.platform_info().os);
             return id.is_some_and(|id| {
                 !self.takes_key(id, key, w, cx) && self.hover_command(id, &Value::Null, w, cx)

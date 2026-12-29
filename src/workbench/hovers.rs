@@ -14,6 +14,7 @@ pub(super) mod art;
 pub(super) mod keys;
 pub(super) mod rules;
 pub(super) mod surface;
+mod values;
 use rules::Way;
 use surface::Scrolled;
 
@@ -79,6 +80,8 @@ enum Source {
     /// The box of a color was clicked.
     Click,
     Keyboard,
+    /// Alt went down over the value of a debugger.
+    Alt,
 }
 
 /// How a hover starts, and what it does then.
@@ -181,6 +184,19 @@ pub(super) struct Card {
 }
 
 impl Card {
+    /// The value of a debugger that the hover shows.
+    pub fn value(&self) -> Option<&host::debug::Variable> {
+        self.parts.iter().find_map(|part| match &part.says {
+            Says::Texts { hover, .. } => hover.value.as_deref(),
+            _ => None,
+        })
+    }
+
+    /// Whether the hover has a list to work with.
+    pub fn has_list(&self) -> bool {
+        self.value().is_some_and(host::debug::Variable::expands)
+    }
+
     /// Where the text starts that the hover is about.
     pub fn first(&self, line: usize) -> usize {
         let starts = self.parts.iter().map(|part| part.range.start);
@@ -233,6 +249,8 @@ pub(super) struct Hovers {
     hiding: Option<Task<()>>,
     /// A button went down outside of the hover.
     pressed: bool,
+    /// Alt is down. The language has the word then, and not the debugger.
+    alt: bool,
     /// Counts commands that need the hover to stay when their key hides it.
     kept: u64,
     /// The next frame gives the hover the keyboard.
@@ -278,6 +296,7 @@ impl Hovers {
             mouse: None,
             hiding: None,
             pressed: false,
+            alt: false,
             kept: 0,
             wants_focus: false,
             back: None,
@@ -385,12 +404,25 @@ fn bytes(range: &lsp_types::Range, text: &Rope) -> Range<usize> {
     start..end.max(start)
 }
 
-fn texts_of(hover: Hover, cx: &mut App) -> Says {
+fn texts_of(mut hover: Hover, cx: &mut App) -> Says {
+    hover.value = hover.value.map(|item| Box::new(item.settle()));
     let view = |text: &HoverText, cx: &mut App| {
         let state = cx.new(|cx| TextViewState::markdown(&text.value, cx));
         (state, text.clone())
     };
-    let texts = hover.contents.iter().map(|text| view(text, cx)).collect();
+    let texts = match &hover.value {
+        // Readers hear the name too, but on the screen the mouse is there.
+        Some(item) => {
+            let value = values::fenced(&item.value);
+            let text = HoverText {
+                value,
+                commands: Commands::All(false),
+                base: None,
+            };
+            vec![view(&text, cx)]
+        }
+        None => hover.contents.iter().map(|text| view(text, cx)).collect(),
+    };
     Says::Texts { hover, texts }
 }
 
@@ -436,6 +468,7 @@ impl Workbench {
             self.hovers.hiding = None;
             return;
         }
+        self.hovers.alt = event.modifiers.alt;
         if over {
             self.swatch_hovered(editor, event.position, w, cx);
         }
@@ -481,12 +514,10 @@ impl Workbench {
             let start = picker.read(cx).range.start;
             on_card || self.swatch_at(editor, event.position) == Some(start)
         });
-        if self.hovers.has_keyboard(w, cx)
-            || options.sticky && (card.keyboard || on_card)
-            || on_color
-        {
+        let sticky = options.sticky || card.has_list();
+        if self.hovers.has_keyboard(w, cx) || sticky && (card.keyboard || on_card) || on_color {
             self.hovers.hiding = None;
-        } else if !options.sticky || options.hiding.is_zero() {
+        } else if !sticky || options.hiding.is_zero() {
             self.follow_mouse(cx);
         } else if self.hovers.hiding.is_none() {
             self.hovers.hiding = Some(cx.spawn(async move |this, cx| {
@@ -564,7 +595,8 @@ impl Workbench {
             return;
         };
         let frame = card.frame.get();
-        if options.sticky && frame.is_some_and(|frame| card.way.closer(pair(mouse.at), frame)) {
+        let sticky = options.sticky || card.has_list();
+        if sticky && frame.is_some_and(|frame| card.way.closer(pair(mouse.at), frame)) {
             // What is under the mouse can replace the hover, but not hide it.
             if let Some(anchor) = anchor {
                 self.ask_hover(mouse.editor, anchor, want(true), cx);
@@ -627,14 +659,18 @@ impl Workbench {
             return;
         };
         let (version, options) = (subject.version, subject.options);
+        let delay = match self.frame_context(&subject.key) {
+            Some(_) => values::delay(options.delay),
+            None => options.delay,
+        };
         let id = self.language.next_id();
         let timer = matches!(want.source, Source::Mouse(_)).then(|| {
             cx.spawn(async move |this, cx| {
-                let half = options.delay / 2;
+                let half = delay / 2;
                 let steps: [(Duration, Step); 3] = [
                     (half, Self::send_ask),
-                    (options.delay - half, Self::show_answer),
-                    (options.delay * 2, |app, id, cx| {
+                    (delay - half, Self::show_answer),
+                    (delay * 2, |app, id, cx| {
                         let ask = app.hovers.asked.as_mut().filter(|ask| ask.id == id);
                         if let Some(ask) = ask.filter(|ask| !ask.done) {
                             ask.slow = true;
@@ -682,11 +718,7 @@ impl Workbench {
         };
         let (path, version) = (&subject.key, subject.version);
         let silent = self.host.is_none();
-        // A cell has it wherever the user works.
-        let context = match self.active_path() == Some(path) || texts::is_cell(path) {
-            true => self.debug.local_frame_context(path),
-            false => None,
-        };
+        let context = self.frame_context(path);
         let position = Pos::at(ask.editor.read(cx).text(), ask.anchor.start);
         let question = json!({
             "type":"language", "feature":"hover", "id":id, "path":path, "version":version,
@@ -706,6 +738,46 @@ impl Workbench {
         };
         if let Some(ask) = &mut self.hovers.asked {
             (ask.debug, ask.done, ask.color) = (debug, done, color);
+        }
+    }
+
+    /// The debugger to ask about a file. Alt asks the language instead.
+    fn frame_context(&self, path: &Path) -> Option<&str> {
+        // A cell has it wherever the user works.
+        let is_here = self.active_path() == Some(path) || texts::is_cell(path);
+        let asks = is_here && !self.hovers.alt;
+        self.debug.local_frame_context(path).filter(|_| asks)
+    }
+
+    /// Alt went down or up. While it is down, the hover of the language is in
+    /// the place of the debugger's, as in Code - OSS.
+    pub(super) fn hover_alt(&mut self, held: bool, cx: &mut Context<Self>) {
+        if std::mem::replace(&mut self.hovers.alt, held) == held {
+            return;
+        }
+        let Some(card) = &self.hovers.card else {
+            if self.hovers.asked.as_ref().is_some_and(|ask| ask.debug) {
+                self.hide_hover(cx);
+            }
+            return;
+        };
+        let (editor, anchor) = (card.editor.clone(), card.anchor.clone());
+        let is_value = card.value().is_some();
+        if held && is_value {
+            self.hide_hover(cx);
+            let want = Want {
+                source: Source::Alt,
+                focus: false,
+                insist: false,
+                definition: false,
+                hint: None,
+            };
+            self.move_hover(editor, anchor, want, cx);
+        } else if !held && !is_value && !card.keyboard {
+            let key = self.subject(&editor).map(|subject| subject.key);
+            if key.is_some_and(|key| self.frame_context(&key).is_some()) {
+                self.hide_hover(cx);
+            }
         }
     }
 
@@ -820,6 +892,10 @@ impl Workbench {
             return;
         };
         ask.waits = false;
+        // The debugger has the first word, and the others only without a value.
+        if ask.debug && !ask.done && ask.hovers.is_empty() {
+            return;
+        }
         let (editor, anchor) = (ask.editor.clone(), ask.anchor.clone());
         let (version, slow) = (ask.version, ask.slow);
         let is_hint = ask.want.hint.is_some();
@@ -906,6 +982,14 @@ impl Workbench {
                 says: Says::Loading,
             });
         }
+        // The value of a debugger is there alone.
+        let is_value = |part: &Part| match &part.says {
+            Says::Texts { hover, .. } => hover.value.is_some(),
+            _ => false,
+        };
+        if parts.iter().any(is_value) {
+            parts.retain(is_value);
+        }
         let Some(ask) = &self.hovers.asked else {
             return;
         };
@@ -930,7 +1014,7 @@ impl Workbench {
         }
         let start = match ask.want.source {
             Source::Mouse(at) => Some(pair(at)),
-            Source::Click | Source::Keyboard => None,
+            Source::Click | Source::Keyboard | Source::Alt => None,
         };
         let focus = ask.want.focus;
         let mut card = Card {
@@ -950,6 +1034,7 @@ impl Workbench {
             frame: Default::default(),
         };
         let old = self.hovers.card.take();
+        let is_new = old.as_ref().is_none_or(|old| old.id != id);
         if let Some(old) = old {
             if old.problem() == card.problem() {
                 card.fixes = old.fixes;
@@ -960,7 +1045,17 @@ impl Workbench {
                 self.release_hovers(old.id);
             }
         }
+        let value = card.value().map(|item| item.reference);
         self.hovers.card = Some(card);
+        match value {
+            None => self.debug.end_hover(),
+            Some(reference) if is_new => {
+                if let Some(id) = self.debug.hover_over(reference) {
+                    self.variable_action("variables", id);
+                }
+            }
+            Some(_) => {}
+        }
         self.find_fixes(cx);
         self.hovers.wants_focus |= focus;
         cx.notify();
@@ -1030,6 +1125,7 @@ impl Workbench {
                 self.release_hovers(card.id);
             }
             self.hovers.fix_timer = None;
+            self.debug.end_hover();
             cx.notify();
         }
     }
@@ -1070,7 +1166,9 @@ impl Workbench {
                     let elsewhere = self.hovered(&card.editor).is_none();
                     self.hovers.back = w.focused(cx).filter(|_| elsewhere);
                 }
-                w.focus(&self.hovers.focus, cx);
+                let list = self.debug.hover.list.focus.as_ref();
+                let list = list.filter(|_| card.has_list());
+                w.focus(list.unwrap_or(&self.hovers.focus), cx);
             }
         } else if focused {
             match self.hovers.back.take() {

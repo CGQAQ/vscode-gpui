@@ -136,6 +136,23 @@ test('without its own answer for hovers a debugger lists the variables along the
   await h.stop();
 });
 
+test('a hover has the value itself, whose parts load like those of other values', async t => {
+  const long = { variablesReference: 9, indexedVariables: 250, valueLocationReference: 4, result: '\x1b[31mbox\x1b[0m', type: 'Box' };
+  const { h, action, until, lookup, context, emit } = await fixture(t, { name: 'main.txt', text: 'box owner', answer: long });
+  const { hovers: [{ value, contents }], markdown } = await lookup('box');
+  assert.deepEqual(value, { name: 'box', value: long.result, type: 'Box', reference: 9, location: 4 });
+  assert.equal(contents[0].value, markdown);
+  action('variables', { id: 9, context });
+  const { items } = await until('variables', u => u.parent === 9);
+  assert.deepEqual(items.map(item => item.name), ['[0..99]', '[100..199]', '[200..249]']);
+  // An adapter without an answer for hovers has only what is in the lists.
+  emit('capabilities', { capabilities: { supportsEvaluateForHovers: false, supportsANSIStyling: true } });
+  await until('clearHover');
+  const next = await lookup('owner');
+  assert.deepEqual(next.hovers[0].value, { name: 'owner', value: 'Main', reference: 0 });
+  await h.stop();
+});
+
 test('keyboard hover at end of line and malformed UTF-16 offsets', async t => {
   const { h, lookup, controls } = await fixture(t, { name: 'main.txt', text: 'first\r\n😀 owner' });
   const ask = character => lookup('owner', { position: { line: 1, character } });

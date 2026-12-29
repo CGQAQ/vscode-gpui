@@ -88,7 +88,11 @@ function adapter({ configuration, name }) {
         case 'print':
           respond({});
           return args.forEach(body => event('output', body));
-        case 'evaluate': return respond({ result: configuration.answers?.[args.context] ?? args.expression, variablesReference: 0, ...configuration.inside?.[args.expression] });
+        case 'evaluate':
+          if (configuration.unknown?.includes(args.expression)) {
+            return send({ type: 'response', request_seq: message.seq, command, success: false, message: 'Unknown name' });
+          }
+          return respond({ result: configuration.answers?.[args.context] ?? args.expression, variablesReference: 0, ...configuration.inside?.[args.expression] });
         case 'completions': return respond({ targets: configuration.completions });
         case 'disconnect': return respond({});
         default: return respond({});
@@ -103,6 +107,9 @@ exports.activate = context => {
   context.subscriptions.push(
     vscode.debug.registerDebugAdapterDescriptorFactory('session', {
       createDebugAdapterDescriptor: session => new vscode.DebugAdapterInlineImplementation(adapter(session)),
+    }),
+    vscode.languages.registerHoverProvider({ pattern: '**/words.txt' }, {
+      provideHover: (doc, at) => new vscode.Hover('The word ' + doc.getText(doc.getWordRangeAtPosition(at))),
     }),
     vscode.commands.registerCommand('session.seen', () => show({ seen: seen.splice(0), live })),
     vscode.commands.registerCommand('session.end', body => { vscode.debug.activeDebugSession.customRequest('end', body); }),

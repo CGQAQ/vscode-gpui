@@ -358,6 +358,8 @@ export const probes = [
     'Verified long lists of values in parts and without, an object inside of itself, the same lists in the console, and the progress of a debugger.'],
   ['debug', 'DEBUG_CHANGES', 'smoke/debug_changes.rs',
     'Verified values of a program that goes on: marks for changes, links to files and functions, colors, and quiet names.'],
+  ['debug', 'DEBUG_HOVER_LIST', 'smoke/debug_hover.rs',
+    'Verified the hover of a paused program: a list that opens, simple values, colors, and the language with Alt.'],
   ['debug', 'DEBUG_MENUS', 'smoke/debug_menus.rs',
     'Verified buttons and menus of threads, programs, frames, values, breakpoints and console lines while debugging, and the menu beside Stop.'],
   ['debug', 'DEBUG_SESSION', 'smoke/debug_session.rs',

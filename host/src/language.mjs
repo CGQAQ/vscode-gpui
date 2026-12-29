@@ -338,7 +338,7 @@ export function createLanguage({
         if (!current() || token.isCancellationRequested) return;
         if (value) {
           reply.markdown = value.markdown;
-          reply.hovers = [hoverPart([{ value: value.markdown }], value.range)];
+          reply.hovers = [hoverPart([{ value: value.markdown }], value.range, { value: value.value })];
           reply.debugContext = debugContext;
           return;
         }

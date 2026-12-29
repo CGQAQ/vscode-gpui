@@ -1,5 +1,14 @@
 # Milestones
 
+## 0.866.0
+
+The hover of a value [shows what is inside of it](docs/debugging.md#see-values-in-the-code) while you debug.
+
+- Rest the mouse on the name of an object and open the values in it, as in **Variables**. A right click copies a value or adds it to **Watch**. Until now the hover had one line of text.
+- Hold Alt, or Option on macOS, to see the hover of the language instead. Until now you couldn't see it in the file where the program waits.
+- The value has its color, and its links work.
+- The hover waits a little longer before it opens, as in VS Code, so it is less often in your way.
+
 ## 0.865.0
 
 You see [what a step has changed](docs/debugging.md#variables-watch-and-call-stack) in the debugger.

@@ -115,7 +115,7 @@ function createDebugAdapterDescriptor({ configuration }) {
             if (args.expression === 'missing') return send({
               type: 'response', request_seq: request.seq, command, success: false, message: 'Unknown symbol',
             });
-            return reply({ result: configuration.value ?? threads.get(selected), type: 'string', variablesReference: 0 });
+            return reply({ result: configuration.value ?? threads.get(selected), type: 'string', variablesReference: 0, ...configuration.answer });
           }
           if (configuration.console && args.context === 'repl') controls.push({ command, ...args });
           if (args.expression in (configuration.answers ?? {})) {

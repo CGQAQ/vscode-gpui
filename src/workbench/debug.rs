@@ -58,7 +58,7 @@ use std::{
     ops::Range,
     rc::Rc,
 };
-pub(super) use value_commands::{VARIABLES, WATCH};
+pub(super) use value_commands::{HOVER, VARIABLES, WATCH};
 use view_locations::Inner;
 pub(super) use watch::DebugInput;
 
@@ -135,6 +135,10 @@ pub(super) struct Debugger {
     pub known: std::cell::RefCell<there::Known>,
     pub values: values::Tree,
     pub watch: values::Tree,
+    pub hover: values::Tree,
+    pub hover_scroll: gpui::ScrollHandle,
+    /// The number of the value that the hover is about.
+    hovered: Option<i64>,
     /// The links in the texts of values, since the last step.
     value_links: std::cell::RefCell<HashMap<String, Rc<links::Links>>>,
     /// When the values got new, and how often.
@@ -210,6 +214,7 @@ impl Debugger {
             list: list::List::new(cx),
             values: values::Tree::new(cx),
             watch: values::Tree::new(cx),
+            hover: values::Tree::new(cx),
             stack: list::List::new(cx),
             scripts: scripts::Scripts::new(cx),
             collapsed: std::array::from_fn(|section| section == scripts::SECTION),

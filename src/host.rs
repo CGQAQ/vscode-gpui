@@ -240,6 +240,9 @@ pub struct Hover {
     pub more: bool,
     #[serde(default)]
     pub less: bool,
+    /// The value of a debugger that it is about.
+    #[serde(default)]
+    pub value: Option<Box<debug::Variable>>,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq)]
