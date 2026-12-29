@@ -59,6 +59,12 @@ pub enum TaskEvent {
         run: String,
         text: String,
     },
+    /// A task goes on after the one that needed it, as a run of its own.
+    Split {
+        run: String,
+        name: String,
+        source: String,
+    },
     Ended {
         run: String,
         code: Option<i32>,

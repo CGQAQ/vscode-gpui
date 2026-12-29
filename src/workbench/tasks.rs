@@ -151,10 +151,15 @@ impl Tasks {
     }
 
     fn insert(&mut self, id: String, name: String, source: String, phase: Phase) {
-        self.next += 1;
+        self.add(id, name, source, phase);
         if self.reviewing().is_none() {
             self.selected = Some(self.next);
         }
+    }
+
+    /// Adds a run without showing it.
+    fn add(&mut self, id: String, name: String, source: String, phase: Phase) {
+        self.next += 1;
         self.items.push(Run {
             key: self.next,
             id,
@@ -296,6 +301,10 @@ impl Tasks {
                     item.phase = Phase::Running;
                 }
             }
+            TaskEvent::Split { run, name, source } => {
+                self.add(run, name, source, Phase::Running);
+                self.items.last_mut().unwrap().repeatable = true;
+            }
             TaskEvent::Output { run, text } => {
                 if let Some(item) = self.find_mut(&run)
                     && matches!(
@@ -378,6 +387,13 @@ impl Tasks {
 
     pub(super) fn busy(&self) -> bool {
         self.items.iter().any(|r| r.phase.busy())
+    }
+
+    /// The names of the ones that run, for the checks.
+    #[cfg(feature = "smoke")]
+    pub(super) fn running(&self) -> Vec<&str> {
+        let busy = self.items.iter().filter(|run| run.phase.busy());
+        busy.map(|run| run.name.as_str()).collect()
     }
 
     pub(super) fn disconnected(&mut self) {
@@ -632,6 +648,35 @@ mod tests {
             name: "Compile".into(),
             repeatable: true,
         }
+    }
+
+    #[test]
+    fn a_task_that_goes_on_gets_a_row_and_leaves_the_shown_one() {
+        let mut tasks = Tasks::default();
+        tasks.review(1, review("build", false));
+        assert!(tasks.answer(1, true));
+        tasks.update(started("build"));
+        let shown = tasks.selected;
+        tasks.update(TaskEvent::Split {
+            run: "watch".into(),
+            name: "Watch".into(),
+            source: "project".into(),
+        });
+        tasks.update(ended("build"));
+        assert_eq!(tasks.selected, shown);
+        assert!(tasks.busy());
+        tasks.update(TaskEvent::Output {
+            run: "watch".into(),
+            text: "again".into(),
+        });
+        let rows = |tasks: &Tasks, action| tasks.menu(action).items.len();
+        assert_eq!(rows(&tasks, Action::Running), 1);
+        assert_eq!(rows(&tasks, Action::Restart), 1);
+        assert_eq!(tasks.items[1].lines, ["again"]);
+        let note = tasks.note(&ended("watch")).unwrap().1;
+        assert_eq!(note, "#2 Watch ended.");
+        tasks.update(ended("watch"));
+        assert!(!tasks.busy());
     }
 
     fn ended(id: &str) -> TaskEvent {

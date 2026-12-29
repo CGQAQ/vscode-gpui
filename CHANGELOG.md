@@ -1,5 +1,15 @@
 # Milestones
 
+## 0.856.0
+
+Groups of tasks work as in VS Code.
+
+- A task can [start several servers or watchers at once](docs/tasks.md#start-several-servers-at-once), also ones without a problem matcher.
+- A watcher that runs before a program, like `tsc --watch`, [goes on after the program](docs/tasks.md#wait-for-a-background-build). The next start uses it again instead of failing because the task already runs. A watcher that you started yourself counts too.
+- If one task of a group fails, the ones beside it come to their end. A dependency that doesn't exist gives a message, and the others run.
+- If the task before a program is missing, or doesn't say when it is ready, you can start the program anyway. **Always Debug Anyway** keeps the answer.
+- A step that ends all tasks after a program works, for example with `workbench.action.tasks.terminate` and `terminateAll` in the `inputs`.
+
 ## 0.855.0
 
 Debugging starts at once.

@@ -280,14 +280,16 @@ test('Cancellation during a pending command releases the task slot and ignores a
   await h.stop();
 });
 
-test('A cancelled or non-string command result never starts a task', async t => {
+test('An input whose command has no value stays, and one that is no text never starts a task', async t => {
   const p = project(t);
   configure(p.root, [echo('None', '${input:none}'), echo('Bad', '${input:value}'), echo('Next', 'ok')],
     [{ ...command({}), id: 'none' }, command({ value: 42 })]);
   const h = await launch(t, p, inputExtension);
   await choose(h, 'None');
   h.result(await h.next('taskConfirm'), true);
-  assert.equal((await h.next('task')).event.ok, false);
+  assert.equal((await h.next('task')).event.ok, true);
+  h.result(await h.next('taskConfirm'), true);
+  assert.deepEqual(JSON.parse(await finish(h)), ['${input:none}']);
   h.command('input.calls');
   assert.deepEqual(await h.message(), [{}]);
   await choose(h, 'Bad');

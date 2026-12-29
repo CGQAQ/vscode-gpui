@@ -308,7 +308,7 @@ test('Multiline watcher state is scoped to its build, task and run', async t => 
   await h.stop();
 });
 
-test('A multiline watcher says what is wrong with its loops, and errors block its dependent task', async t => {
+test('A multiline watcher says what is wrong with its loops, and its dependent task runs in spite of errors', async t => {
   const watcher = (label, loop) => ({
     ...task(label, {
       pattern: [
@@ -331,7 +331,7 @@ test('A multiline watcher says what is wrong with its loops, and errors block it
     assert.equal(request.name, name);
     h.result(request, true);
   }
-  assert.match((await end()).error, /Compile failed.*problem matcher/);
   assert.equal((await diagnostics())[0].message, 'missing');
+  assert.equal((await end()).code, 7);
   await h.stop();
 });

@@ -111,6 +111,7 @@ export async function run(job, api, send, terminals, tell) {
   if (plan.custom) tell(job, 'customExecutionAccepted');
   tell(job, 'acquiredInput');
   let looked = false, hasBegun = false, isActive = !background || !!job.matcher.active;
+  job.wasActive = isActive;
   let code;
   let error;
   send({ op: 'started', name: task.name });
@@ -135,6 +136,7 @@ export async function run(job, api, send, terminals, tell) {
     if (job.cancelled) return;
     problems = job.matcher.start(job.watch, () => job.cancelled, matcherStatus, (state, count, errors) => {
       isActive = state === running;
+      job.wasActive ||= isActive;
       tell(job, isActive ? 'active' : 'inactive');
       if (!isActive) tell(job, errors ? 'problemMatcherFoundErrors' : 'problemMatcherEnded');
       job.terminal?.tell?.(state);

@@ -110,6 +110,9 @@ export function createProblemMatchers({ workspace, extensions, diagnostics, isOp
       } catch (error) { warn(error); }
     }
     const monitors = task.isBackground ? matchers.flatMap(matcher => matcher.watching ?? []) : [];
+    if (task.isBackground && matchers.length && !monitors.length) {
+      warn(new Error(`Task ${task.name} is a background task but uses a problem matcher without a background pattern`));
+    }
     return {
       watching: !!monitors.length, active: monitors.some(monitor => monitor.activeOnStart),
       looks: matchers.length > 0,
@@ -144,11 +147,14 @@ export function createProblemMatchers({ workspace, extensions, diagnostics, isOp
     const Collector = isBackground ? WatchingProblemCollector : StartStopProblemCollector;
     const collector = isBackground ? new Collector(texts.matchers, store, models, files) : new Collector(texts.matchers, store, models, undefined, files);
     const record = collector.recordMarker;
-    collector.recordMarker = (...args) => { if (collector.numberOfMatches <= MOST) record.apply(collector, args); };
+    collector.recordMarker = (marker, ...rest) => {
+      if (marker.severity >= MarkerSeverity.Error) wrong++;
+      if (collector.numberOfMatches <= MOST) record.call(collector, marker, ...rest);
+    };
     if (isBackground) texts.earlier = () => collector.lines;
     collector.openModels = new Proxy({}, { get: (_, uri) => isOpen(keyOf(URI.parse(uri))) });
-    let disabled = false, rounds = 0, settle;
-    const errors = () => collector.maxMarkerSeverity >= MarkerSeverity.Error;
+    let disabled = false, rounds = 0, settle, wrong = 0;
+    const errors = () => collector.maxMarkerSeverity >= MarkerSeverity.Error ? Math.max(1, wrong) : 0;
     const seen = () => ({ found: collector.numberOfMatches, worst: collector.maxMarkerSeverity ?? 0 });
 
     // Keep streams, watch boundaries and pre-launch gates in order while
@@ -164,14 +170,18 @@ export function createProblemMatchers({ workspace, extensions, diagnostics, isOp
       rounds = Math.max(0, rounds + (kind === 'backgroundProcessingBegins' ? 1 : -1));
       if (rounds && wasIdle) {
         for (const { search } of matchers) search?.reset();
+        wrong = 0;
         notify?.();
-        if (isBackground) tell?.(running);
+        if (isBackground) {
+          watch?.busy();
+          tell?.(running);
+        }
       } else if (!rounds && !wasIdle) {
         // The collector takes the old problems away after it has said this.
         const result = seen(), failed = errors();
         settle = () => {
           publish();
-          notify?.(failed);
+          notify?.(!!failed);
           tell?.(waiting(result), result.found, failed);
           watch?.ready(failed);
         };
@@ -254,9 +264,9 @@ export function createProblemMatchers({ workspace, extensions, diagnostics, isOp
         await collector.done();
         settled();
         publish();
-        if (!isBackground) notify?.(failed);
+        if (!isBackground) notify?.(!!failed);
         collector.dispose();
-        return failed || disabled && matchers.some(matcher => matcher.search);
+        return failed || Number(disabled && matchers.some(matcher => matcher.search));
       },
     };
   }

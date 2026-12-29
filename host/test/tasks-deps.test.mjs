@@ -21,6 +21,7 @@ async function setup(t, tasks, ...extensions) {
   const log = join(p.root, 'log');
   const lines = () => existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n') : [];
   async function approve(names) {
+    const before = lines();
     for (const [i, name] of names.entries()) {
       const review = await h.next('taskConfirm');
       assert.equal(review.name, name);
@@ -29,7 +30,7 @@ async function setup(t, tasks, ...extensions) {
         assert.equal(review.step, i + 1);
         assert.equal(review.total, names.length);
       }
-      assert.deepEqual(lines(), []);
+      assert.deepEqual(lines(), before);
       h.result(review, true);
     }
   }
@@ -41,7 +42,7 @@ async function setup(t, tasks, ...extensions) {
       if (event.op === 'output') output += event.text;
     }
   }
-  return { h, lines, choose, approve, result };
+  return { h: { ...h, root: p.root }, lines, choose, approve, result };
 }
 
 const build = dependsOn => ({ label: 'build', group: 'build', dependsOn });
@@ -87,9 +88,9 @@ test('cancelling a later review launches nothing and permits another selection',
   assert.deepEqual(lines(), []);
 });
 
-test('failed dependencies stop parallel siblings and prevent the parent command', async t => {
+test('a failed dependency prevents the parent command, and its parallel siblings come to their end', async t => {
   const { h, lines, choose, approve, result } = await setup(t, [
-    command('fail', 'process.exit(9)'), command('wait', 'setInterval(() => {}, 1000)'),
+    command('fail', 'process.exit(9)'), command('wait', "setTimeout(() => fs.appendFileSync('log', 'waited\\n'), 600)"),
     command('build', '', { ...build(['fail', 'wait']), hide: false }),
   ]);
   await choose();
@@ -97,8 +98,21 @@ test('failed dependencies stop parallel siblings and prevent the parent command'
   const end = await result();
   assert.equal(end.code, 9);
   assert.match(end.error, /fail.*9/);
+  assert.match(end.output, /✗ fail failed\. Exit code 9/);
   assert.equal(end.cancelled, false);
-  assert.ok(!lines().includes('build'));
+  assert.deepEqual(lines().sort(), ['fail', 'wait', 'waited']);
+  await h.stop();
+});
+
+test('a sequence ends with the first failure', async t => {
+  const { h, lines, choose, approve, result } = await setup(t, [
+    command('one'), command('two', 'process.exit(3)'), command('three'),
+    { ...build(['one', 'two', 'three']), dependsOrder: 'sequence' },
+  ]);
+  await choose();
+  await approve(['one', 'two', 'three']);
+  assert.equal((await result()).code, 3);
+  assert.deepEqual(lines(), ['one', 'two']);
   await h.stop();
 });
 
@@ -135,18 +149,68 @@ test('provider definitions resolve as dependencies before a compound label runs'
   await h.stop();
 });
 
-for (const [name, dependency, error] of [
-  ['circular', { label: 'bad', dependsOn: 'build' }, /Circular task dependency/],
-  ['unknown', { label: 'bad', dependsOn: 'absent' }, /Unknown task dependency/],
-  ['background', command('bad', '', { isBackground: true }), /readiness/],
+for (const [name, dependency, text, ran] of [
+  ['circular', { label: 'bad', dependsOn: 'build' }, /^There is a dependency cycle\. See task "build"\.$/, []],
+  ['unknown', { label: 'bad', dependsOn: 'absent' }, /^Couldn't resolve dependent task 'absent' in workspace folder 'file:.*'$/, ['build']],
 ]) {
-  test(name + ' dependency fails before any command or review', async t => {
-    const { h, lines, choose } = await setup(t, [command('first'), dependency, build(['first', 'bad'])]);
+  test('a group with a dependency that is ' + name + ' says so and runs the rest', async t => {
+    const { h, lines, choose, approve, result } = await setup(t, [
+      command('first'), dependency, command('build', '', { ...build(['first', 'bad']), hide: false }),
+    ]);
     await choose();
-    assert.match((await h.next('error')).text, error);
-    assert.deepEqual(lines(), []);
+    assert.match((await h.next('message')).text, text);
+    await approve(['first', 'build']);
+    const end = await result();
+    assert.equal(end.code, ran.length ? 0 : undefined);
+    if (!ran.length) assert.match(end.error, text);
+    assert.deepEqual(lines(), ['first', ...ran]);
+    await h.stop();
   });
 }
+
+test('servers without a problem matcher run side by side until somebody stops them', async t => {
+  const server = name => command(name, 'console.log("up", process.pid); setInterval(() => {}, 1000)', { isBackground: true });
+  const { h, choose, approve, result } = await setup(t, [server('api'), server('web'), build(['api', 'web'])]);
+  await choose();
+  await approve(['api', 'web']);
+  const pids = [];
+  while (pids.length < 2) {
+    const { event } = await h.next('task');
+    assert.notEqual(event.op, 'ended');
+    for (const [, pid] of event.text?.matchAll(/up (\d+)/g) ?? []) pids.push(Number(pid));
+  }
+  h.send({ type: 'task', op: 'stop' });
+  assert.equal((await result()).cancelled, true);
+  for (const pid of pids) assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' });
+  await h.stop();
+});
+
+test('a group waits for a task that somebody else has started, and does not start it again', async t => {
+  const { h, lines, choose, approve } = await setup(t, [
+    command('slow', "console.log('up'); const at = setInterval(() => { if (fs.existsSync('go')) { clearInterval(at); fs.appendFileSync('log', 'done\\n'); } }, 20)", { hide: false }),
+    command('build', "fs.appendFileSync('log', 'end\\n')", { ...build('slow'), hide: false }),
+  ]);
+  h.send({ type: 'task', op: 'pick' });
+  await h.take('slow');
+  await approve(['slow']);
+  while (!(await h.next('task')).event.text?.includes('up')) {}
+  await choose();
+  const review = await h.next('taskConfirm');
+  assert.equal(review.name, 'build');
+  assert.equal(review.total, undefined);
+  h.result(review, true);
+  while (!((await h.next('task')).event.op === 'started')) {}
+  assert.deepEqual(lines(), ['slow']);
+  writeFileSync(join(h.root, 'go'), '');
+  for (let ends = 0; ends < 2;) {
+    const { event } = await h.next('task');
+    if (event.op !== 'ended') continue;
+    assert.equal(event.code, 0);
+    ends++;
+  }
+  assert.deepEqual(lines(), ['slow', 'done', 'build', 'end']);
+  await h.stop();
+});
 
 test('extension fetchTasks followed by executeTask preserves hidden cross-type dependencies', async t => {
   const p = project(t);
@@ -198,7 +262,7 @@ const watch = (script, problemMatcher = { base: '$gcc', background: {
   beginsPattern: { regexp: '^building$' }, endsPattern: '^ready$',
 } }) => command('watch', script, { isBackground: true, problemMatcher });
 
-test('a dependency waits for a full watcher cycle and keeps the process alive through its consumer', async t => {
+test('a dependency waits for a full watcher cycle, which goes on as a run of its own for the next one', async t => {
   const watcher = watch(`
     fs.writeFileSync('pid', String(process.pid));
     console.log('ready'); // An end marker without a start must not unlock the build.
@@ -214,21 +278,47 @@ test('a dependency waits for a full watcher cycle and keeps the process alive th
   const { h, lines, choose, approve, result } = await setup(t, [watcher, consumer]);
   await choose();
   await approve(['watch', 'build']);
-  const end = await result();
+  async function ended() {
+    let watch;
+    for (;;) {
+      const { event } = await h.next('task');
+      if (event.op === 'split') watch = event;
+      if (event.op === 'ended') return { ...event, watch };
+    }
+  }
+  const end = await ended();
   assert.equal(end.code, 0, JSON.stringify(end));
   assert.equal(end.cancelled, false);
+  assert.equal(end.watch.name, 'watch');
+  assert.notEqual(end.watch.run, end.run);
   assert.deepEqual(lines(), ['watch', 'build']);
+  const pid = Number(readFileSync(join(h.root, 'pid'), 'utf8'));
+  process.kill(pid, 0);
+  await choose();
+  const review = await h.next('taskConfirm');
+  assert.equal(review.name, 'build');
+  assert.equal(review.total, undefined);
+  h.result(review, true);
+  const second = await ended();
+  assert.equal(second.code, 0);
+  assert.equal(second.watch, undefined);
+  assert.deepEqual(lines(), ['watch', 'build', 'build']);
+  h.send({ type: 'task', op: 'stop', run: end.watch.run });
+  const last = await ended();
+  assert.equal(last.run, end.watch.run);
+  assert.equal(last.cancelled, true);
+  assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' });
   await h.stop();
 });
 
-test('clean exit before watcher readiness is a failed dependency', async t => {
+test('a watcher that ends well before its first round is no failure', async t => {
   const { h, choose, lines, approve, result } = await setup(t, [
     watch("console.log('building')"), command('build', '', { ...build('watch'), hide: false }),
   ]);
   await choose();
   await approve(['watch', 'build']);
-  assert.match((await result()).error, /Exited before signaling readiness/);
-  assert.deepEqual(lines(), ['watch']);
+  assert.equal((await result()).code, 0);
+  assert.deepEqual(lines(), ['watch', 'build']);
   await h.stop();
 });
 
@@ -246,14 +336,16 @@ test('termination before a watcher is ready prevents pending commands', async t 
   await h.stop();
 });
 
-test('a dependency on a malformed watcher fails before any task review', async t => {
-  const { h, choose, lines } = await setup(t, [
+test('a dependency on a malformed watcher waits for its end', async t => {
+  const { h, choose, approve, result, lines } = await setup(t, [
     watch('', { pattern: '$gcc', background: { beginsPattern: 'start', endsPattern: '[' } }), build('watch'),
   ]);
   await choose();
   assert.match((await h.next('message')).text, /The string \[ is not a valid regular expression/);
-  assert.match((await h.next('error')).text, /readiness matcher/);
-  assert.deepEqual(lines(), []);
+  await approve(['watch']);
+  assert.equal((await result()).code, 0);
+  assert.deepEqual(lines(), ['watch']);
+  await h.stop();
 });
 
 test('a failed watcher exit cannot unlock a dependency while final output is flushed', async t => {

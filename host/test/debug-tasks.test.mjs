@@ -9,7 +9,7 @@ const task = (label, extra = {}) => ({
 });
 const launchConfig = { name: 'Launch', type: 'inline', request: 'launch', program: 'test.js' };
 
-async function fixture(t, config, tasks, { first = [], shared = false, own } = {}) {
+async function fixture(t, config, tasks, { first = [], shared = false, own, inputs } = {}) {
   const p = project(t);
   const second = join(p.dir, 'engine');
   const file = join(p.dir, 'Team.code-workspace');
@@ -17,7 +17,7 @@ async function fixture(t, config, tasks, { first = [], shared = false, own } = {
   const launchFile = { configurations: [{ ...launchConfig, ...config }] };
   for (const [i, { path }] of folders.entries()) {
     mkdirSync(join(path, '.vscode'), { recursive: true });
-    writeFileSync(join(path, '.vscode/tasks.json'), JSON.stringify({ tasks: i && !shared ? tasks : first }));
+    writeFileSync(join(path, '.vscode/tasks.json'), JSON.stringify({ tasks: i && !shared ? tasks : first, inputs }));
     if (i && !shared) writeFileSync(join(path, '.vscode/launch.json'), JSON.stringify(launchFile));
   }
   writeFileSync(file, JSON.stringify({ folders, ...(shared ? { launch: launchFile, tasks: { tasks } } : {}) }));
@@ -165,19 +165,70 @@ test('workspace-level launch resolves shared tasks only and preserves launch fil
   await h.stop();
 });
 
-for (const [name, tasks, pattern] of [
-  ['missing in selected folder', [], /Unknown preLaunchTask/],
-  ['ambiguous', [task('Build'), task('Build', { args: ['-v'] })], /Ambiguous preLaunchTask/],
-  ['background', [task('Build', { isBackground: true })], /requires a foreground task/],
-]) {
-  test('rejects ' + name + ' debug task before review', async t => {
-    const { h } = await fixture(t, { preLaunchTask: 'Build' }, tasks, { first: [task('Build')] });
-    h.send({ type: 'debug', action: 'start' });
-    const error = await h.next('error');
-    assert.match(error.text, pattern);
-    await h.stop('Error: ' + error.text);
-  });
-}
+test('without its task a program can start anyway, and always from then on', async t => {
+  const { h, start, waitState } = await fixture(t, { preLaunchTask: 'Build' }, [], { first: [task('Build')] });
+  for (const [answer, started] of [[undefined, false], [3, true], [undefined, true]]) {
+    await start();
+    if (!started || answer) {
+      const question = await h.next('modalMessage');
+      assert.equal(question.text, "Could not find the task 'Build'.");
+      h.result(question, answer, answer !== undefined);
+    }
+    assert.deepEqual(await h.message(), { started, active: started });
+    if (!started) continue;
+    h.send({ type: 'debug', action: 'stop' });
+    await waitState('idle');
+  }
+  await h.stop();
+});
+
+test('the first of two tasks with the same name runs before a program', async t => {
+  const { h, start } = await fixture(t, { preLaunchTask: 'Build' }, [task('Build', { args: ['--version'] }), task('Build')]);
+  await start();
+  const review = await h.next('taskConfirm');
+  assert.deepEqual(review.command.slice(1), ['--version']);
+  h.result(review, true);
+  assert.deepEqual(await h.message(), { started: true, active: true });
+  h.send({ type: 'debug', action: 'stop' });
+  await h.stop();
+});
+
+test('a task in the background without a problem matcher leaves the start to the user, and runs on', async t => {
+  const { h, start, waitState } = await fixture(t, { preLaunchTask: 'Build' },
+    [task('Build', { isBackground: true, args: ['-e', "console.log('pid', process.pid); setInterval(() => {}, 1000)"] })]);
+  await start();
+  h.result(await h.next('taskConfirm'), true);
+  let pid;
+  while (!pid) pid = Number(/pid (\d+)/.exec((await h.next('task')).event.text)?.[1]);
+  const question = await h.next('modalMessage');
+  assert.equal(question.text, "The task 'Build' has not exited and doesn't have a 'problemMatcher' defined. Make sure to define a problem matcher for watch tasks.");
+  h.result(question, 0);
+  assert.deepEqual(await h.message(), { started: true, active: true });
+  h.send({ type: 'debug', action: 'stop' });
+  await waitState('idle');
+  process.kill(pid, 0);
+  // It runs already, so the next start doesn't wait.
+  await start();
+  assert.deepEqual(await h.message(), { started: true, active: true });
+  h.send({ type: 'debug', action: 'stop' });
+  await h.stop();
+  assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' });
+});
+
+test('without a default build task the user chooses one', async t => {
+  const { h, start } = await fixture(t, { preLaunchTask: '${defaultBuildTask}' },
+    [task('One', { group: 'build' }), task('Two', { group: 'build' }), task('Other')]);
+  await start();
+  const list = await h.take('Two');
+  assert.equal(list.placeholder, 'Select the build task (there is no default build task defined)');
+  assert.ok(!list.items.some(item => item.label === 'Other'));
+  const review = await h.next('taskConfirm');
+  assert.equal(review.name, 'Two');
+  h.result(review, true);
+  assert.deepEqual(await h.message(), { started: true, active: true });
+  h.send({ type: 'debug', action: 'stop' });
+  await h.stop();
+});
 
 test('adapter termination also requires a fresh cleanup approval', async t => {
   const { h, waitState } = await fixture(t,
@@ -190,7 +241,7 @@ test('adapter termination also requires a fresh cleanup approval', async t => {
   await h.stop();
 });
 
-test('a background preLaunchTask gates debugging and is reaped before postDebugTask review', async t => {
+test('a background preLaunchTask gates debugging, goes on after it and serves the next start', async t => {
   const { h, start, waitState, finish } = await fixture(t, {
     preLaunchTask: 'Watch', postDebugTask: 'Cleanup',
   }, [task('Watch', {
@@ -210,17 +261,51 @@ test('a background preLaunchTask gates debugging and is reaped before postDebugT
   process.kill(pid, 0);
   h.send({ type: 'debug', action: 'stop' });
   await waitState('idle');
-  const review = await h.next('taskConfirm');
-  assert.equal(review.name, 'Cleanup');
+  const cleanUp = async () => {
+    const review = await h.next('taskConfirm');
+    assert.equal(review.name, 'Cleanup');
+    h.result(review, true);
+    assert.equal((await finish()).code, 0);
+    process.kill(pid, 0);
+  };
+  await cleanUp();
+  await start();
+  assert.deepEqual(await h.message(), { started: true, active: true });
+  h.send({ type: 'debug', action: 'stop' });
+  await waitState('idle');
+  await cleanUp();
+  await h.stop();
   assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' });
-  assert.equal((await finish()).code, 0);
-  h.result(review, true);
-  assert.equal((await finish()).code, 0);
+});
+
+test('a task after the program that gets its value from the end of all tasks still runs', async t => {
+  const { h, start, waitState, finish } = await fixture(t, { preLaunchTask: 'Watch', postDebugTask: 'End' }, [task('Watch', {
+    isBackground: true, problemMatcher: { pattern: '$gcc', background: { activeOnStart: true, beginsPattern: '^begin$', endsPattern: '^ready$' } },
+    args: ['-e', "console.log('ready'); setInterval(() => {}, 1000)"],
+  }), task('End', { args: ['-e', "console.log('after')", '${input:end}'] })], {
+    inputs: [{ id: 'end', type: 'command', command: 'workbench.action.tasks.terminate', args: 'terminateAll' }],
+  });
+  await start();
+  h.result(await h.next('taskConfirm'), true);
+  assert.deepEqual(await h.message(), { started: true, active: true });
+  h.send({ type: 'debug', action: 'stop' });
+  await waitState('idle');
+  const command = await h.next('taskConfirm');
+  assert.deepEqual(command.command, ['workbench.action.tasks.terminate', '"terminateAll"']);
+  h.result(command, true);
+  assert.equal((await finish()).cancelled, true);
+  const last = await h.next('taskConfirm');
+  assert.equal(last.name, 'End');
+  assert.equal(last.command.at(-1), '${input:end}');
+  h.result(last, true);
+  const end = await finish();
+  assert.equal(end.code, 0);
+  assert.match(end.output, /after/);
   await h.stop();
 });
 
-test('debug launch fails on first-cycle diagnostics even while a watcher is still alive', async t => {
-  const { h, start, finish } = await fixture(t, { preLaunchTask: 'Watch' }, [task('Watch', {
+test('debug launch asks after first-cycle diagnostics, while the watcher is still alive', async t => {
+  const { h, start } = await fixture(t, { preLaunchTask: 'Watch' }, [task('Watch', {
     isBackground: true, problemMatcher: '$tsc-watch',
     args: ['-e', `console.log('a.ts(1,2): error TS100: expected value');
       console.log('[10:30:12] Found 1 error. Watching for file changes.');
@@ -229,9 +314,8 @@ test('debug launch fails on first-cycle diagnostics even while a watcher is stil
   await start();
   h.result(await h.next('taskConfirm'), true);
   const question = await h.next('modalMessage');
-  assert.equal(question.text, "Errors exist after running preLaunchTask 'Watch'.");
+  assert.equal(question.text, "Error exists after running preLaunchTask 'Watch'.");
   h.result(question, 2);
-  await finish();
   assert.deepEqual(await h.message(), { started: false, active: false });
   await h.stop();
 });

@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { setTimeout as wait } from 'node:timers/promises';
-import { failureText, slowTask, startsAnyway } from '../src/tasks/before-debug.mjs';
+import { failureText, slowTask, startsAnyway, startsUntold } from '../src/tasks/before-debug.mjs';
 
 test('the question after a failed task names what went wrong', () => {
-  assert.equal(failureText('Build', { code: 2, hasErrors: true }), "Errors exist after running preLaunchTask 'Build'.");
+  assert.equal(failureText('Build', { code: 2, errors: 2 }), "Errors exist after running preLaunchTask 'Build'.");
+  assert.equal(failureText('Build', { code: undefined, errors: 1 }), "Error exists after running preLaunchTask 'Build'.");
   assert.equal(failureText('Build', { code: 2 }), "The preLaunchTask 'Build' terminated with exit code 2.");
   assert.equal(failureText('Build', { code: null }), "The preLaunchTask 'Build' terminated.");
 });
@@ -18,6 +19,24 @@ test('only the prompt mode asks', async () => {
   assert.equal(await startsAnyway('Build', {}, how('showErrors')), false);
   assert.equal(await startsAnyway('Build', {}, how('prompt')), false);
   assert.deepEqual(calls, ['show', 'ask']);
+});
+
+test('the answer for all later starts is kept', async () => {
+  const told = [], known = new Set();
+  const ask = value => async (level, text, detail, buttons) => {
+    told.push([level, text, ...buttons.map(({ title }) => title)]);
+    return value;
+  };
+  assert.equal(await startsAnyway('Build', { code: 1 }, { ask: ask(3), remember: () => told.push('kept') }), true);
+  assert.deepEqual(told.splice(0), [['warn', "The preLaunchTask 'Build' terminated with exit code 1.",
+    '&&Debug Anyway', '&&Show Errors', 'Always Debug Anyway', 'Abort'], 'kept']);
+  const configure = () => told.push('configure');
+  for (const [value, starts] of [[undefined, false], [2, false], [1, false], [0, true], [3, true]]) {
+    assert.equal(await startsUntold('No such task', { known, configure, ask: ask(value) }), starts);
+  }
+  assert.equal(told.filter(call => call === 'configure').length, 1);
+  assert.deepEqual(told[0], ['error', 'No such task', '&&Debug Anyway', 'Configure Task', 'Always Debug Anyway', 'Cancel']);
+  assert.equal(await startsUntold('No such task', { known, ask() { assert.fail(); } }), true);
 });
 
 const source = { token: undefined, dispose() {} };

@@ -1639,6 +1639,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = task_list::launch(&root, &file);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_TASK_GROUPS_PROBE").is_some() {
+        let launch = task_groups::launch(&root, &file);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_REPLACEMENT_PROBE").is_some() {
         let launch = replacement_probe::launch(&root, &file);
         return open_probe(project, root, file, launch, cx);
@@ -3430,6 +3434,8 @@ mod tab_options_probe;
 mod tabs_probe;
 #[path = "smoke/task_commands.rs"]
 mod task_commands;
+#[path = "smoke/task_groups.rs"]
+mod task_groups;
 #[path = "smoke/task_list.rs"]
 mod task_list;
 mod task_looks;
@@ -5420,6 +5426,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_TASK_LIST_PROBE").is_some() {
         task_list::exercise(&view, &root, &file, cx, draw).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_TASK_GROUPS_PROBE").is_some() {
+        task_groups::exercise(&view, cx, draw).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_REPLACEMENT_PROBE").is_some() {
@@ -7436,7 +7446,7 @@ async fn exercise(
                 wait_for!(|app: &Workbench, _: &App| app
                     .toast
                     .as_ref()
-                    .is_some_and(|(_, text)| text.contains("No matching standalone task")));
+                    .is_some_and(|(_, text)| text.contains("No matching task is running")));
                 #[cfg(unix)]
                 {
                     previous_pid = Some(view.read_with(cx, |app, cx| {

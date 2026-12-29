@@ -244,7 +244,7 @@ test('a failed task before debugging asks what to do', async t => {
     f.h.result(await f.h.next('taskConfirm'), true);
     const question = await f.h.next('modalMessage');
     assert.equal(question.text, "The preLaunchTask 'Build' terminated with exit code 3.");
-    assert.deepEqual(question.buttons.map(b => b.label.replace('&', '')), ['Debug Anyway', 'Show Errors', 'Abort']);
+    assert.deepEqual(question.buttons.map(b => b.label.replace('&', '')), ['Debug Anyway', 'Show Errors', 'Always Debug Anyway', 'Abort']);
     f.h.result(question, answer);
     if (answer === 1) {
       const view = await f.h.next('nativeCommand');

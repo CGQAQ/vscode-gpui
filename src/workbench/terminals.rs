@@ -426,6 +426,15 @@ impl Workbench {
         Some(&self.terminals.panes.get(&id)?.terminal)
     }
 
+    /// All texts of all terminals, for the checks.
+    #[cfg(feature = "smoke")]
+    pub(super) fn terminal_texts(&self, cx: &gpui::App) -> Vec<String> {
+        let panes = self.terminals.panes.values();
+        panes
+            .map(|pane| pane.terminal.read(cx).all_text())
+            .collect()
+    }
+
     /// What the wheel does over a terminal.
     pub(super) fn terminal_wheel(&self, cx: &Context<Self>) -> [Option<gpui::AnyElement>; 2] {
         let area = self.motion.area(self.settings.terminal_wheel());

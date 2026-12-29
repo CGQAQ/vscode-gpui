@@ -130,7 +130,7 @@ test('Search snapshots refresh on watcher cycles and are first built after task 
   await h.stop();
 });
 
-test('Watch readiness waits for async search before allowing a dependent task', async t => {
+test('Watch readiness waits for async search before a dependent task runs, also after errors', async t => {
   const watch = task('search', `
     console.log('file.c:1:1: error: broken');
     console.log('log\\n'.repeat(800));
@@ -147,9 +147,9 @@ test('Watch readiness waits for async search before allowing a dependent task', 
     assert.equal(review.name, label);
     h.result(review, true);
   }
-  assert.match((await finish()).error, /Errors reported by a problem matcher/);
   assert.equal((await items())[0].path, source);
-  assert.equal(existsSync(join(root, 'ran')), false);
+  assert.equal((await finish()).code, 0);
+  assert.equal(existsSync(join(root, 'ran')), true);
   await h.stop();
 });
 

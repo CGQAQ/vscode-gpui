@@ -513,17 +513,18 @@ test('groups review their post tasks separately before unrelated sessions end', 
   await h.stop();
 });
 
-test('a watcher stays with its own group while another group reviews its post task', async t => {
+test('a watcher goes on while another group runs its post task, and after its own program', async t => {
   const { h, command, start, running, inspect } = await setup(t, {
     configs: [config('Front', { preLaunchTask: 'Watch' }), config('Back', { postDebugTask: 'Cleanup' }), config('Server')],
     tasks: [task('Watch', {
       isBackground: true,
       problemMatcher: { pattern: '$gcc', background: { activeOnStart: true, beginsPattern: '^begin$', endsPattern: '^ready$' } },
-      args: ['-e', "console.log('ready'); setTimeout(() => process.exit(4),8000)"],
+      args: ['-e', "console.log('ready'); setInterval(() => {}, 1000)"],
     }), task('Cleanup')],
   });
   await start('Front');
-  h.result(await h.next('taskConfirm'), true);
+  const watch = await h.next('taskConfirm');
+  h.result(watch, true);
   const { selected: front } = await running(1);
   await start('Back');
   const { selected: back } = await running(2);
@@ -543,10 +544,12 @@ test('a watcher stays with its own group while another group reviews its post ta
   }
   command('inline.stopSession', front);
   await running(1, 'Server');
+  h.send({ type: 'task', op: 'stop', run: watch.run });
   for (;;) {
     const { event } = await h.next('task');
     if (event.op !== 'ended') continue;
-    assert.equal(event.code, 0);
+    assert.equal(event.run, watch.run);
+    assert.equal(event.cancelled, true);
     break;
   }
   assert.deepEqual((await inspect()).map(s => s.name), ['Server']);
@@ -740,13 +743,13 @@ test('debug.console.closeOnEnd hides the panel only after the final session', as
   await h.stop();
 });
 
-test('concurrent pre-launch watchers stop only with their owning sessions', async t => {
+test('concurrent pre-launch watchers go on after their sessions, and each one ends by itself', async t => {
   const { h, command, start, running, idle } = await setup(t, {
     configs: ['A', 'B'].map(name => config(name, { preLaunchTask: 'Watch ' + name })),
     tasks: ['A', 'B'].map(name => task('Watch ' + name, {
       isBackground: true,
       problemMatcher: { pattern: '$gcc', background: { activeOnStart: true, beginsPattern: '^begin$', endsPattern: '^ready$' } },
-      args: ['-e', "console.log('ready'); setTimeout(() => process.exit(4), 8000)"],
+      args: ['-e', "console.log('ready'); setInterval(() => {}, 1000)"],
     })),
   });
   const sessions = [];
@@ -759,18 +762,19 @@ test('concurrent pre-launch watchers stop only with their owning sessions', asyn
     sessions.push({ id: selected, run: review.run });
   }
   assert.notEqual(sessions[0].run, sessions[1].run);
-  for (const { id, run } of sessions) {
-    command('inline.stopSession', id);
+  for (const { id } of sessions) command('inline.stopSession', id);
+  await idle();
+  for (const { run } of sessions) {
+    h.send({ type: 'task', op: 'stop', run });
     for (;;) {
       const { event } = await h.next('task');
-      if (event.op === 'started') assert.equal(event.repeatable, false);
+      if (event.op === 'started') assert.equal(event.repeatable, true);
       if (event.op !== 'ended') continue;
       assert.equal(event.run, run);
-      assert.equal(event.code, 0);
+      assert.equal(event.cancelled, true);
       break;
     }
   }
-  await idle();
   await h.stop();
 });
 

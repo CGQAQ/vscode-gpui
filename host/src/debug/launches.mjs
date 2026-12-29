@@ -34,18 +34,12 @@ export function launchReviews({ pick, saveEditors, runDebugTask, dispatch, repor
     }
   }
 
-  /** Run what a program needs first. A watcher that still runs is enough. */
+  /** Run what a program needs first. A task that watches files goes on after the program, so the next start finds it. */
   async function before(group, refs, file, token, parent) {
     for (const { folderUri, ref } of refs) {
       if (ref == null) continue;
-      const key = JSON.stringify([folderUri, ref]);
-      if (group.watchers.get(key)?.isRunning()) continue;
-      const pre = await runDebugTask({ folderUri, file, phase: 'preLaunchTask', ref, token });
-      if (pre?.cleanup) {
-        group.cleanups.push(pre.cleanup);
-        group.watchers.set(key, pre);
-      }
-      if (!pre || !valid(parent, token)) return false;
+      const starts = await runDebugTask({ folderUri, file, phase: 'preLaunchTask', ref, token });
+      if (!starts || !valid(parent, token)) return false;
     }
     return true;
   }
@@ -60,9 +54,6 @@ export function launchReviews({ pick, saveEditors, runDebugTask, dispatch, repor
   }
 
   async function finish(group) {
-    // A watcher belongs only to its own launch. Other groups' cleanup
-    // tasks can be reviewed while that watcher continues to run.
-    await Promise.all(group.cleanups.map(cleanup => cleanup().catch(report)));
     if (closed || !group.posts.length) return;
     dispatch(review(undefined, token => after(group.posts, token)));
   }
@@ -78,7 +69,7 @@ export function launchReviews({ pick, saveEditors, runDebugTask, dispatch, repor
       const plan = await raceCancellation(pick({ ...event, noDebug }, token), token);
       if (!plan || !valid(parent, token)) return;
       const group = {
-        members: new Set(), restarting: new Set(), cleanups: [], watchers: new Map(), posts: [], starting: true,
+        members: new Set(), restarting: new Set(), posts: [], starting: true,
         name: plan.name, stopAll: plan.stopAll, parent, testRun: event.options?.testRun?.runId,
         managed: !!parent && event.options.lifecycleManagedByParent === true,
         mergeConsole: !!parent && event.options.repl === 'mergeWithParent',

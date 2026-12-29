@@ -29,12 +29,13 @@ export function recentTasks(file) {
     let state;
     try { state = JSON.parse(readFileSync(file, 'utf8')); } catch {}
     const list = name => Array.isArray(state?.[name]) ? state[name] : [];
-    return { recent: list('recent').filter(isTrace), pinned: list('pinned').filter(row => typeof row?.label === 'string') };
+    return { recent: list('recent').filter(isTrace), pinned: list('pinned').filter(row => typeof row?.label === 'string'),
+      starts: list('starts').filter(text => typeof text === 'string') };
   }
-  function write(state) {
+  function write(change) {
     try {
       mkdirSync(dirname(file), { recursive: true });
-      replaceState(file, state);
+      replaceState(file, { ...read(), ...change });
     } catch {}
   }
   return {
@@ -42,20 +43,23 @@ export function recentTasks(file) {
     list: limit => limit ? read().recent.slice(-limit).reverse() : [],
     add(task, limit) {
       if (!limit) return;
-      const { recent, pinned } = read();
-      write({ recent: [...recent.filter(other => !isSame(other, task)), task].slice(-limit), pinned });
+      write({ recent: [...read().recent.filter(other => !isSame(other, task)), task].slice(-limit) });
     },
     remove(task) {
-      const { recent, pinned } = read();
-      write({ recent: recent.filter(other => !isSame(other, task)), pinned });
+      write({ recent: read().recent.filter(other => !isSame(other, task)) });
     },
     /** Those of the rows that are pinned, in the order in which they came there. */
     pinned: rows => read().pinned.flatMap(pin => rows.find(row => isRow(pin, row)) ?? []),
     pin({ label, description, detail }, on) {
-      const { recent, pinned } = read(), row = { label, description, detail };
+      const { pinned } = read(), row = { label, description, detail };
       const others = pinned.filter(other => !isRow(other, row));
-      if (!on) write({ recent, pinned: others });
-      else if (others.length === pinned.length) write({ recent, pinned: [...pinned, row] });
+      if (!on) write({ pinned: others });
+      else if (others.length === pinned.length) write({ pinned: [...pinned, row] });
+    },
+    /** What no longer keeps a program from its start, by the text of the question. */
+    starts: {
+      has: text => read().starts.includes(text),
+      add: text => write({ starts: [...read().starts, text].slice(-100) }),
     },
   };
 }

@@ -46,6 +46,7 @@ impl Tasks {
             TaskEvent::Started { run, name, .. } => {
                 (output::INFO, format!("#{} {name} started.", number(run)?.0))
             }
+            TaskEvent::Split { name, .. } => (output::INFO, format!("{name} goes on.")),
             TaskEvent::Ended {
                 run,
                 code,

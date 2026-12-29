@@ -801,6 +801,8 @@ export const probes = [
     'Verified a password of a task, one terminal for several tasks, two side by side, a second run and a view for problems.'],
   ['terminals', 'TASK_LIST', 'smoke/task_list.rs',
     'Verified the list of tasks, its question about the output, saved files, the last tasks and the notification at the end.'],
+  ['terminals', 'TASK_GROUPS', 'smoke/task_groups.rs',
+    'Verified servers side by side, a watcher that goes on after its task, and programs that use it again.'],
   ['terminals', 'TASK_INPUTS', 'smoke.rs',
     'Verified questions of a task, their end with Escape, and a value from a command.'],
   ['terminals', 'TASK_PARALLEL', 'smoke.rs',

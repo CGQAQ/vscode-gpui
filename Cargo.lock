@@ -1116,7 +1116,7 @@ dependencies = [
 
 [[package]]
 name = "code-gpui"
-version = "0.855.0"
+version = "0.856.0"
 dependencies = [
  "anyhow",
  "ashpd",

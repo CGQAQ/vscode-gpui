@@ -155,7 +155,9 @@ Add this task to the `tasks` array in `.vscode/tasks.json` and set `"preLaunchTa
 }
 ```
 
-The debugger waits for the initial compilation to finish. It keeps the watcher running during the session and stops it before the post-debug task. When you run the watcher on its own, use **Stop** to finish it.
+The debugger waits for the initial compilation to finish. The watcher goes on after the program, and the next start uses it again. A watcher that you started yourself counts too. Use **Stop** in the Tasks panel to finish it.
+
+Without a problem matcher Code GPUI can't know when a background task is ready. It asks after five seconds if the program should start. It also asks if the task doesn't exist. **Always Debug Anyway** keeps the answer for this folder.
 
 For another compiler, use a problem matcher with a `background` section. Set `beginsPattern` and `endsPattern` to regular expressions that identify the start and end of a build. Set `activeOnStart` to true if the first build starts without a message. Such a matcher needs a `pattern` too. For a program that prints no problems, take any of the names, like `"pattern": "$gcc"`.
 
@@ -246,9 +248,23 @@ Add a compound task to the `tasks` array to combine existing task labels.
 }
 ```
 
-Dependencies run in parallel by default. Set `dependsOrder` to `sequence` for ordered work. A parent with its own command runs that command after its dependencies succeed. Shared prerequisites run once. The panel combines their logs. A failed step stops its siblings and skips dependent commands.
+Dependencies run in parallel by default. Set `dependsOrder` to `sequence` for ordered work. A parent with its own command runs that command after its dependencies succeed. Shared prerequisites run once, and a dependency that already runs is not started again. The panel combines their logs. If a step fails, the ones beside it still come to their end, but nothing that depends on it starts.
 
-References can use a label or a task definition. A task marked `"hide": true` can be a dependency without appearing in the picker. A group can contain up to 64 tasks. The runner rejects circular, ambiguous or missing dependencies. A background dependency or debug hook requires a readiness matcher.
+References can use a label or a task definition. A task marked `"hide": true` can be a dependency without appearing in the picker. A group can contain up to 64 tasks. If a dependency doesn't exist, a message says so and the others run. Tasks that depend on each other don't start.
+
+### Start several servers at once
+
+Servers and watchers can be parts of a group too. Mark each one with `"isBackground": true`.
+
+```json
+{
+  "label": "Develop",
+  "dependsOn": ["API server", "Web server"],
+  "problemMatcher": []
+}
+```
+
+The group runs until you stop it with **Tasks: Terminate Task**. A task waits for a background dependency until its [problem matcher](#wait-for-a-background-build) says that it is ready, or until it ends if it has none. A dependency that is still running after the group is done goes on as a run of its own in the Tasks panel.
 
 ## Show compiler errors in Problems
 

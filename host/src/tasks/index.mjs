@@ -1,4 +1,4 @@
-import { slowTask, startsAnyway } from './before-debug.mjs';
+import { slowTask, startsAnyway, startsUntold, untold } from './before-debug.mjs';
 import { askForMatcher, asksForMatcher, saving } from './before-run.mjs';
 import { fileUri, keyOf } from '../texts.mjs';
 import { folderAround, forProvided, here, taskFiles, tasksOf, thereAt } from './computer.mjs';
@@ -8,7 +8,7 @@ import { finishedText, isLong, taskEvents } from './events.mjs';
 import { createTaskPicker } from './picker.mjs';
 import { isSame, trace } from './recent.mjs';
 import { identity, matchesTask, refreshTask, rememberTask } from './repeat.mjs';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { basename, relative } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { taskMatchers } from './matchers.mjs';
@@ -21,17 +21,16 @@ import { completeCustomExecution } from './terminals.mjs';
 import { told } from './told.mjs';
 import { limitOf, runToEnd } from './limits.mjs';
 import { defaultTasks } from './defaults.mjs';
-import { raceTimeout } from 'vs/base/common/async.js';
+import { raceCancellation, raceTimeout } from 'vs/base/common/async.js';
 import { CancellationTokenSource } from 'vs/base/common/cancellation.js';
 import { URI } from 'vs/base/common/uri.js';
 import { TaskScope } from 'vs/workbench/api/common/extHostTypes.js';
 import { PanelKind, RevealKind } from 'vs/workbench/contrib/tasks/common/tasks.js';
 import { localProgressId } from '../ui-native.mjs';
-import { finishWatchers, matchTask, prepareGroup, preparePlans, runGroup, stopGroup } from './dependencies.mjs';
+import { end, isFine, matchTask, prepareGroup, preparePlans, runGroup, settled, share, stopGroup } from './dependencies.mjs';
 
 // How long an extension may take to start or to list its tasks.
 const PATIENCE = 5000;
-const READY = Symbol('ready');
 const NEVER = 'task.problemMatchers.neverPrompt';
 const MATCHER_HELP = 'https://code.visualstudio.com/docs/editor/tasks#_defining-a-problem-matcher';
 const CONFIGURE = 'workbench.action.tasks.configureTaskRunner';
@@ -166,30 +165,44 @@ export function createTasks({ ext, menus, activate, resolveInputs, workspace, te
     return catalog.filter(task => (includeHidden || !task.hidden) && (include(task.definition.type) || isNamed(task)));
   }
 
+  /** What goes on of a task, the oldest first: the runs that somebody started, and those that another task needs. */
+  function runsOf(task) {
+    const key = identity(task), found = [];
+    for (const group of groups.values()) {
+      for (const job of group.ordered) {
+        const other = job.execution.task;
+        if (job.isDone || job !== group.root && !job.outcome) continue;
+        if (identity(other) === key && isDeepStrictEqual(other.definition, task.definition)) found.push({ group, job });
+      }
+    }
+    return found;
+  }
+
+  /** A run of a task that has begun. Whoever needs the task can wait for this one. */
+  const running = task => runsOf(task).findLast(({ job }) => job.outcome)?.job;
+
   // Reserve before opening any prompts. Identical labels from other folders
   // and provider definitions with different parameters are independent. Tells
   // if the task has a place, which can take the end of another run.
   async function reserve(group, folderToken) {
     const task = group.execution.task, limit = limitOf(task), started = generation;
-    group.identity = identity(task);
     for (;;) {
-      const matching = [...groups.values()].filter(other => other.identity === group.identity &&
-        isDeepStrictEqual(other.execution.task.definition, task.definition));
-      if (matching.length < limit) {
+      const runs = runsOf(task);
+      if (runs.length < limit) {
         group.left = Promise.withResolvers();
         groups.set(group.run, group);
         return true;
       }
       if (folderToken) return false;
-      emit({ op: 'reveal', run: matching.at(-1).run });
-      if (group.phase) throw new Error('Task “' + task.name + '” has reached its instance limit (' + limit + ').');
-      const old = await runToEnd(task, matching, { request, send });
+      emit({ op: 'reveal', run: runs.at(-1).group.run });
+      const old = await runToEnd(task, runs, { request, send });
       if (!old || disconnected || started !== generation) return false;
-      repeating.delete(old.run);
-      await stopGroup(old);
+      const { group: other, job } = old;
+      repeating.delete(other.run);
+      await end(other, job);
       // An extension can have a permission that it never used.
-      if (old.approved && !old.started) release(old);
-      await old.left.promise;
+      if (other.approved && !other.started) release(other);
+      await (job.outcome ?? other.left.promise);
       if (disconnected || started !== generation) return false;
     }
   }
@@ -199,8 +212,8 @@ export function createTasks({ ext, menus, activate, resolveInputs, workspace, te
     groups.delete(group.run);
     group.left?.resolve();
     if (group.saved) {
-      // Keep only standalone task locators, never debug-owned watches or
-      // approval credentials. Plans are there if a task asks for the same again.
+      // Keep only what finds the task again, never an approval. Plans are
+      // there if a task asks for the same again.
       completed.set(group.run, group.saved);
       if (completed.size > 32) completed.delete(completed.keys().next().value);
     }
@@ -230,10 +243,11 @@ export function createTasks({ ext, menus, activate, resolveInputs, workspace, te
     if (disconnected) throw new Error('The workbench has closed');
     const task = value.definition ? value : known.get(value.id) ?? aliases.get(value.id);
     if (!task) throw new Error('Task is no longer available. Refresh the task list.');
-    const group = prepareGroup(task, catalogs.get(task), workspace, fingerprint, debug?.phase);
+    const group = prepareGroup(task, catalogs.get(task), workspace, fingerprint, debug?.phase, text => warn(new Error(text)));
     try {
       checkAvailable(group);
       if (!await reserve(group, folderToken)) return;
+      share(group, running);
       for (const job of group.ordered) job.earlier = plans?.get(planKey(job.execution.task));
       group.cancel = debug?.token.onCancellationRequested(() => stopGroup(group).catch(report));
       const file = computer.fileOf(debug ? debug.file : activeFile());
@@ -280,20 +294,18 @@ export function createTasks({ ext, menus, activate, resolveInputs, workspace, te
     }
   }
 
-  function begin(job) {
-    if (!job?.approved || job.started || groups.get(job.run) !== job || disconnected) {
+  function begin(group) {
+    if (!group?.approved || group.started || groups.get(group.run) !== group || disconnected) {
       throw new Error('Task execution was not approved');
     }
-    job.started = true;
-    recent.add(trace(job.execution.task, labelOf(job.execution.task)), historyLimit());
-    if (!job.phase) {
-      const task = job.execution.task;
-      previous = job.saved = rememberTask(task, discovered.has(task), job.run);
-      if (task.runOptions?.reevaluateOnRerun === false) {
-        previous.plans = new Map(job.reviews.map(step => [planKey(step.execution.task), step.plan]));
-      }
+    group.started = true;
+    const { execution: { task } } = group;
+    recent.add(trace(task, labelOf(task)), historyLimit());
+    previous = group.saved = rememberTask(task, discovered.has(task), group.run);
+    if (task.runOptions?.reevaluateOnRerun === false) {
+      previous.plans = new Map(group.reviews.map(step => [planKey(step.execution.task), step.plan]));
     }
-    for (const step of job.ordered) {
+    for (const step of group.ordered) {
       // Tasks reconstructed from native CustomExecution events can be
       // submitted again through executeTask using their fresh handle.
       if (step.callback) {
@@ -304,18 +316,32 @@ export function createTasks({ ext, menus, activate, resolveInputs, workspace, te
     // Keep which run each terminal belongs to.
     const owned = terminals.desktopTask && { ...terminals, async desktopTask(...args) {
       const pane = await terminals.desktopTask(...args);
-      panes.set(pane.id, job.run);
-      if (panes.size > 1024) panes.delete(panes.keys().next().value);
+      keep(pane, group);
       return pane;
     } };
-    let outcome;
-    const done = runGroup(job, api, event => {
-      if (event.op === 'ended') outcome = event;
-      if (event.op === 'started') event.repeatable = !job.phase;
-      emit({ ...event, run: job.run });
-    }, owned || terminals, tell).then(() => outcome).finally(() => release(job));
-    job.done = done;
-    return { job, done };
+    const own = event => emit({ ...event, run: group.run, ...(event.op === 'started' ? { repeatable: true } : {}) });
+    group.done = runGroup(group, { api, emit: own, terminals: owned || terminals, tell, running, split }).finally(() => release(group));
+    return group.done;
+  }
+
+  function keep(pane, group) {
+    panes.set(pane.id, group.run);
+    if (panes.size > 1024) panes.delete(panes.keys().next().value);
+  }
+
+  /** A task goes on after the one that needed it. From now on it is a run like any other. */
+  function split(job) {
+    const { execution } = job, { task } = execution, run = randomUUID();
+    const group = { root: job, run, execution, ordered: [job], reviews: [job], ids: new Set([execution.id]), active: new Set([job]),
+      approved: true, started: true, left: Promise.withResolvers(), stopped: Promise.withResolvers(), saved: rememberTask(task, discovered.has(task), run) };
+    groups.set(run, group);
+    if (job.terminal?.id != null) keep(job.terminal, group);
+    job.emit = event => emit({ ...event, run });
+    job.emit({ op: 'split', name: task.name, source: sourceLabel(task, task.source.extensionId ?? task.source.label) });
+    group.done = job.outcome.then(({ code, error, cancelled }) => {
+      group.active.delete(job);
+      job.emit({ op: 'ended', code, error, cancelled: !!cancelled });
+    }).finally(() => release(group));
   }
 
   // A plan is for one task as it was in its file.
@@ -334,7 +360,7 @@ export function createTasks({ ext, menus, activate, resolveInputs, workspace, te
     }
     const group = await prepare(task, undefined, undefined, plans);
     if (then) dispatch(then());
-    if (group) dispatch(begin(group).done);
+    if (group) dispatch(begin(group));
   }
 
   const historyLimit = () => Math.max(0, Math.trunc(setting('task.quickOpen.history') ?? 30));
@@ -414,74 +440,82 @@ export function createTasks({ ext, menus, activate, resolveInputs, workspace, te
     return launch(other, { then });
   }
 
-  // A debugger must wait for the whole reviewed graph, including process exit,
-  // diagnostics and extension callbacks. Never use the active editor's folder
-  // to resolve a label belonging to a different launch configuration.
-  async function runDebugTask({ phase, ref, folderUri, file, token }) {
-    if (disconnected || token.isCancellationRequested) return false;
-    await save();
+  /** The task that a launch configuration names. The folder in front doesn't matter for a name of another one. */
+  async function debugTask(ref, folderUri) {
     const tasks = await fetchTasks(undefined, true);
-    if (disconnected || token.isCancellationRequested) return false;
     // The user's own tasks are there for every launch configuration.
     const candidates = multi() ? tasks.filter(task => task.source.scope === TaskScope.Global || (folderUri
       ? taskFolder(task, workspace)?.uri.toString() === folderUri.toString()
       : task.source.scope === TaskScope.Workspace)) : tasks;
-    const task = matchTask(candidates, ref, phase);
-    const group = await prepare(task, { phase, file, token });
-    if (!group) return false;
-    const { job, done } = begin(group);
-    if (phase !== 'preLaunchTask') {
-      const result = await done;
-      if (!result || result.cancelled || disconnected || token.isCancellationRequested) return false;
-      if (!failed(result, job)) return true;
-      const reason = result.error || (result.code ? 'Exit code ' + result.code : 'Errors reported by a problem matcher.');
-      warn(new Error(phase + ' “' + task.name + '” failed. ' + reason));
-      return false;
+    const builds = ref === '${defaultBuildTask}' ? candidates.filter(task => task.group?._id === 'build') : [];
+    if (builds.length) {
+      const defaults = defaultTasks(builds, undefined, workspace, computer);
+      if (defaults.length === 1) return defaults[0];
+      const placeholder = 'Select the build task (there is no default build task defined)';
+      return (await picker.pickFrom(defaults.length ? defaults : builds, { placeholder }))?.task;
     }
-    const cancelled = () => disconnected || job.cancelled || token.isCancellationRequested;
-    const isReady = job.session?.promise.then(() => READY);
-    const waits = setting('debug.hideSlowPreLaunchWarning') === true ? undefined
+    const task = matchTask(candidates, ref);
+    if (!task) throw new Error(typeof ref === 'string' ? `Could not find the task '${ref}'.` : 'Could not find the specified task.');
+    return task;
+  }
+
+  // A debugger must wait for the whole reviewed graph, including process exit,
+  // diagnostics and extension callbacks, or for the first round of a task that
+  // watches files. Such a task goes on after the program.
+  async function runDebugTask({ phase, ref, folderUri, file, token }) {
+    const isOver = () => disconnected || token.isCancellationRequested, isBefore = phase === 'preLaunchTask';
+    if (isOver()) return false;
+    await save();
+    try {
+      const task = await debugTask(ref, folderUri);
+      if (!task || isOver()) return false;
+      return await runFor(task, { phase, file, token, isBefore }) && !isOver();
+    } catch (error) {
+      if (!isBefore) throw error;
+      return !isOver() && await askUntold(error.message, token) && !isOver();
+    }
+  }
+
+  async function runFor(task, { phase, file, token, isBefore }) {
+    let job = running(task), group;
+    // One that isn't busy has done all that a program can wait for.
+    if (job && (task.compound || task.isBackground && !job.matcher?.watching)) return true;
+    if (!job) {
+      group = await prepare(task, { phase, file, token });
+      if (!group) return false;
+      dispatch(begin(group));
+      job = group.root;
+    }
+    const waits = !isBefore || setting('debug.hideSlowPreLaunchWarning') === true ? undefined
       : slowTask(task.name, { progress: ui.services.MainThreadProgress, id: localProgressId(), request, source: new CancellationTokenSource() });
+    const late = isBefore && task.isBackground ? untold(task.name, () => job.wasActive || job.children.length > 0) : undefined;
     slow = waits;
     let result;
     try {
-      result = await Promise.race([done, isReady, waits?.answer].filter(Boolean));
+      result = await raceCancellation(Promise.race([settled(job), waits?.answer, late?.answer].filter(Boolean)), token);
     } finally {
       waits?.dispose();
+      late?.dispose();
       if (slow === waits) slow = undefined;
     }
-    if (result === READY) {
-      const cleanup = async () => {
-        await finishWatchers(job);
-        await done;
-      };
-      const starts = !cancelled() && (!hasErrors(job) || await decide(task, { hasErrors: true }, token));
-      if (starts && !cancelled()) return { cleanup, isRunning: () => groups.has(job.run) };
-      await cleanup();
-      return false;
-    }
-    if (result?.starts != null) {
+    if (!isBefore) return true;
+    if (!result || result.cancelled) return false;
+    if (result.untold) return askUntold(result.untold, token);
+    if (result.starts != null) {
       // The user does not want to wait. The task goes on beside the program.
-      if (result.starts && !cancelled()) {
-        dispatch(done);
-        return true;
-      }
-      await stopGroup(job);
+      if (result.starts) return true;
+      if (group) await stopGroup(group);
       if (result.configures) await configure(task);
       return false;
     }
-    if (!result || result.cancelled || cancelled()) return false;
     // Code - OSS trusts the exit code more than the messages.
-    if (!result.error && (result.code === 0 || !failed(result, job))) return true;
-    return await decide(task, { ...result, hasErrors: hasErrors(job) }, token) && !cancelled();
+    if (isFine(result) && !result.errors) return true;
+    const errors = result.errors ?? (group?.reviews ?? [job]).reduce((sum, step) => sum + Number(step.hasErrors || step.state?.errors || 0), 0);
+    return startsAnyway(task.name, { ...result, errors }, { mode: setting('debug.onTaskErrors'), ask: ui.modalMessage, showProblems, token,
+      remember: () => saveSetting('debug.onTaskErrors', 'debugAnyway') });
   }
 
-  const hasErrors = job => job.reviews.some(step => step.hasErrors || step.readyErrors);
-  const failed = (result, job) => result.error || (result.code != null && result.code !== 0) || hasErrors(job);
-
-  function decide(task, result, token) {
-    return startsAnyway(task.name, result, { mode: setting('debug.onTaskErrors'), ask: ui.modalMessage, showProblems, token });
-  }
+  const askUntold = (text, token) => startsUntold(text, { known: recent.starts, ask: ui.modalMessage, configure: () => execute(CONFIGURE, []), token });
 
   function configure(task) {
     const file = task.source.scope === TaskScope.Workspace && workspace.configuration;
@@ -494,10 +528,10 @@ export function createTasks({ ext, menus, activate, resolveInputs, workspace, te
   async function select(action, filter, run) {
     const restart = action === 'restart';
     const matches = [...groups.values()].filter(group => (run == null || group.run === run)
-      && (!restart || (group.started && !group.phase)) && matchesTask(group.execution.task, filter));
+      && (!restart || group.started) && matchesTask(group.execution.task, filter));
     if (!matches.length) {
       if (run == null && action !== 'show') send({ type: 'message', level: 'info',
-        text: restart ? 'No matching standalone task is running.' : 'No matching task is running.' });
+        text: 'No matching task is running.' });
       return;
     }
     if (matches.length === 1) return matches[0];
@@ -535,7 +569,7 @@ export function createTasks({ ext, menus, activate, resolveInputs, workspace, te
     repeating.set(key, ticket);
     try {
       if (running) {
-        await stopGroup(running);
+        await end(running);
         await running.done;
       }
       if (disconnected || repeating.get(key) !== ticket) return;
@@ -562,29 +596,33 @@ export function createTasks({ ext, menus, activate, resolveInputs, workspace, te
   async function rerunTerminal(id) {
     const run = panes.get(id);
     const group = groups.get(run);
-    if (group ? group.started && !group.phase : completed.has(run)) {
+    if (group ? group.started : completed.has(run)) {
       return group ? restart(undefined, run) : repeat(undefined, run);
     }
-    send({ type: 'message', level: 'info', text: group ? 'This task belongs to a debug session.' : 'The task of this terminal cannot run again. Choose it with Run Task.' });
+    send({ type: 'message', level: 'info', text: 'The task of this terminal cannot run again. Choose it with Run Task.' });
   }
 
   async function stopTask(filter, run) {
-    if (filter === 'terminateAll') return stopAll();
+    // A task that gets its value from this command has not begun, and goes on.
+    if (filter === 'terminateAll') {
+      await stopAll(false, group => group.started);
+      return;
+    }
     if (run != null) repeating.delete(run);
     const group = await select('stop', filter, run);
     if (!group) return;
     repeating.delete(group.run);
-    await stopGroup(group);
+    await end(group);
   }
 
-  function stopAll(force = false) {
-    generation++;
+  function stopAll(force = false, isMeant) {
+    if (!isMeant) generation++;
     repeating.clear();
-    return Promise.all([...groups.values()].map(group => stopGroup(group, force)));
+    return Promise.all([...groups.values()].filter(isMeant ?? (() => true)).map(group => stopGroup(group, force)));
   }
 
   function restartAll() {
-    return Promise.all([...groups.values()].filter(group => group.started && !group.phase && !group.cancelled)
+    return Promise.all([...groups.values()].filter(group => group.started && !group.cancelled)
       .map(group => repeat(group)));
   }
 
@@ -614,7 +652,7 @@ export function createTasks({ ext, menus, activate, resolveInputs, workspace, te
       await save();
       if (disconnected || start !== generation) return;
       const group = await prepare(task, undefined, token);
-      if (group && !disconnected && start === generation) dispatch(begin(group).done);
+      if (group && !disconnected && start === generation) dispatch(begin(group));
     } finally {
       if (!disconnected) emit({ op: 'folderReviewed', token });
     }
@@ -639,7 +677,7 @@ export function createTasks({ ext, menus, activate, resolveInputs, workspace, te
       if (!own) emit({ op: 'log', level: 'warning', text: `Skipped task '${task.name}' because it could not be retargeted to worktree '${path}'.` });
       const group = own && await prepare(own).catch(warn);
       if (disconnected || start !== generation) return;
-      if (group) dispatch(begin(group).done);
+      if (group) dispatch(begin(group));
     }
   }
 
@@ -788,12 +826,14 @@ export function createTasks({ ext, menus, activate, resolveInputs, workspace, te
         group.approvedKey = undefined;
         // It knows its callback by the task, and ours by the run.
         if (!isTheirs) group.root.callback = undefined;
-        dispatch(begin(group).done);
+        dispatch(begin(group));
         return group.execution;
       },
       $terminateTask(id) {
         for (const group of groups.values()) {
-          if (group.ids.has(id)) return stopTask(undefined, group.run);
+          if (!group.ids.has(id)) continue;
+          repeating.delete(group.run);
+          return end(group, group.ordered.find(job => job.execution.id === id));
         }
       },
     },

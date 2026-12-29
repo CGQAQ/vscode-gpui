@@ -138,7 +138,14 @@ export function createInputResolver({ request, execute, send, answers }) {
       try {
         const args = argument === undefined ? [] : [JSON.parse(argument)];
         const value = await raceCancellation(execute(command, args), source.token);
-        if (source.token.isCancellationRequested || value == null) return false;
+        if (source.token.isCancellationRequested) return false;
+        if (value == null) {
+          // As in Code - OSS the text of an input stays, for example of one
+          // that only ends all tasks. A direct command without a value gives up.
+          if (!key.startsWith('input:')) return false;
+          values.set(key, '${' + key + '}');
+          continue;
+        }
         if (typeof value !== 'string') throw new Error('Input command must return a string: ' + command);
         values.set(key, value);
       } finally {
