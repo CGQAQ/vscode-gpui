@@ -30,7 +30,7 @@ fn button(
     let p = theme::palette(cx);
     div()
         .id(label)
-        .named(Role::Button, label)
+        .named(Role::Button, say(label))
         .cursor_pointer()
         .flex_none()
         .px(px(9.))
@@ -40,7 +40,7 @@ fn button(
         .text_color(rgb(p.link))
         .when(primary, |s| s.filled(p))
         .hover(move |s| s.bg(rgb(if primary { p.button_hover } else { p.hover })))
-        .child(label)
+        .child(say(label))
         .on_click(cx.listener(move |app, _, w, cx| app.shortcut_action(action, w, cx)))
 }
 
@@ -240,10 +240,10 @@ impl Workbench {
             None => field,
         };
         let headings = table_line(
-            div().truncate().child("Command"),
-            div().truncate().child("Keybinding"),
-            "When".into(),
-            "Source".into(),
+            div().truncate().child(say("Command")),
+            div().truncate().child(say("Keybinding")),
+            say("When").into(),
+            say("Source").into(),
             wide,
         );
         area = area
@@ -252,9 +252,14 @@ impl Workbench {
                 actions
                     .child(div().flex_1())
                     .child(button("Refresh", Action::Refresh, false, cx))
-                    .child(button("Open JSON", Action::Json, false, cx))
+                    .child(button(
+                        "Open Keyboard Shortcuts (JSON)",
+                        Action::Json,
+                        false,
+                        cx,
+                    ))
                     .child(
-                        view::tool_button("shortcuts-more", "More Actions...", cx)
+                        view::tool_button("shortcuts-more", say("More Actions..."), cx)
                             .child(view::icon(icons::drawn('\u{ea7c}'), 16., p.text))
                             .on_click(cx.listener(|app, event: &gpui::ClickEvent, w, cx| {
                                 app.shortcuts_menu(event.position(), w, cx);

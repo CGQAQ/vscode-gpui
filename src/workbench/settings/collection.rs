@@ -232,7 +232,7 @@ fn bounds(value: &Value, array: bool) -> Result<()> {
     };
     ensure!(
         len.is_some_and(|n| n <= LIMIT) && value.to_string().len() <= MAX_BYTES,
-        "Unsupported or large value. Use Open JSON."
+        "Unsupported or large value. Use Open Settings (JSON)."
     );
     Ok(())
 }
@@ -351,7 +351,7 @@ impl Collection {
                     .unwrap()
                     .iter()
                     .all(|value| scalar(entry, value)),
-                "This list contains unsupported values. Use Open JSON."
+                "This list contains unsupported values. Use Open Settings (JSON)."
             );
         }
         Ok(Self {

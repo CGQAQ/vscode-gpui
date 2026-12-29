@@ -8,6 +8,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import { resolve } from 'node:path';
 import { root, sha256, source } from './code-oss.mjs';
 import { unpack } from './unpack.mjs';
+import { useWords } from './build-words.mjs';
 
 const extensions = 'workbench/services/extensions/common/extensionsRegistry';
 // Every module here adds a part of "contributes" or a file of its own.
@@ -142,7 +143,8 @@ export async function buildSchemas() {
   const schemas = resolve('dist/schemas');
   const script = resolve('dist/schemas.cjs');
   const state = resolve(schemas, 'state.txt');
-  const wanted = sha256 + createHash('sha256').update(readFileSync(new URL(import.meta.url))).digest('hex');
+  const wanted = sha256 + ['build-schemas.mjs', 'build-words.mjs', 'noted-words.mjs', 'src/schema-texts.mjs']
+    .reduce((hash, file) => hash.update(readFileSync(resolve(import.meta.dirname, file))), createHash('sha256')).digest('hex');
   if (existsSync(state) && readFileSync(state, 'utf8') === wanted) return;
   rmSync(schemas, { recursive: true, force: true });
   mkdirSync(schemas, { recursive: true });
@@ -159,7 +161,21 @@ export async function buildSchemas() {
         import { RawContextKey } from 'vs/platform/contextkey/common/contextkey.js';
         import { CommandsRegistry } from 'vs/platform/commands/common/commands.js';
         import { writeFileSync } from 'node:fs';
-        const write = (name, value) => writeFileSync(process.argv[2] + '/' + name + '.json', JSON.stringify(value));
+        import { noted } from './noted-words.mjs';
+        import { changeTexts, lines } from './src/schema-texts.mjs';
+        const save = (name, value) => writeFileSync(process.argv[2] + '/' + name + '.json', JSON.stringify(value));
+        // Where each text comes from, for the translations of language packs.
+        const modules = new Map(), texts = {};
+        const note = text => {
+          const [module, ...rest] = noted.get(text) ?? [];
+          if (!module) return false;
+          if (!modules.has(module)) modules.set(module, modules.size);
+          return texts[text] = [modules.get(module), ...rest];
+        };
+        const write = (name, value) => {
+          save(name, value);
+          changeTexts(JSON.parse(JSON.stringify(value)), text => (note(text) || lines(text, text => noted.has(text)).forEach(note), text));
+        };
         for (const add of [${loaded.flatMap(([, list]) => list).join(', ')}]) add();
         const all = Registry.as(Extensions.JSONContribution).getSchemaContributions().schemas;
         for (const name of ${JSON.stringify(names)}) {
@@ -187,6 +203,7 @@ export async function buildSchemas() {
           const [first, ...others] = metadata?.args ?? [];
           return first?.schema && !others.length ? [[id, first.schema]] : [];
         })));
+        save('texts', { modules: [...modules.keys()], texts });
         process.exit(0);`,
     },
     bundle: true, outfile: script, format: 'cjs', platform: 'node', target: 'node24', logLevel: 'error',
@@ -195,7 +212,9 @@ export async function buildSchemas() {
       '.png': 'empty', '.svg': 'empty', '.mp3': 'empty' },
     tsconfigRaw: { compilerOptions: { experimentalDecorators: true, useDefineForClassFields: false } },
     plugins: [{
-      name: 'packages', setup({ onResolve }) {
+      name: 'packages', setup(build) {
+        const { onResolve } = build;
+        useWords(build, resolve(source, 'src'), './noted-words.mjs');
         // Loaded on demand by VS Code, and never needed to declare something.
         onResolve({ filter: /^[@a-z]/ }, ({ path }) => path.startsWith('vs/') ? undefined : { path, external: true });
       },

@@ -4018,6 +4018,7 @@ pub(in crate::workbench) fn native() -> impl Iterator<Item = Preference> {
         .into_iter()
         .map(|mut row| {
             settings::registered::apply(&mut row);
+            locale::describe(&mut row);
             row
         })
 }
@@ -4086,9 +4087,9 @@ fn label(value: &Value) -> String {
     match text.as_str() {
         "\n" => "LF".into(),
         "\r\n" => "CRLF".into(),
-        "true" if value.is_boolean() => "On".into(),
-        "false" if value.is_boolean() => "Off".into(),
-        "" if value.is_null() => "Not set".into(),
+        "true" if value.is_boolean() => say("On").into(),
+        "false" if value.is_boolean() => say("Off").into(),
+        "" if value.is_null() => say("Not set").into(),
         "" => "Empty string".into(),
         "[]" => "Off".into(),
         "[80]" => "80".into(),
@@ -4251,7 +4252,7 @@ fn setting_row(
         let display = if item.kind == "terminal-profile" {
             format!("{}   ▾", current.as_str().unwrap_or("System Default"))
         } else if item.kind == "json" {
-            "Edit in JSON".into()
+            say("Edit in settings.json").into()
         } else if item.collection.is_some() {
             if item.kind == "array" {
                 "Edit List…"
@@ -4266,7 +4267,7 @@ fn setting_row(
                 .position(|v| v == current)
                 .map_or_else(|| label(current), |i| option(item, i));
             if item.choices.is_empty() {
-                format!("{text}   ·   Edit")
+                format!("{text}   ·   {}", say("Edit"))
             } else {
                 format!("{text}   ▾")
             }
@@ -4284,7 +4285,7 @@ fn setting_row(
         controls = controls.child(button(
             "reset",
             index,
-            "Reset",
+            say("Reset"),
             Action::Reset(index),
             false,
             cx,
@@ -4295,7 +4296,7 @@ fn setting_row(
         controls = controls.child(button(
             "everywhere",
             index,
-            "Apply to all Profiles",
+            say("Apply Setting to all Profiles"),
             Action::Everywhere(item.key.clone(), !on),
             on,
             cx,
@@ -4323,8 +4324,8 @@ fn setting_row(
     let menu = {
         let key = app.page_label(settings::keys::MENU, cx);
         let tip = match &*key {
-            "" => "More Actions...".into(),
-            key => format!("More Actions... ({key})"),
+            "" => say("More Actions...").into(),
+            key => format!("{} ({key})", say("More Actions...")),
         };
         let gear = app.product_icons.get("settings-gear", icons::SETTINGS_GEAR);
         tool_button(("setting-menu", index), tip, cx)
@@ -4413,7 +4414,12 @@ fn setting_row(
                 )
                 .children(notes::render(app, &notes, &item.key, index, cx)),
         )
-        .child(div().truncate().text_size(px(12.)).child(item.help.clone()))
+        .child(
+            div()
+                .truncate()
+                .text_size(px(12.))
+                .child(item.help.replace('\n', " ")),
+        )
         .child(controls)
         .child(
             div()
@@ -4474,7 +4480,14 @@ impl Workbench {
             if !page.rows.contains(item) {
                 return area
                     .child("This setting or its schema changed. Review the setting again.")
-                    .child(button("cancel-pref", 0, "Back", Action::Cancel, false, cx));
+                    .child(button(
+                        "cancel-pref",
+                        0,
+                        say("Back"),
+                        Action::Cancel,
+                        false,
+                        cx,
+                    ));
             }
             let mut content = col()
                 .id("preference-details")
@@ -4560,7 +4573,7 @@ impl Workbench {
                     .child(button(
                         "save-pref",
                         0,
-                        if draft.reset { "Reset" } else { "Save" },
+                        say(if draft.reset { "Reset" } else { "Save" }),
                         Action::Confirm,
                         true,
                         cx,
@@ -4568,7 +4581,7 @@ impl Workbench {
                     .child(button(
                         "cancel-pref",
                         0,
-                        "Cancel",
+                        say("Cancel"),
                         Action::Cancel,
                         false,
                         cx,
@@ -4601,7 +4614,7 @@ impl Workbench {
             .split_whitespace()
             .any(|word| word == "@modified");
         let lang = if page.language.is_empty() {
-            "Language".into()
+            say("Language").into()
         } else {
             page.language.clone()
         };
@@ -4617,9 +4630,12 @@ impl Workbench {
         let keys = keys.filter(|(key, _)| !key.is_empty());
         let keys = keys.map(|(key, what)| format!("    ·    {key} {what}"));
         let alt = with_keys("⌥", "Alt+");
+        let found = match count {
+            1 => say("1 Setting Found").into(),
+            _ => phrase(&format!("{count} Settings Found")).into_owned(),
+        };
         let hint = format!(
-            "{count} {}    ·    ↑ ↓ select{}    ·    {alt}← → change scope    ·    Delete reset",
-            if count == 1 { "setting" } else { "settings" },
+            "{found}    ·    ↑ ↓ select{}    ·    {alt}← → change scope    ·    Delete reset",
             keys.collect::<String>()
         );
         let app = cx.weak_entity();
@@ -4649,7 +4665,7 @@ impl Workbench {
                     .child(button(
                         "modified",
                         0,
-                        "Modified",
+                        say("Modified"),
                         Action::Modified,
                         modified,
                         cx,
@@ -4657,7 +4673,7 @@ impl Workbench {
                     .child(button(
                         "settings-json",
                         0,
-                        "Open JSON",
+                        say("Open Settings (JSON)"),
                         Action::Json,
                         false,
                         cx,
@@ -4696,7 +4712,7 @@ impl Workbench {
                 .child(hint),
         );
         if count == 0 {
-            return area.child("No settings match this search and scope.");
+            return area.child(say("No Settings Found"));
         }
         let list = uniform_list(
             "settings-list",

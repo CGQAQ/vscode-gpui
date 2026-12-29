@@ -129,6 +129,29 @@ pub(super) async fn exercise(
     key(cx, "escape");
     key(cx, "escape");
 
+    // Settings keep their names, but the pack describes them.
+    let helps = || {
+        let rows = view::preferences::native().collect::<Vec<_>>();
+        ["editor.wordWrap", "files.autoSave", "git.path"].map(|key| {
+            let row = rows.iter().find(|row| row.key == key).unwrap();
+            row.help.clone()
+        })
+    };
+    let [wrap, save, git] = helps();
+    assert!(wrap.starts_with("Contrôle comment les lignes"), "{wrap}");
+    assert!(save.starts_with("Contrôle l'enregistrement auto"), "{save}");
+    assert!(git.starts_with("Chemin d'accès"), "{git}");
+    let ids = "@id:editor.wordWrap,files.autoSave,git.path";
+    view.downgrade()
+        .update_in(cx, |app, w, cx| app.show_settings(Some(ids), w, cx))
+        .unwrap();
+    wait_for!(|app: &Workbench, _: &App| match app.tabs.get(app.active) {
+        Some(Tab::Settings(page)) => page.rows.len() == 3,
+        _ => false,
+    });
+    draw(cx, "language-settings");
+    run(cx, "close");
+
     // The page of a pack takes its language back, or uses it.
     let id = "gpui.language-pack";
     let offered = |app: &Workbench| {
@@ -226,6 +249,7 @@ pub(super) async fn exercise(
     run(cx, locale::CLEAR);
     assert!(!fs::read_to_string(&choices).unwrap().contains("locale\":"));
     assert_eq!(say("Save"), "Save");
+    assert!(!helps().iter().any(|help| help.contains("Contrôle")));
     println!(
         "Verified the list of display languages, its question, French menus, commands, questions and extensions from a language pack, and English again."
     );

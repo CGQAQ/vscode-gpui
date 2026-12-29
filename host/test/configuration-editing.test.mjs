@@ -38,11 +38,13 @@ function extension(dir) {
   writeFileSync(join(dir, 'package.nls.json'), JSON.stringify({ mode: 'How it works.' }));
 }
 
-async function editor(t) {
-  const p = project(t), sample = join(p.dir, 'sample');
+async function editor(t, contents) {
+  const p = project(t), sample = join(p.dir, 'sample'), pack = join(p.dir, 'main.i18n.json');
+  if (contents) writeFileSync(pack, JSON.stringify({ contents }));
   mkdirSync(sample);
   extension(sample);
-  p.env = { CODE_GPUI_BUILTIN_JSON: '1', CODE_GPUI_BUILTIN_EXTENSIONS: 'configuration-editing' };
+  p.env = { CODE_GPUI_BUILTIN_JSON: '1', CODE_GPUI_BUILTIN_EXTENSIONS: 'configuration-editing',
+    CODE_GPUI_LANGUAGE_FILE: contents && pack };
   const h = await launch(t, p, sample);
   let version = 0, session = 0, asked;
   // `|` is the cursor.
@@ -110,6 +112,20 @@ test('settings have their names, texts, values and problems', async t => {
     assert.ok(!names.includes('gpui.own'), start);
     await problems(edit(there, '{\n  "gpui.own": false\n}'), 'only has an effect in your user settings');
   }
+  await h.stop();
+});
+
+test('a language pack translates the texts of the schemas', async t => {
+  const { p, h, edit, labels, hover } = await editor(t, {
+    'vs/workbench/contrib/files/browser/files.contribution': { 'files.autoSave.off': 'Jamais enregistré.' },
+    'vs/workbench/contrib/tasks/common/jsonSchemaCommon': { 'JsonSchema.tasks': 'Les tâches.' },
+  });
+  const user = join(p.dir, 'state', 'settings.json');
+  assert.match(await hover(edit(user, '{\n  "files.autoSave": "o|ff"\n}')), /Jamais enregistré/);
+  assert.match(await hover(edit(user, '{\n  "files.autoSave": "after|Delay"\n}')), /automatically saved after/);
+  // The names and values are the same in all languages.
+  assert.deepEqual(await labels(edit(user, '{\n  "files.autoSave": |\n}')), ['"afterDelay"', '"off"']);
+  assert.match(await hover(edit(join(p.root, '.vscode', 'tasks.json'), '{\n  "version": "2.0.0",\n  "ta|sks": []\n}')), /Les tâches/);
   await h.stop();
 });
 

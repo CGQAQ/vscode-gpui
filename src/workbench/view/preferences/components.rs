@@ -70,7 +70,7 @@ pub(super) fn render(
             .child(button(
                 "entry-apply",
                 0,
-                if field.key_input() { "Next" } else { "Apply" },
+                say(if field.key_input() { "Next" } else { "Apply" }),
                 Member(Command::Apply),
                 true,
                 cx,
@@ -78,7 +78,7 @@ pub(super) fn render(
             .child(button(
                 "entry-cancel",
                 0,
-                "Back",
+                say("Back"),
                 Member(Command::Back),
                 false,
                 cx,
@@ -111,7 +111,7 @@ pub(super) fn render(
             actions = actions.child(button(
                 "entry-add",
                 0,
-                if array { "Add Item" } else { "Add Property" },
+                say(if array { "Add Item" } else { "Add Property" }),
                 Member(Command::Add),
                 false,
                 cx,
@@ -123,7 +123,7 @@ pub(super) fn render(
                 actions = actions.child(button(
                     "entry-back",
                     0,
-                    "Previous",
+                    say("Previous"),
                     Member(Command::Select(first - PAGE)),
                     false,
                     cx,
@@ -139,7 +139,7 @@ pub(super) fn render(
                 actions = actions.child(button(
                     "entry-next",
                     0,
-                    "Next",
+                    say("Next"),
                     Member(Command::Select(first + PAGE)),
                     false,
                     cx,
@@ -196,7 +196,7 @@ pub(super) fn render(
             line = line.child(button(
                 "entry-edit",
                 i,
-                "Edit",
+                say("Edit"),
                 Member(Command::Edit(i)),
                 false,
                 cx,
@@ -205,7 +205,7 @@ pub(super) fn render(
                 line = line.child(button(
                     "entry-remove",
                     i,
-                    "Remove",
+                    say("Remove"),
                     Member(Command::Remove(i)),
                     false,
                     cx,
@@ -215,7 +215,7 @@ pub(super) fn render(
         }
         if hidden > 0 {
             content = content.child(div().text_color(rgb(p.dim)).child(format!(
-                "{hidden} unlisted properties will be preserved. Use Open JSON for advanced values."
+                "{hidden} unlisted properties will be preserved. Use Open Settings (JSON) for advanced values."
             )));
         }
         content = content.child(div().text_size(px(11.)).text_color(rgb(p.dim)).child(
@@ -226,16 +226,30 @@ pub(super) fn render(
             },
         ));
         footer = footer
-            .child(button("save-pref", 0, "Save", Action::Confirm, true, cx))
+            .child(button(
+                "save-pref",
+                0,
+                say("Save"),
+                Action::Confirm,
+                true,
+                cx,
+            ))
             .child(button(
                 "cancel-pref",
                 0,
-                "Cancel",
+                say("Cancel"),
                 Action::Cancel,
                 false,
                 cx,
             ))
-            .child(button("open-pref", 0, "Open JSON", Action::Json, false, cx))
+            .child(button(
+                "open-pref",
+                0,
+                say("Open Settings (JSON)"),
+                Action::Json,
+                false,
+                cx,
+            ))
             .child(div().text_size(px(11.)).text_color(rgb(p.dim)).child(
                 if cfg!(target_os = "macos") {
                     "⌘ Enter saves    ·    Esc cancels"

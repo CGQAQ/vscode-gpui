@@ -82,7 +82,7 @@ Numbers have a field. The page says so if a number is too small or too large. Fo
 
 A list replaces the one from another place. A table such as `files.exclude` only saves your own entries and keeps the others. To turn off an entry from another place, set it to `false`. **Reset** takes away the whole setting here, after a question.
 
-The page takes up to 128 entries and 16 KiB for a setting. **Open JSON** opens the file for everything else.
+The page takes up to 128 entries and 16 KiB for a setting. **Open Settings (JSON)** opens the file for everything else.
 
 ## One value for several languages
 
@@ -123,7 +123,7 @@ If an extension declares a setting that VS Code or another extension already has
 
 The two folder commands are for workspaces with several folders and ask for one. You can also right-click a folder of the workspace in Explorer and choose **Open Folder Settings**. In a window with one folder this opens the workspace settings.
 
-**Open JSON** on the page opens the file of the selected scope. If you search for just one setting, the cursor goes to it. The menu **File > Preferences > Online Services Settings** shows the settings that make the window ask a server.
+**Open Settings (JSON)** on the page opens the file of the selected scope. If you search for just one setting, the cursor goes to it. The menu **File > Preferences > Online Services Settings** shows the settings that make the window ask a server.
 
 ## Use JSON files instead of the page
 

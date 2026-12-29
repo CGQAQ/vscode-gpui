@@ -365,7 +365,7 @@ impl Workbench {
         page.notice = result
             .as_ref()
             .err()
-            .map(|e| format!("{e}. Open JSON to correct it, then refresh."))
+            .map(|e| format!("{e}. Open Keyboard Shortcuts (JSON) to correct it, then refresh."))
             .unwrap_or_default();
         page.profile = result.ok();
         page.filter(previous.as_deref(), cx);

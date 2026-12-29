@@ -6,8 +6,9 @@ import { pathToFileURL } from 'node:url';
 import { build } from 'esbuild';
 import { useWords } from '../build-words.mjs';
 import { source } from '../code-oss.mjs';
+import { changeTexts, translator } from '../src/schema-texts.mjs';
 import { speaker } from '../src/words.mjs';
-import { commands, said } from '../ui-words.mjs';
+import { commands, described, said } from '../ui-words.mjs';
 import { launch, project } from './helpers.mjs';
 
 const table = {
@@ -43,6 +44,51 @@ test('the table is made from what the host says', () => {
     ['Deny', 'Plain', 'Rename {0} to {1}']);
   assert.deepEqual(commands("[id, 'Accounts: Manage Accounts', run], 'plain text', 'Test: Select Default Profile'"),
     ['Accounts: Manage Accounts', 'Test: Select Default Profile']);
+});
+
+const declared = {
+  modules: ['vs/files', 'vs/more'],
+  texts: {
+    'Saves after `#files.delay#` or never.': [0, 'save', '`#files.delay#`', 'never'], Off: [0, 'off'], 'One line.': [1, 'one'],
+    'the path.': [1, 'path'], '`${cwd}`: the folder.': [1, 'cwd'],
+  },
+};
+const long = 'One line.\n- `${path}`: the path.\n- `${cwd}`: the folder.\n\nMore';
+
+test('schemas are translated text by text and line by line, and never their values', () => {
+  const found = { 'vs/files': { save: 'Nie ({1}) oder nach {0} {7}', off: ' ' }, 'vs/more': { one: 'Eine Zeile.', path: 'der Pfad.' } };
+  const translate = translator(declared, module => found[module]);
+  assert.deepEqual(changeTexts({
+    type: 'object', description: 'Saves after `#files.delay#` or never.', default: { description: 'One line.' },
+    properties: { description: { markdownDescription: long, enum: ['One line.'], enumDescriptions: ['One line.', 'Off', null, 'Other'] } },
+    defaultSnippets: [{ label: 'One line.', body: { description: 'One line.' } }], constructor: { title: 'constructor' },
+  }, translate), {
+    type: 'object', description: 'Nie (never) oder nach `#files.delay#` {7}', default: { description: 'One line.' },
+    properties: { description: {
+      markdownDescription: 'Eine Zeile.\n- `${path}`: der Pfad.\n- `${cwd}`: the folder.\n\nMore',
+      enum: ['One line.'], enumDescriptions: ['Eine Zeile.', 'Off', null, 'Other'],
+    } },
+    defaultSnippets: [{ label: 'Eine Zeile.', body: { description: 'One line.' } }], constructor: { title: 'constructor' },
+  });
+});
+
+test('the window has a table of what describes its settings', () => {
+  const table = JSON.parse(described(['files.save', 'files.other', 'git.path', 'git.cloud', 'files.long', 'files.gone', 'files.cloud', 'editor.wrappingIndent'], {
+    'files.save': { markdownDescription: 'Saves after `#files.delay#` or never.', enum: ['off', 'on'], enumDescriptions: ['Off', 'Unknown'] },
+    'files.other': { description: 'Unknown' }, 'files.cloud': { description: 'One line.\nA service of Microsoft.' },
+    'editor.wrappingIndent': { description: 'One line.' },
+    'files.long': { description: long },
+  }, declared, {
+    'git.path': { description: '%config.path%', enum: [1], enumDescriptions: ['Plain'] }, 'git.cloud': { description: '%cloud%' },
+  }, { 'config.path': { message: 'The path', comment: [] }, cloud: 'Asks VS Code' }));
+  assert.deepEqual(table, {
+    modules: ['vs/more', 'vs/files', 'vscode.git'],
+    settings: {
+      'files.long': [[[0, 'one'], '\n- ', '`${path}`: ', [0, 'path'], '\n- ', [0, 'cwd'], '\n\n', 'More'], []],
+      'files.save': [[[1, 'save', '`#files.delay#`', 'never']], [['off', [[1, 'off']]]]],
+      'git.path': [[[2, 'config.path']], []],
+    },
+  });
 });
 
 const write = (pack, contents) => writeFileSync(pack, '\uFEFF' + JSON.stringify({ version: '1.0.0', contents }));

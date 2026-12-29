@@ -59,7 +59,7 @@ pub(in crate::workbench) fn write(
             if let (Some(Value::Array(_)), Some(Value::Array(_))) = (old, new) {
                 ensure!(
                     !commented(&text[place.clone()])?,
-                    "Use Open JSON to add or remove entries in a commented list."
+                    "Use Open Settings (JSON) to add or remove entries in a commented list."
                 );
             }
             match new {
@@ -96,7 +96,7 @@ pub(super) fn change(raw: &str, keys: &[&str], value: Option<&Value>) -> Result<
         let path = path.iter().copied().chain(name).collect::<Vec<_>>();
         ensure!(
             !edit::twice(raw, &path)? && !commented(&raw[place])?,
-            "Use Open JSON to remove the last entry in a commented map."
+            "Use Open Settings (JSON) to remove the last entry in a commented map."
         );
     }
     let result = write(raw, &path, old, value)?;
@@ -143,17 +143,17 @@ pub(in crate::workbench) enum Scope {
 impl Scope {
     pub fn label(&self, project: &workspace::Project) -> String {
         match self {
-            Self::User => "User".into(),
+            Self::User => say("User").into(),
             Self::There => {
                 let place = project.authority().map(remote::place);
-                format!("Remote [{}]", place.unwrap_or_default())
+                format!("{} [{}]", say("Remote"), place.unwrap_or_default())
             }
-            Self::Workspace => "Workspace".into(),
+            Self::Workspace => say("Workspace").into(),
             Self::Folder(root) => project
                 .folders
                 .iter()
                 .find(|f| f.path == *root)
-                .map(|f| format!("Folder · {}", f.name))
+                .map(|f| format!("{} · {}", say("Folder"), f.name))
                 .unwrap_or_else(|| "Removed folder".into()),
         }
     }

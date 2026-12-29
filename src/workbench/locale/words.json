@@ -1933,6 +1933,7 @@
 "Edit Hit Count...":[[567,"editHitCount"]],
 "Edit Item":[[807,"editItem"]],
 "Edit Mode...":[[567,"editMode"]],
+"Edit in settings.json":[[806,"editInSettingsJson"]],
 "Edit {0}":[[662,"editScreenshotLabel"],[119,"copilotd.permission.editFile"],[129,"claude.toolInvoke.editFile"],[137,"toolInvoke.editFile"]],
 "Edit {0}...":[[565,"editBreakpoint"]],
 "Editing on {0}":[[821,"host.tooltip"],[821,"workspace.tooltip"]],

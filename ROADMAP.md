@@ -1,6 +1,6 @@
 # Code GPUI roadmap
 
-**Current release** [0.869.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.870.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 This page says [what works and what is missing](#what-works-today), and [what nobody has seen working yet](#behavior-still-to-verify).
 
@@ -58,6 +58,7 @@ What comes first is at the top.
 
 ## Recent milestones
 
+- [x] **0.870** · [Descriptions of settings in your language](docs/display-language.md#what-changes), on the page and as hints in `settings.json`, `tasks.json` and similar files.
 - [x] **0.869** · [More texts in your language](docs/display-language.md#what-changes): lists, boxes and messages from the extension host.
 - [x] **0.868** · A sign shows that [an extension works on what you paste](docs/copying.md#paste-in-another-way), and a click on it pastes the plain text.
 - [x] **0.867** · Small notes say [what Find leaves out](docs/find.md#limits), which files in Quick Open aren't saved, and when an update would delete your files.

@@ -94,11 +94,11 @@ pub(super) fn target(language: &str, layer: Option<&Value>) -> Result<String> {
                 if other == ids {
                     ensure!(
                         existing.is_none(),
-                        "Multiple groups have these languages. Use Open JSON."
+                        "Multiple groups have these languages. Use Open Settings (JSON)."
                     );
                     ensure!(
                         key.len() <= 1024 && !key.contains(char::is_control),
-                        "Use Open JSON to edit this language group."
+                        "Use Open Settings (JSON) to edit this language group."
                     );
                     existing = Some(key.as_str());
                 }

@@ -5,11 +5,13 @@ import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import typescript from 'typescript';
 import { source } from './code-oss.mjs';
+import { lines } from './src/schema-texts.mjs';
 
 const app = join(import.meta.dirname, '../src');
 export const target = join(app, 'workbench/locale/words.json');
 const host = join(import.meta.dirname, 'src');
 export const hostTarget = join(host, 'words.json');
+export const settingsTarget = join(app, 'workbench/locale/settings.json');
 
 /** As both write a text: without marks for keys, and with three dots. */
 export const plain = text => text.replace(/\(&&\w\)|&&(?=.)/g, '').replaceAll('…', '...');
@@ -130,6 +132,48 @@ export function read(folder) {
   return { window: match(texts, known), host: match(own.flatMap(said), known) };
 }
 
+// Their sentences would be wrong here: they name another program or a service
+// that this one never asks.
+const foreign = /\bMicrosoft\b|\bVS ?Code\b|\bVisual Studio\b/;
+// Or they leave out what is different here.
+const ownWords = new Set(['editor.wrappingIndent', 'extensions.verifySignature', 'network.meteredConnection', 'task.allowAutomaticTasks']);
+
+/**
+ * The descriptions of the settings that the window has. `table` is the one of
+ * build-schemas.mjs, and `git` has the settings of the Git extension with its
+ * texts in `gitTexts`.
+ */
+export function described(names, settings, table, git, gitTexts) {
+  const modules = [], number = name => modules.includes(name) ? modules.indexOf(name) : modules.push(name) - 1;
+  const known = text => Object.hasOwn(table.texts, text);
+  // Texts of Code OSS by their names, and between them what is the same in all languages.
+  const pieces = text => {
+    const all = known(text) ? [text] : lines(text, known).filter(Boolean);
+    if (foreign.test(text) || !all.some(known)) return;
+    return all.map(piece => {
+      if (!known(piece)) return piece;
+      const [module, ...rest] = table.texts[piece];
+      return [number(table.modules[module]), ...rest];
+    });
+  };
+  const named = text => {
+    const name = /^%(.+)%$/.exec(text)?.[1], english = gitTexts[name]?.message ?? gitTexts[name];
+    return english && !foreign.test(english) ? [[number('vscode.git'), name]] : undefined;
+  };
+  const row = (schema, pieces) => {
+    const help = schema.markdownDescription ?? schema.description, notes = schema.markdownEnumDescriptions ?? schema.enumDescriptions;
+    const choices = (schema.enum ?? []).flatMap((value, at) => {
+      const note = notes?.[at] && pieces(notes[at]);
+      return note ? [[value, note]] : [];
+    });
+    const found = help && pieces(help);
+    return found || choices.length ? [found ?? [], choices] : undefined;
+  };
+  const rows = names.toSorted().filter(name => !ownWords.has(name)).map(name => [name, settings[name] ? row(settings[name], pieces) : git[name] && row(git[name], named)])
+    .filter(([, row]) => row).map(([name, row]) => JSON.stringify(name) + ':' + JSON.stringify(row));
+  return '{"modules":[\n' + modules.map(module => JSON.stringify(module)).join(',\n') + '\n],\n"settings":{\n' + rows.join(',\n') + '\n}}\n';
+}
+
 /** One line for each text, so that changes are easy to read. */
 export function written(words) {
   // The same text can have many names. This app has no chat.
@@ -149,5 +193,10 @@ if (process.argv[1] === import.meta.filename) {
   const words = read(join(import.meta.dirname, source, 'src/vs'));
   writeFileSync(target, written(words.window));
   writeFileSync(hostTarget, written(words.host));
+  const json = path => JSON.parse(readFileSync(path, 'utf8')), schemas = join(import.meta.dirname, 'dist/schemas');
+  const git = join(import.meta.dirname, source, 'extensions/git');
+  const names = Object.keys(json(join(app, 'workbench/settings/registered.json')));
+  writeFileSync(settingsTarget, described(names, json(join(schemas, 'all-settings.json')), json(join(schemas, 'texts.json')),
+    json(join(git, 'package.json')).contributes.configuration.properties, json(join(git, 'package.nls.json'))));
   console.log(words.window.size + ' texts of the window, ' + words.host.size + ' of the extension host');
 }

@@ -3,8 +3,17 @@
 // this editor has, and completed with what the extensions bring.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { changeTexts, translator } from './schema-texts.mjs';
+import { isForeign, textsOf } from './words.mjs';
 
-const read = name => JSON.parse(readFileSync(join(import.meta.dirname, 'schemas', name + '.json'), 'utf8'));
+const load = name => JSON.parse(readFileSync(join(import.meta.dirname, 'schemas', name + '.json'), 'utf8'));
+let translate;
+/** A schema of VS Code, in the language of the pack. */
+function read(name) {
+  if (!isForeign) return load(name);
+  translate ??= translator(load('texts'), textsOf);
+  return changeTexts(load(name), translate);
+}
 const many = value => Array.isArray(value) ? value : value ? [value] : [];
 const object = value => !!value && typeof value === 'object' && !Array.isArray(value);
 // VS Code counts them.

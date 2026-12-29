@@ -20,6 +20,8 @@ function read(path) {
 const file = process.env.CODE_GPUI_LANGUAGE_FILE;
 const contents = file ? read(file) : undefined;
 
+/** Whether there is a pack with texts. */
+export const isForeign = !!contents;
 /** What a pack has for one module of Code OSS, by the names in it. */
 export const textsOf = module => object(contents?.[module]);
 

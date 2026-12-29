@@ -1,0 +1,9 @@
+{
+  "version": "1.0.0",
+  "contents": {
+    "bundle": {},
+    "package": {
+      "config.path": "Chemin d'accès et nom de fichier de l'exécutable git."
+    }
+  }
+}

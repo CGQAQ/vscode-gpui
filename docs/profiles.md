@@ -103,7 +103,7 @@ Mark entries with Space and press Enter to check them. Nothing is marked at firs
 
 ## Share one setting between profiles
 
-A window with settings of its own shows **Apply to all Profiles** beside each setting in **Settings**. Click it and every profile takes this setting from Default. The names are in `workbench.settings.applyToAllProfiles`. Click it again to let each profile decide for itself.
+A window with settings of its own shows **Apply Setting to all Profiles** beside each setting in **Settings**. Click it and every profile takes this setting from Default. The names are in `workbench.settings.applyToAllProfiles`. Click it again to let each profile decide for itself.
 
 Some settings always count for all profiles, such as proxies, updates and workspace trust. They are in the `settings.json` of Default. Open it with **Preferences: Open Application Settings (JSON)**.
 

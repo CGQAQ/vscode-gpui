@@ -3,7 +3,8 @@
 import { realpathSync } from 'node:fs';
 import { relative, resolve, sep } from 'node:path';
 
-export function useWords(build, folder) {
+/** `maker` is the module whose `speaks` gives the others their functions. */
+export function useWords(build, folder, maker = './src/module-words.mjs') {
   const sources = realpathSync(folder);
   const nls = resolve(sources, 'vs/nls.ts');
   build.onResolve({ filter: /(?:^|\/)nls\.js$/ }, ({ importer }) => {
@@ -12,7 +13,7 @@ export function useWords(build, folder) {
   });
   build.onLoad({ filter: /.*/, namespace: 'words' }, ({ path }) => ({
     loader: 'js', resolveDir: import.meta.dirname,
-    contents: `import { speaks } from './src/module-words.mjs';
+    contents: `import { speaks } from ${JSON.stringify(maker)};
 export * from ${JSON.stringify(nls)};
 export const { localize, localize2 } = speaks(${JSON.stringify(path)});`,
   }));

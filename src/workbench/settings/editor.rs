@@ -84,7 +84,7 @@ pub(in crate::workbench) fn text(value: &Value) -> String {
 pub(super) fn parsed(item: &Preference, raw: &str) -> Result<Value> {
     ensure!(
         raw.len() <= 16384,
-        "Use Open JSON for values longer than 16 KiB."
+        "Use Open Settings (JSON) for values longer than 16 KiB."
     );
     let value = match item.kind.as_str() {
         "string" => {

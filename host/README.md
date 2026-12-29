@@ -34,7 +34,7 @@ Some files are made from the sources of Code - OSS. Run these after a change of 
 | --- | --- |
 | `npm run languages`, `npm run rules` | [Languages](src/languages.json) with their comments and snippets, and the [rules for Enter and brackets](src/language-rules.json) |
 | `npm run themes` | [Color themes](src/themes.json), and the usual value of every color |
-| `npm run words` | The tables of texts that language packs translate, [one for the window](../src/workbench/locale/words.json) and [one for the host](src/words.json). Also run it after you changed texts of the app |
+| `npm run words` | The tables of texts that language packs translate: [one for the window](../src/workbench/locale/words.json), [one for its settings](../src/workbench/locale/settings.json) and [one for the host](src/words.json). Also run it after you changed texts of the app |
 | `npm run parity`, `npm run keys` | Lists of [commands and settings](protocol/parity.md), and of [shortcuts](protocol/keys.md) |
 | `npm run menus`, `npm run conditions` | Lists of [menus](protocol/menus.md), and of [names in conditions](protocol/conditions.md) |
 | `npm run settings` | The [comparison of the settings](protocol/settings.md) with what VS Code registers, and the [list](../src/workbench/settings/registered.json) that the Settings page takes scopes, limits and usual values from. A setting that differs on purpose needs an entry in [the reasons](protocol/setting-reasons.mjs) |
@@ -47,6 +47,8 @@ Some files are made from the sources of Code - OSS. Run these after a change of 
 A text that the host shows to people goes through `say` of [words.mjs](src/words.mjs), as in `say('Deny')`, or `` say`Manage '${name}'` `` with names in it. Use the words of VS Code where it has a text for the same thing, because only these can be translated. Names that a program compares or that extensions read stay as they are.
 
 The bundled modules of Code - OSS look up their own texts. [build-words.mjs](build-words.mjs) gives each of them a `localize` that knows its module.
+
+Schemas and descriptions of settings are made during the build, in English. [build-schemas.mjs](build-schemas.mjs) also writes down which module each text is from. With a language pack, [schema-texts.mjs](src/schema-texts.mjs) replaces the texts when a schema is read, but never names and values. The window has the names of the descriptions in a table of its own. `described` in [ui-words.mjs](ui-words.mjs) leaves out sentences that would be wrong here, so these settings keep our own words.
 
 ## How it works
 

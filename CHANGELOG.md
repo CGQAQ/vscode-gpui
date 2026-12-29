@@ -1,5 +1,14 @@
 # Milestones
 
+## 0.870.0
+
+With a [language pack](docs/display-language.md), **Settings** explains itself in your language.
+
+- The descriptions of settings and of their values are translated, also those of Git. The names of settings stay in English, as in VS Code.
+- So are the hints in `settings.json`, `tasks.json`, `launch.json`, `keybindings.json` and the files of themes and extensions.
+- The buttons of **Settings** and **Keyboard Shortcuts** are translated too. Some have the names now that VS Code gives them, such as **Open Settings (JSON)** instead of **Open JSON**.
+- A description stays in English if the one of VS Code would be wrong here, for example because it names a service of Microsoft that Code GPUI never asks.
+
 ## 0.869.0
 
 With a [language pack](docs/display-language.md), more of the app is in your language.

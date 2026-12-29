@@ -7,6 +7,12 @@
     "vs/base/common/policy": {
       "extensionsConfigurationTitle": "Extensions"
     },
+    "vs/editor/common/config/editorOptions": {
+      "wordWrap": "Contrôle comment les lignes doivent être renvoyées à la ligne.",
+      "wordWrap.off": "Le retour automatique à la ligne n'est jamais effectué.",
+      "wordWrap.on": "Le retour automatique à la ligne s'effectue en fonction de la largeur de la fenêtre d'affichage.",
+      "wordWrap.wordWrapColumn": "Les lignes seront terminées à `#editor.wordWrapColumn#`."
+    },
     "vs/editor/common/languages": {
       "suggestWidget.kind.file": "&&Fichier"
     },
@@ -210,6 +216,9 @@
     "vs/workbench/contrib/files/browser/fileConstants": {
       "save": "&&Enregistrer",
       "saveAll": "Enregistrer &&tout"
+    },
+    "vs/workbench/contrib/files/browser/files.contribution": {
+      "autoSave": "Contrôle l'[enregistrement automatique](https://code.visualstudio.com/docs/editor/codebasics#_save-auto-save) des éditeurs qui ont des modifications non enregistrées."
     },
     "vs/workbench/contrib/files/browser/views/explorerDecorationsProvider": {
       "label": "Explorateur"

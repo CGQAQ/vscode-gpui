@@ -19,8 +19,9 @@ pub struct Pack {
     /// The extension with it.
     pub id: String,
     package: PathBuf,
-    /// The file with the texts of the app.
+    /// The file with the texts of the app, and the one with those for Git.
     texts: String,
+    git: Option<String>,
 }
 
 /// `de_AT.UTF-8` and `de-AT` are the same language.
@@ -72,13 +73,17 @@ fn read(package: &Path) -> Result<Vec<Pack>> {
         let own = language["localizedLanguageName"].as_str();
         let name = own.or(language["languageName"].as_str());
         let name = name.filter(|name| !name.trim().is_empty());
-        let mut parts = language["translations"].as_array()?.iter();
-        let app = parts.find(|part| part["id"] == "vscode")?;
+        let parts = language["translations"].as_array()?;
+        let file = |id: &str| {
+            let part = parts.iter().find(|part| part["id"] == id)?;
+            Some(inside(part["path"].as_str()?)?.to_owned())
+        };
         Some(Pack {
             name: name.unwrap_or(&locale).to_owned(),
             id: id.clone(),
             package: package.to_owned(),
-            texts: inside(app["path"].as_str()?)?.to_owned(),
+            texts: file("vscode")?,
+            git: file(super::settings::GIT),
             locale,
         })
     });
@@ -125,11 +130,22 @@ impl Pack {
 
     /// The texts of the app by module and name.
     pub fn contents(&self) -> Result<Value> {
-        let raw = details::text(&self.package, &self.texts, TEXTS)?;
-        let mut texts: Value = serde_json::from_str(raw.trim_start_matches('\u{feff}'))?;
-        let contents = texts["contents"].take();
+        let contents = self.read(&self.texts)?;
         ensure!(contents.is_object(), "The language pack has no texts");
         Ok(contents)
+    }
+
+    /// What the Git extension of VS Code has in its manifest, by name.
+    pub fn of_git(&self) -> Value {
+        let file = self.git.as_ref();
+        let contents = file.and_then(|file| self.read(file).ok());
+        contents.map_or(Value::Null, |mut contents| contents["package"].take())
+    }
+
+    fn read(&self, file: &str) -> Result<Value> {
+        let raw = details::text(&self.package, file, TEXTS)?;
+        let mut texts: Value = serde_json::from_str(raw.trim_start_matches('\u{feff}'))?;
+        Ok(texts["contents"].take())
     }
 }
 

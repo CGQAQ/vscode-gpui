@@ -113,7 +113,7 @@ fn settings_for_the_comparison_with_code_oss() {
     let rows: Vec<_> = (preferences::native())
         .map(|row| {
             json!({
-                "id": row.key, "kind": row.kind, "scope": row.scope, "default": row.default,
+                "id": row.key, "help": row.help, "notes": row.descriptions, "kind": row.kind, "scope": row.scope, "default": row.default,
                 "choices": row.choices, "minimum": row.minimum, "maximum": row.maximum,
                 "above": row.above, "below": row.below, "pattern": row.pattern,
                 "deprecated": row.deprecated, "parts": row.collection.map(|parts| json!({

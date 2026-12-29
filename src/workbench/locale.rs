@@ -11,9 +11,11 @@ use std::sync::Mutex;
 
 mod packs;
 mod parts;
+mod settings;
 mod words;
 
 pub(crate) use parts::{Ask, Input, NativeMenu, Textarea, Tooltip, text_menu, translated};
+pub(super) use settings::describe;
 pub(super) use words::command;
 pub(crate) use words::{foreign, menu, phrase, say};
 
@@ -108,14 +110,14 @@ mod system {
 /// Uses the words of a language. Without a pack for it they are English.
 fn speak(locale: &str, packs: &[packs::Pack], cx: &mut App) -> anyhow::Result<()> {
     let pack = packs::best(packs, locale).filter(|_| locale != ENGLISH);
-    let words = match pack {
-        Some(pack) => {
-            let titles = COMMANDS.iter().map(|(_, title, _)| *title);
-            Some(words::Words::new(&pack.contents()?, titles))
-        }
-        None => None,
-    };
+    let texts = pack.map(|pack| pack.contents()).transpose()?;
+    let words = texts.as_ref().map(|texts| {
+        let titles = COMMANDS.iter().map(|(_, title, _)| *title);
+        words::Words::new(texts, titles)
+    });
     words::speak(words);
+    let git = pack.map(|pack| pack.of_git()).unwrap_or_default();
+    settings::speak(texts.as_ref().map(|texts| (texts, &git)));
     let spoken = pack.map(|pack| (pack.locale.clone(), pack.file()));
     *CURRENT.lock().unwrap_or_else(|error| error.into_inner()) = spoken;
     main_menu::publish(cx);
