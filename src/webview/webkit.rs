@@ -2,8 +2,15 @@
 //! the data of sites stays, and the name that sites get.
 use super::*;
 use block2::RcBlock;
-use objc2::{MainThreadMarker, MainThreadOnly as _, rc::Retained};
-use objc2_foundation::{NSBundle, NSDate, NSProcessInfo, NSString, NSURL, NSUUID, ns_string};
+use objc2::{
+    MainThreadMarker, MainThreadOnly as _, msg_send,
+    rc::{Allocated, Retained},
+    runtime::{AnyClass, AnyObject},
+    sel,
+};
+use objc2_foundation::{
+    NSArray, NSBundle, NSDate, NSProcessInfo, NSString, NSURL, NSUUID, ns_string,
+};
 use objc2_web_kit::{
     WKUserScript, WKUserScriptInjectionTime, WKWebView, WKWebViewConfiguration, WKWebsiteDataStore,
 };
@@ -34,6 +41,43 @@ pub fn load_file(view: &WKWebView, url: &str, folder: &Path) -> Result<()> {
     // SAFETY: This is the UI thread.
     let load = unsafe { view.loadFileURL_allowingReadAccessToURL(&page, &folder) };
     load.context("WebKit does not show this file").map(drop)
+}
+
+/// Show a page that is not in a file as it is, under the address of the file.
+pub fn show(view: &WKWebView, url: &str, page: &str) -> Result<()> {
+    let url = NSURL::URLWithString(&NSString::from_str(url));
+    let url = url.context("This file has no address")?;
+    // SAFETY: This is the UI thread.
+    let load = unsafe { view.loadHTMLString_baseURL(&NSString::from_str(page), Some(&url)) };
+    load.context("WebKit does not show this file").map(drop)
+}
+
+/// Let pages read more folders than the one that a load can name. WebKit has
+/// this only for programs of the system, so each part of it can be missing.
+/// Without it a page has the files of its own folder.
+fn share(configuration: &WKWebViewConfiguration, folders: &[PathBuf]) {
+    let rules = AnyClass::get(c"_WKProcessPoolConfiguration");
+    let Some((rules, pool)) = rules.zip(AnyClass::get(c"WKProcessPool")) else {
+        return;
+    };
+    let (add, make) = (
+        sel!(setAdditionalReadAccessAllowedURLs:),
+        sel!(_initWithConfiguration:),
+    );
+    if !rules.responds_to(add) || !pool.responds_to(make) {
+        return;
+    }
+    let folders = folders.iter().filter_map(NSURL::from_directory_path);
+    let folders = NSArray::from_retained_slice(&folders.collect::<Vec<_>>());
+    // SAFETY: This is the UI thread, and both methods are there. The first one
+    // takes a list of addresses, the second one what was made before.
+    unsafe {
+        let rules: Retained<AnyObject> = msg_send![rules, new];
+        let _: () = msg_send![&rules, setAdditionalReadAccessAllowedURLs: &*folders];
+        let pool: Allocated<AnyObject> = msg_send![pool, alloc];
+        let pool: Retained<AnyObject> = msg_send![pool, _initWithConfiguration: &*rules];
+        let _: () = msg_send![configuration, setProcessPool: &*pool];
+    }
 }
 
 /// Whether this answers for a browser tab.
@@ -88,9 +132,13 @@ impl Store {
         }
     }
 
-    /// The same for a new tab, which has a name for the sites.
-    pub fn configuration(&self) -> Result<Retained<WKWebViewConfiguration>> {
+    /// The same for a new tab, which has a name for the sites. The page of a file
+    /// may read these folders beside its own.
+    pub fn configuration(&self, folders: &[PathBuf]) -> Result<Retained<WKWebViewConfiguration>> {
         let configuration = self.empty()?;
+        if !folders.is_empty() {
+            share(&configuration, folders);
+        }
         // SAFETY: This is the UI thread, and nothing uses the object yet.
         unsafe {
             configuration.setApplicationNameForUserAgent(Some(&NSString::from_str(&agent())));

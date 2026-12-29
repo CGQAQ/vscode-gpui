@@ -86,7 +86,9 @@ The address of such a tab can't be changed. Its links open in tabs of their own.
 
 When a program changes the file, the page loads again. The reload button then has two arrows. Turn this off for a tab with **Refresh Automatically** in the menu at the end of the bar, or for all with `workbench.browser.autoReloadOnFileChange`.
 
-On macOS, if your workspace has several folders, the page can only use the files of its own one. Files that end in `.mht` or `.mhtml` don't open there.
+Files that end in `.mht` or `.mhtml` have a page with all its pictures in one file. Their scripts don't run.
+
+On macOS we could not try pages of workspaces with several folders yet. If a page can't read the files of the other folders there, open its folder alone.
 
 ## Cookies and other data
 

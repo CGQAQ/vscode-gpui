@@ -182,14 +182,10 @@ pub(super) fn opens_file(path: &Path) -> bool {
     is_page_file(path)
 }
 
-/// A file that the browser of this system can show. Only Chromium knows pages
-/// that have all their files in one.
+/// A file that a browser tab can show. The last two have all their files in one.
 fn is_page_file(path: &Path) -> bool {
     let extension = path.extension().and_then(|text| text.to_str());
-    let kinds: &[_] = match cfg!(target_os = "macos") {
-        true => &["html", "htm"],
-        false => &["html", "htm", "mht", "mhtml"],
-    };
+    let kinds = ["html", "htm", "mht", "mhtml"];
     extension.is_some_and(|text| kinds.iter().any(|name| name.eq_ignore_ascii_case(text)))
 }
 
@@ -1168,12 +1164,8 @@ mod tests {
 
     #[test]
     fn some_files_are_pages() {
-        for name in ["a.html", "A.HTM"] {
+        for name in ["a.html", "A.HTM", "b.mht", "b.MHTML"] {
             assert!(is_page_file(Path::new(name)), "{name}");
-        }
-        for name in ["b.mht", "b.MHTML"] {
-            let here = !cfg!(target_os = "macos");
-            assert_eq!(is_page_file(Path::new(name)), here, "{name}");
         }
         for name in ["a.xhtml", "html", "a.html.txt", "a.svg"] {
             assert!(!is_page_file(Path::new(name)), "{name}");

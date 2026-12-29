@@ -179,6 +179,9 @@ mod panel;
 mod pdf;
 #[path = "webview/ports.rs"]
 mod ports;
+#[cfg(any(test, target_os = "macos"))]
+#[path = "webview/saved.rs"]
+mod saved;
 #[path = "webview/shown.rs"]
 mod shown;
 #[allow(unused_imports)] // The standalone example has no such pages.

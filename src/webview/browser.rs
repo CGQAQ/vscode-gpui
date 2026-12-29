@@ -430,6 +430,14 @@ impl Files {
         folders.find(|folder| is_root(folder)).map(Path::to_owned)
     }
 
+    /// The folders beside that one.
+    #[cfg(any(test, target_os = "macos"))]
+    fn others(&self) -> Vec<PathBuf> {
+        let own = self.folder().and_then(|own| own.canonicalize().ok());
+        let others = self.roots.iter().filter(|root| Some(*root) != own.as_ref());
+        others.cloned().collect()
+    }
+
     /// Whether the page may read this file. Links count with their target.
     pub fn allows(&self, url: &str) -> bool {
         let path = file_path(url).and_then(|path| path.canonicalize().ok());
@@ -547,7 +555,9 @@ mod native {
             };
             #[cfg(target_os = "macos")]
             let builder = {
-                WebViewBuilder::new().with_webview_configuration(storage.store.configuration()?)
+                let others = files.as_ref().map(Files::others).unwrap_or_default();
+                let configuration = storage.store.configuration(&others)?;
+                WebViewBuilder::new().with_webview_configuration(configuration)
             };
             let title = reporter.clone();
             let own = files.clone();
@@ -612,6 +622,10 @@ mod native {
             // Without a folder, WebKit would let the page read the whole disk.
             #[cfg(target_os = "macos")]
             if let Some(files) = &self.files {
+                if saved::is_saved(&files.page) {
+                    let page = saved::page(&files.page)?;
+                    return webkit::show(&self.view.webview(), url, &page);
+                }
                 let folder = files.folder().context("The page has no folder")?;
                 return webkit::load_file(&self.view.webview(), url, &folder);
             }
@@ -773,6 +787,12 @@ mod native {
             #[cfg(target_os = "macos")]
             if self.address().is_err() {
                 return self.navigate(&self.loads.last());
+            }
+            #[cfg(target_os = "macos")]
+            if let Some(files) = self.files.as_ref()
+                && saved::is_saved(&files.page)
+            {
+                return self.load(&files.url);
             }
             if !hard {
                 return Ok(self.view.reload()?);
@@ -1298,6 +1318,11 @@ mod tests {
         let near_page = files.folder().unwrap();
         assert!(page.starts_with(&near_page) && near_page.canonicalize().is_ok());
         assert!(files.roots.contains(&near_page.canonicalize().unwrap()));
+        assert!(files.others().is_empty());
+        let other = base.path().join("other");
+        std::fs::create_dir(&other).unwrap();
+        let files = Files::new(&page, &[folder.clone(), other.clone()]).unwrap();
+        assert_eq!(files.others(), [other.canonicalize().unwrap()]);
 
         // Such a tab goes nowhere else, and no other tab goes to files.
         assert!(stays(Some(&files), files.url()) && !stays(None, files.url()));

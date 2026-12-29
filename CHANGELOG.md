@@ -1,5 +1,13 @@
 # Milestones
 
+## 0.877.0
+
+[Files in browser tabs](docs/browser.md#files) can do the same on macOS as on Windows and Linux.
+
+- Pages that a browser saved as one file, with the ending `.mht` or `.mhtml`, open in a tab.
+- In a workspace with several folders, a page can use the files of all of them, not only of its own.
+- We could not try this on a Mac yet.
+
 ## 0.876.0
 
 Sites in browser tabs can use more, if you allow it.
