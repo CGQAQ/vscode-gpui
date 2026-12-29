@@ -5,6 +5,7 @@ import { raceCancellation } from 'vs/base/common/async.js';
 import { CancellationTokenSource } from 'vs/base/common/cancellation.js';
 import { MarshalledId } from 'vs/base/common/marshallingIds.js';
 import { URI } from 'vs/base/common/uri.js';
+import { say } from './words.mjs';
 
 const pageSize = 50;
 const join = (...parts) => parts.filter(Boolean).join(' · ');
@@ -18,7 +19,7 @@ function changeRow(p, change, item) {
   const label = posix.basename(uri.path) || uri.scheme;
   const path = p.root && uri.scheme === p.root.scheme && uri.authority === p.root.authority
     ? posix.relative(p.root.path, uri.path) : uri.path;
-  const description = original && modified ? 'Modified' : original ? 'Deleted' : modified ? 'Added' : undefined;
+  const description = original && modified ? say('Modified') : original ? say('Deleted') : modified ? say('Added') : undefined;
   const command = original && modified
     ? { id: 'vscode.diff', arguments: [original, modified, join(label, item.displayId ?? item.id)] }
     : { id: 'vscode.open', arguments: [modified ?? original ?? uri] };
@@ -54,7 +55,7 @@ export function createScmHistory({ api, providers, request, execute }) {
       const supplied = await api.$provideHistoryItemRefs(handle, undefined, token);
       const refs = new Map();
       for (const [index, ref] of p.refs.entries()) {
-        if (ref && !refs.has(ref.id)) refs.set(ref.id, { ref, role: ['Current', 'Remote', 'Base'][index] });
+        if (ref && !refs.has(ref.id)) refs.set(ref.id, { ref, role: [say('Current'), say('Remote'), say('Base')][index] });
       }
       for (const ref of supplied ?? []) if (!refs.has(ref.id)) refs.set(ref.id, { ref });
       for (const [id, ref] of deltas) {
@@ -67,11 +68,11 @@ export function createScmHistory({ api, providers, request, execute }) {
       }));
       if (!rows.length) rows.push({ label: 'All History', next: { kind: 'items', skip: 0 } });
       if (current?.revision && remote?.revision && current.revision !== remote.revision) {
-        for (const [ref, label] of [[current, 'Outgoing Changes'], [remote, 'Incoming Changes']]) {
+        for (const [ref, label] of [[current, say('Outgoing Changes')], [remote, say('Incoming Changes')]]) {
           rows.push({ label, description: ref.name, next: { kind: 'compare', ref, label } });
         }
       }
-      return { title: join('History', p.label), rows };
+      return { title: join(say('History'), p.label), rows };
     }
     if (view.kind === 'items') {
       const { ref, skip } = view;
@@ -84,7 +85,7 @@ export function createScmHistory({ api, providers, request, execute }) {
         next: { kind: 'changes', item },
       }));
       if (items.length === pageSize) rows.push({ label: 'Next Page', next: { ...view, skip: skip + items.length } });
-      return { title: join('History', ref?.name ?? p.label), rows };
+      return { title: join(say('History'), ref?.name ?? p.label), rows };
     }
     let item, parent, title;
     if (view.kind === 'compare') {
@@ -111,7 +112,7 @@ export function createScmHistory({ api, providers, request, execute }) {
     const { handle } = p;
     if (!view.group) {
       const groups = await api.$provideArtifactGroups(handle, token);
-      return { title: join('Artifacts', p.label), rows: (groups ?? []).map(group => ({
+      return { title: join(say('Artifacts'), p.label), rows: (groups ?? []).map(group => ({
         label: group.name, next: { group, prefix: '' },
       })) };
     }
@@ -156,9 +157,9 @@ export function createScmHistory({ api, providers, request, execute }) {
           if (!valid()) continue;
           const { title, rows } = page;
           const empty = !rows.length;
-          if (state.back.length) rows.push({ label: 'Back', back: true });
+          if (state.back.length) rows.push({ label: say('Back'), back: true });
           const items = rows.map(({ label, description, detail }, handle) => ({ handle, label, description, detail }));
-          const result = await request({ type: 'pick', title: empty ? join(title, 'No results') : title, items }, token);
+          const result = await request({ type: 'pick', title: empty ? join(title, say('No results')) : title, items }, token);
           if (!valid()) continue;
           if (!result.ok || !Number.isInteger(result.value)) return;
           const row = rows[result.value];

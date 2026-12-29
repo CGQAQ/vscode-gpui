@@ -7,20 +7,21 @@ import {
 import { editorQueries } from './editor-queries.mjs';
 import { documentSettings } from './settings.mjs';
 import { resourceOf } from './texts.mjs';
+import { say } from './words.mjs';
 
 const none = CancellationToken.None;
 const Invoke = 1, Auto = 2;
 const { IfSingle, Never } = CodeActionAutoApply;
 
 const groups = [
-  [CodeActionKind.QuickFix, 'Quick Fix'],
-  [CodeActionKind.RefactorExtract, 'Extract', 'wrench'],
-  [CodeActionKind.RefactorInline, 'Inline', 'wrench'],
-  [CodeActionKind.RefactorRewrite, 'Rewrite', 'wrench'],
-  [CodeActionKind.RefactorMove, 'Move', 'wrench'],
-  [CodeActionKind.SurroundWith, 'Surround With', 'surround-with'],
-  [CodeActionKind.Source, 'Source Action', 'symbol-file'],
-  [HierarchicalKind.Empty, 'More Actions...'],
+  [CodeActionKind.QuickFix, say('Quick Fix')],
+  [CodeActionKind.RefactorExtract, say('Extract'), 'wrench'],
+  [CodeActionKind.RefactorInline, say('Inline'), 'wrench'],
+  [CodeActionKind.RefactorRewrite, say('Rewrite'), 'wrench'],
+  [CodeActionKind.RefactorMove, say('Move'), 'wrench'],
+  [CodeActionKind.SurroundWith, say('Surround With'), 'surround-with'],
+  [CodeActionKind.Source, say('Source Action'), 'symbol-file'],
+  [HierarchicalKind.Empty, say('More Actions...')],
 ];
 // Actions that may show their changes first, even if they come without any.
 const previewed = [
@@ -50,7 +51,7 @@ function plan(id, input) {
       const args = parse(CodeActionKind.Refactor, Never);
       const include = CodeActionKind.Refactor.contains(args.kind) ? args.kind : HierarchicalKind.None;
       return {
-        title: 'Refactor', apply: args.apply, none: nothing('refactorings', args, named),
+        title: say('Refactor'), apply: args.apply, none: nothing('refactorings', args, named),
         filter: { include, onlyIncludePreferredActions: args.preferred },
       };
     }
@@ -58,27 +59,27 @@ function plan(id, input) {
       const args = parse(CodeActionKind.Source, Never);
       const include = CodeActionKind.Source.contains(args.kind) ? args.kind : HierarchicalKind.None;
       return {
-        title: 'Source Action', apply: args.apply, none: nothing('source actions', args, named),
+        title: say('Source Action'), apply: args.apply, none: nothing('source actions', args, named),
         filter: { include, includeSourceActions: true, onlyIncludePreferredActions: args.preferred },
       };
     }
     case 'editor.action.organizeImports': return {
-      title: 'Organize Imports', apply: IfSingle, none: 'No organize imports action available',
+      title: say('Organize Imports'), apply: IfSingle, none: say('No organize imports action available'),
       filter: { include: CodeActionKind.SourceOrganizeImports, includeSourceActions: true },
     };
     case 'editor.action.fixAll': return {
-      title: 'Fix All', apply: IfSingle, none: 'No fix all action available',
+      title: say('Fix All'), apply: IfSingle, none: say('No fix all action available'),
       filter: { include: CodeActionKind.SourceFixAll, includeSourceActions: true },
     };
     case 'editor.action.autoFix': return {
-      title: 'Auto Fix', apply: IfSingle, none: 'No auto fixes available',
+      title: 'Auto Fix', apply: IfSingle, none: say('No auto fixes available'),
       filter: { include: CodeActionKind.QuickFix, onlyIncludePreferredActions: true },
     };
     // The fixes of a problem that a hover shows.
     case 'hover': return {
-      title: 'Quick Fix', none: 'No quick fixes available', filter: { include: CodeActionKind.QuickFix },
+      title: say('Quick Fix'), none: say('No quick fixes available'), filter: { include: CodeActionKind.QuickFix },
     };
-    default: return { title: 'Quick Fix', none: 'No code actions available', filter: {}, nearby: true };
+    default: return { title: say('Quick Fix'), none: say('No code actions available'), filter: {}, nearby: true };
   }
 }
 

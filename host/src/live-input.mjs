@@ -3,13 +3,14 @@ import { URI } from 'vs/base/common/uri.js';
 import { parseLinkedText } from 'vs/base/common/linkedText.js';
 import { iconPicture, iconText, shortName, statusParts } from './item-icons.mjs';
 import { plainTip } from './rich-tips.mjs';
+import { say } from './words.mjs';
 
 // Where VS Code has the button: next to the text or inside of its field.
 // All others are behind the title.
 const places = { 2: 'inline', 3: 'input' };
 function buttons(list) {
   return list?.map(({ handle, tooltip, iconPathDto, location, toggle }) => ({
-    handle, tooltip: tooltip || (handle === -1 ? 'Back' : ''), place: places[location], checked: toggle?.checked,
+    handle, tooltip: tooltip || (handle === -1 ? say('Back') : ''), place: places[location], checked: toggle?.checked,
     look: iconPicture(handle === -1 ? { id: 'arrow-left' } : iconPathDto),
   }));
 }
@@ -56,7 +57,7 @@ function note(text) {
   const { nodes } = parseLinkedText(text.replace(/\s+/g, ' '));
   return { button: false, nodes: nodes.map(node => typeof node === 'string' ? { parts: statusParts(node) }
     : { parts: [{ text: node.label }], href: node.href,
-      title: node.title || (node.href.startsWith('command:') ? `Click to execute command '${node.href.slice(8)}'` : node.href) }) };
+      title: node.title || (node.href.startsWith('command:') ? say`Click to execute command '${node.href.slice(8)}'` : node.href) }) };
 }
 
 function titleOf({ title, step, totalSteps }) {

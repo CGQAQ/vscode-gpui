@@ -8,6 +8,7 @@ import { TestId } from 'vs/workbench/contrib/testing/common/testId.js';
 import { ExtTestRunProfileKind as Kind, TestItemExpandState as Expand, TestRunProfileBitset as Group } from 'vs/workbench/contrib/testing/common/testTypes.js';
 import { groupNames } from './testing-profiles.mjs';
 import { fileKey, resourceOf } from './texts.mjs';
+import { say } from './words.mjs';
 
 const fits = (profile, { extId, tags }) =>
   !profile.tag || TestId.isRoot(extId) || !!tags?.includes(profile.tag);
@@ -79,7 +80,7 @@ export function profileRows(controllers, { onlyGroup, showConfigureButtons = tru
           profile, label: profile.label, description: onlyForTest ? undefined : label, alwaysShow: true,
           picked: selected?.some(other => other.controllerId === controllerId && other.profileId === profile.profileId),
           buttons: profile.hasConfigurationHandler && showConfigureButtons
-            ? [{ icon: 'gear', tooltip: 'Update Test Configuration' }] : undefined,
+            ? [{ icon: 'gear', tooltip: say('Update Test Configuration') }] : undefined,
         });
       }
     }
@@ -133,7 +134,7 @@ export function testCommands({ api, files, nodes, profiles, execute, request, se
   async function pick(options, many) {
     const answer = await choose({
       items: profileRows(profiles(), many ? options : { ...options, selected: undefined }), many,
-      placeholder: options?.placeholder ?? 'Pick a test profile to use',
+      placeholder: options?.placeholder ?? say('Pick a test profile to use'),
     });
     const configured = answer?.item?.profile;
     if (configured) return void await api.$configureRunProfile(configured.controllerId, configured.profileId);
@@ -155,7 +156,7 @@ export function testCommands({ api, files, nodes, profiles, execute, request, se
     await discover();
     await api.$syncTests();
     const tests = await testsIn(typeof place === 'string' ? resourceOf(place) : URI.revive(place), api, nodes, true);
-    if (!tests.length) return report('No tests found in the selected file or folder');
+    if (!tests.length) return report(say('No tests found in the selected file or folder'));
     await runTests(tests, group);
   };
 

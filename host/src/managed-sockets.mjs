@@ -9,6 +9,7 @@ import { approveResolver, releaseResolver, resolverOptions } from './managed-res
 import { checkResponse, keyOf, maxHeader } from './remote/upgrade.mjs';
 import { ownAuthority } from './remote/authorities.mjs';
 import { localProgressId } from './ui-native.mjs';
+import { say } from './words.mjs';
 
 export const checkManaged = 'workbench.action.remote.checkManagedConnection';
 const title = 'Check Managed Connection';
@@ -96,7 +97,7 @@ export function createManagedSockets({ ext, extensions, pipes, request, ui, send
       const result = await ui.modalMessage('warn', 'Check this managed connection?',
         ['Resolver ' + owner, 'Target ' + authority,
           'The extension may start a process or contact this target. The workbench will check the connection and close it without opening a remote workspace.'].join('\n'),
-        [{ handle: 0, title: 'Cancel', isCloseAffordance: true }, { handle: 1, title: 'Check Once' }], token);
+        [{ handle: 0, title: say('Cancel'), isCloseAffordance: true }, { handle: 1, title: 'Check Once' }], token);
       if (result !== 1 || token.isCancellationRequested) return;
       if (!await wait(trusted())) return notify('Workspace trust changed. Reopen the folder before checking a connection.');
       Object.assign(job, { owner, prefix, authority, attempt: ++next, progress: localProgressId() });

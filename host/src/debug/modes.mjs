@@ -1,5 +1,7 @@
 // How a debugger can carry out a breakpoint, for example in hardware. The
 // names stay known after a program ends, because breakpoints keep theirs.
+import { say } from '../words.mjs';
+
 const targets = ['source', 'exception', 'data', 'instruction'];
 const text = value => typeof value === 'string' && value ? value : undefined;
 
@@ -34,7 +36,7 @@ export function breakpointModes(publish) {
   async function pick(target, request) {
     const modes = of(target);
     if (modes.length < 2) return;
-    const { ok, value } = await request({ type: 'pick', title: 'Breakpoint Mode', placeholder: 'Select Breakpoint Mode',
+    const { ok, value } = await request({ type: 'pick', title: 'Breakpoint Mode', placeholder: say('Select Breakpoint Mode'),
       items: modes.map(({ label, description }, handle) => ({ label, description, handle })) });
     return ok ? modes[value]?.mode : undefined;
   }

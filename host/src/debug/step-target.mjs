@@ -1,5 +1,7 @@
 // Step-in and jump target IDs are only valid for this frame. The native picker
 // receives opaque list indices, never adapter IDs or executable commands.
+import { say } from '../words.mjs';
+
 export async function pickDebugTarget(session, token, request, send, location) {
   const operation = location ? 'gotoTargets' : 'stepInTargets';
   const args = location ? { source: location.source, line: location.line, column: location.column }
@@ -14,11 +16,11 @@ export async function pickDebugTarget(session, token, request, send, location) {
   }
   if (location && targets.length === 1) return targets[0].id;
   const reply = await request({
-    type: 'pick', title: location ? 'Jump to Cursor' : 'Step Into Target',
-    placeholder: location ? 'Choose the specific location' : 'Select a call to step into',
+    type: 'pick', title: location ? say('Jump to Cursor') : say('Step Into Target'),
+    placeholder: location ? say('Choose the specific location') : 'Select a call to step into',
     items: targets.map(({ label, line, column }, handle) => ({
       label, handle,
-      description: Number.isSafeInteger(line) ? 'Line ' + line + (Number.isSafeInteger(column) ? ':' + column : '') : undefined,
+      description: Number.isSafeInteger(line) ? say`Line ${line}` + (Number.isSafeInteger(column) ? ':' + column : '') : undefined,
     })),
   }, token);
   if (reply.ok && Number.isInteger(reply.value)) return targets[reply.value]?.id;

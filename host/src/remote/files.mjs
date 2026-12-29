@@ -7,6 +7,7 @@ import { URI } from 'vs/base/common/uri.js';
 import {
   createFileSystemProviderError, FilePermission, FileSystemProviderCapabilities as Caps, FileSystemProviderErrorCode as Code, FileType, toFileSystemProviderErrorCode,
 } from 'vs/platform/files/common/files.js';
+import { say } from '../words.mjs';
 
 /** How often a file may change while it is read. */
 const TRIES = 3;
@@ -76,7 +77,7 @@ export function createAnswers(files, { at, nameOf, steady = true }, tell = () =>
   /** Not every extension looks itself whether somebody may change a file. */
   async function writable(uri) {
     const { permissions } = steady ? {} : await files.stat(uri).catch(() => ({}));
-    if (permissions & FilePermission.Readonly) throw createFileSystemProviderError(`Unable to modify read-only file '${uri.path}'`, Code.NoPermissions);
+    if (permissions & FilePermission.Readonly) throw createFileSystemProviderError(say`Unable to modify read-only file '${uri.path}'`, Code.NoPermissions);
   }
 
   /** Let `run` put `from` in the place of `to`. VS Code checks and deletes the same before it. */
@@ -85,11 +86,11 @@ export function createAnswers(files, { at, nameOf, steady = true }, tell = () =>
     // Only the case of a name changes, and both are one file there.
     const sameFile = !(files.capabilities & Caps.PathCaseSensitive) && from.toString().toLowerCase() === to.toString().toLowerCase();
     if (sameFile) return run();
-    if (isEqualOrParent(to, from)) throw new Error(`Unable to move/copy when source '${from.path}' is parent of target '${to.path}'.`);
+    if (isEqualOrParent(to, from)) throw new Error(say`Unable to move/copy when source '${from.path}' is parent of target '${to.path}'.`);
     let old;
     if (await exists(to)) {
-      if (!overwrite) throw createFileSystemProviderError(`Unable to move/copy '${from.path}' because target '${to.path}' already exists at destination.`, Code.FileExists);
-      if (isEqualOrParent(from, to)) throw new Error(`Unable to move/copy '${from.path}' into '${to.path}' since a file would replace the folder it is contained in.`);
+      if (!overwrite) throw createFileSystemProviderError(say`Unable to move/copy '${from.path}' because target '${to.path}' already exists at destination.`, Code.FileExists);
+      if (isEqualOrParent(from, to)) throw new Error(say`Unable to move/copy '${from.path}' into '${to.path}' since a file would replace the folder it is contained in.`);
       await files.stat(from);
       if ((await files.stat(to)).type & FileType.File) old = await files.readFile(to, {});
       await files.delete(to, { recursive: true, useTrash: false, atomic: false });

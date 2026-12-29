@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { say } from '../words.mjs';
 import { launchReviews } from './launches.mjs';
 import { launchFiles } from './launch-file.mjs';
 import { loadedScripts } from './scripts.mjs';
@@ -423,14 +424,14 @@ export function createDebug({ ext, extensions, configuration, docs, computer = h
       const items = available.map((session, handle) => {
         const group = groups.get(session);
         const parent = sessions.get(group.parent)?.label;
-        const state = session.status === 'paused' ? 'Paused' : session.status === 'starting' ? 'Starting' : 'Running';
-        const description = [session === current && 'Active', state, group.name, !group.presentation.compact && parent]
+        const state = session.status === 'paused' ? say('Paused') : session.status === 'starting' ? say('Starting') : say('Running');
+        const description = [session === current && say('Active'), state, group.name, !group.presentation.compact && parent]
           .filter(Boolean).join(' · ');
         return { label: session.label, description, group: group.presentation.compact ? parent : undefined, handle };
       });
-      items.push({ label: 'Start a New Debug Session', handle: available.length });
-      const answer = await request({ type: 'pick', title: 'Select Debug Session',
-        placeholder: 'Search debug sessions by name', items }, token);
+      items.push({ label: say('Start a New Debug Session'), handle: available.length });
+      const answer = await request({ type: 'pick', title: say('Select Debug Session'),
+        placeholder: say('Search debug sessions by name'), items }, token);
       if (!answer.ok || !Number.isInteger(answer.value) || token.isCancellationRequested) return;
       // Resolve against the original session IDs. A newly started adapter
       // must never inherit the selection of a session that has since closed.
@@ -866,7 +867,7 @@ export function createDebug({ ext, extensions, configuration, docs, computer = h
         const session = active;
         if (!session) return;
         const context = session.consoleContext;
-        const answer = await request({ type: 'pick', title: 'Debug Console', placeholder: 'Evaluate expression in selected frame' });
+        const answer = await request({ type: 'pick', title: say('Debug Console'), placeholder: 'Evaluate expression in selected frame' });
         if (answer.ok && session === active) await session.evaluate(answer.value, context);
         return;
       }

@@ -3,6 +3,7 @@ import { readFile, stat } from 'node:fs/promises';
 import { languageOf } from './modes.mjs';
 import { decodeText, mostText } from './text-encoding.mjs';
 import { fileUri as uriOf } from './texts.mjs';
+import { say } from './words.mjs';
 
 // Files that extensions read through openTextDocument. No editor opens for
 // them, and like in Code - OSS they are let go after a while.
@@ -24,7 +25,7 @@ export function createQuietDocuments({ known, shown, add, update, announce, lang
   async function read(path) {
     const bytes = await bytesOf(path);
     if (bytes.subarray(0, 512).includes(0) && ![0xff, 0xfe].includes(bytes[0])) {
-      throw new Error('File seems to be binary and cannot be opened as text');
+      throw new Error(say('File seems to be binary and cannot be opened as text'));
     }
     let text, encoding;
     try {

@@ -5,6 +5,7 @@ import { isAllInterfaces, isLocalhost } from 'vs/platform/tunnel/common/tunnel.j
 import {
   AutoTunnelSource, makeAddress, mapHasAddressLocalhostOrAllInterfaces as findAddress, OnPortForward, TunnelCloseReason, TunnelSource,
 } from 'vs/workbench/services/remote/common/tunnelModel.js';
+import { say } from '../words.mjs';
 
 const ON = 'remote.autoForwardPorts', SOURCE = 'remote.autoForwardPortsSource', FALLBACK = 'remote.autoForwardPortsFallback';
 const NEVER = 'remote.tunnelsView.autoForwardNeverShow';
@@ -76,7 +77,7 @@ export function createForwarder({ explorer, model, tunnels, settings, store, com
     const text = `Your application${name} running on port ${item.remote.port} is available.  [See all forwarded ports](command:~remote.forwardedPorts.focus)`;
     const closed = (async () => {
       if (store.get(NEVER)) return;
-      const items = ['Open in Browser', 'Preview in Editor', "Don't Show Again"].map((label, handle) => ({ handle, label }));
+      const items = [say('Open in Browser'), say('Preview in Editor'), say("Don't Show Again")].map((label, handle) => ({ handle, label }));
       const { ok, value } = await request({ type: 'pick', title: text, items, notice: { level: 'info', shared: true } }, source.token);
       const now = ok ? find(item.remote) : undefined;
       if (value === 0 && now) visit(commands.link(now), true);
@@ -146,8 +147,8 @@ export function createForwarder({ explorer, model, tunnels, settings, store, com
     // Whoever has chosen the source wants to keep it.
     if (!most || (most === MANY && settings.isSet(SOURCE)) || !reads('process') || [...model.forwarded.values()].filter(isAuto).length <= most) return;
     await saveSetting(SOURCE, 'hybrid');
-    const text = 'Over 20 ports have been automatically forwarded. The `process` based automatic port forwarding has been switched to `hybrid` in settings. Some ports may no longer be detected.';
-    const items = ['Undo', 'Show Setting'].map((label, handle) => ({ handle, label }));
+    const text = say('Over 20 ports have been automatically forwarded. The `process` based automatic port forwarding has been switched to `hybrid` in settings. Some ports may no longer be detected.');
+    const items = [say('Undo'), say('Show Setting')].map((label, handle) => ({ handle, label }));
     const { ok, value } = await request({ type: 'pick', title: text, items, notice: { level: 'warn' } });
     if (ok && value === 0) await saveSetting(SOURCE, 'process');
     if (ok && value === 1) await showSetting(SOURCE);

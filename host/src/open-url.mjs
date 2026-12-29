@@ -1,6 +1,7 @@
 import { CancellationToken } from 'vs/base/common/cancellation.js';
 import { URI } from 'vs/base/common/uri.js';
 import { profileFile, replaceState } from './profile-files.mjs';
+import { say } from './words.mjs';
 
 export const openUrl = 'workbench.action.url.openUrl';
 
@@ -16,7 +17,7 @@ export function createOpenUrl({ ui, open, file, send }) {
 
   async function run() {
     const typed = await ui.services.MainThreadQuickOpen.$input(
-      { prompt: 'URL to open', value: last() }, false, CancellationToken.None);
+      { prompt: say('URL to open'), value: last() }, false, CancellationToken.None);
     if (!typed?.trim()) return;
     const address = typed.trim();
     let uri;

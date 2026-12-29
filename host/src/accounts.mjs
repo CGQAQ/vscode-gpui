@@ -3,6 +3,7 @@ import { CancellationError } from 'vs/base/common/errors.js';
 import { findSessions, isChallenge, newSession, scopesOf } from './account-challenges.mjs';
 import { createAccountCommands } from './account-commands.mjs';
 import { createAccountRequests } from './account-requests.mjs';
+import { say } from './words.mjs';
 
 const signOutCommand = 'codeGPUI.accounts.signOut';
 const manageCommand = 'workbench.action.manageAccounts';
@@ -134,11 +135,11 @@ export function createAccounts({ ext, activate, request, ui, send, extensions, s
     for (const account of accounts) {
       if (!items.some(item => item.label === account.label)) items.push({ label: account.label, account });
     }
-    items.push({ label: 'Sign in to another account' });
+    items.push({ label: say('Sign in to another account') });
     const token = entry.source.token;
     const picked = await request({
-      type: 'pick', title: "The extension '" + client.name + "' wants to access a " + entry.label + ' account',
-      placeholder: "Select an account for '" + client.name + "' to use or Esc to cancel",
+      type: 'pick', title: say`The extension '${client.name}' wants to access a ${entry.label} account`,
+      placeholder: say`Select an account for '${client.name}' to use or Esc to cancel`,
       items: items.map(({ label }, handle) => ({ handle, label })), options: { ignoreFocusOut: true, keepOrder: true },
     }, token);
     check(entry, token);
@@ -164,9 +165,9 @@ export function createAccounts({ ext, activate, request, ui, send, extensions, s
       const session = await createSession(entry, scopes, options);
       const { label } = session.account;
       if (!account || account.label === label) return session;
-      const answer = await ui.modalMessage('warn', 'Incorrect account detected',
-        'The chosen account, ' + label + ', does not match the requested account, ' + account.label + '.',
-        [{ handle: 0, title: 'Keep ' + label }, { handle: 1, title: 'Login with ' + account.label }], entry.source.token);
+      const answer = await ui.modalMessage('warn', say('Incorrect account detected'),
+        say`The chosen account, ${label}, does not match the requested account, ${account.label}.`,
+        [{ handle: 0, title: say`Keep ${label}` }, { handle: 1, title: say`Login with ${account.label}` }], entry.source.token);
       if (answer === undefined) throw new CancellationError();
       if (answer === 0) return session;
     }
@@ -176,8 +177,7 @@ export function createAccounts({ ext, activate, request, ui, send, extensions, s
     store, sessionsFor, createSession, prefer, select, changed: publish,
     notify: (...args) => notify(...args),
     async confirm(entry, client, label) {
-      const answer = await ui.modalMessage('info', "The extension '" + client.name + "' wants to access the " +
-        entry.label + " account '" + label + "'.", undefined, [{ handle: 1, title: 'Allow' }, { handle: 2, title: 'Deny' }],
+      const answer = await ui.modalMessage('info', say`The extension '${client.name}' wants to access the ${entry.label} account '${label}'.`, undefined, [{ handle: 1, title: say('Allow') }, { handle: 2, title: say('Deny') }],
         entry.source.token);
       return answer === undefined ? undefined : answer === 1;
     },
@@ -287,7 +287,7 @@ export function createAccounts({ ext, activate, request, ui, send, extensions, s
 
   const notify = (text, level = 'info') => send({ type: 'message', level, text });
   async function pick(placeholder, labels, token) {
-    const answer = await request({ type: 'pick', title: 'Sign Out', placeholder,
+    const answer = await request({ type: 'pick', title: say('Sign Out'), placeholder,
       items: labels.map((label, handle) => ({ handle, label })) }, token);
     if (answer.ok && Number.isInteger(answer.value) && Object.hasOwn(labels, answer.value)) return answer.value;
   }
@@ -325,7 +325,7 @@ export function createAccounts({ ext, activate, request, ui, send, extensions, s
         '\nThis signs the account out for all extensions.' +
         (clients.size ? '\nUsed by: ' + [...clients].join(', ') : '');
       const choice = await ui.modalMessage('warn', 'Sign out of ' + account.label + '?', detail,
-        [{ title: 'Sign Out', handle: 1 }], token);
+        [{ title: say('Sign Out'), handle: 1 }], token);
       if (choice !== 1 || token.isCancellationRequested) return;
       // An approved session may have disappeared, been replaced, or been
       // reassigned while the picker, prompt or a previous removal was open.
@@ -369,7 +369,7 @@ export function createAccounts({ ext, activate, request, ui, send, extensions, s
     const detail = ['Provider ' + id, 'Account ' + session.account.label, 'Destination ' + destination,
       'Scopes ' + (scopes.join(', ') || '(none)'), 'This sends an access token to the server for this inspection.'].join('\n');
     const reply = await ui.modalMessage('warn', 'Share account access with this MCP server?', detail, [
-      { handle: 0, title: 'Cancel', isCloseAffordance: true }, { handle: 1, title: 'Allow Once' },
+      { handle: 0, title: say('Cancel'), isCloseAffordance: true }, { handle: 1, title: say('Allow Once') },
     ], token);
     if (reply !== 1 || !valid() || token.isCancellationRequested) return;
     // getSessions may have changed without an event while the dialog was open.

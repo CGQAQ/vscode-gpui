@@ -6,6 +6,7 @@ import {
   createFileSystemProviderError, FileSystemProviderCapabilities as Caps, FileSystemProviderErrorCode as Code,
 } from 'vs/platform/files/common/files.js';
 import { code, createAnswers } from './remote/files.mjs';
+import { say } from './words.mjs';
 
 const changes = new Set(['write', 'mkdir', 'rename', 'copy', 'delete']);
 const at = address => URI.parse(address, true);
@@ -36,10 +37,10 @@ export function createMounts({ files, send, reached }) {
       async answer({ id, type, ...question }, content) {
         try {
           await opened;
-          if (!answers) throw new Error(`ENOPRO: No file system provider found for resource '${question.path}'`);
+          if (!answers) throw new Error(say`ENOPRO: No file system provider found for resource '${question.path}'`);
           if (!Object.hasOwn(answers, type)) throw new Error('Unknown question ' + type);
           if (changes.has(type) && provider.capabilities & Caps.Readonly) {
-            throw createFileSystemProviderError(`Unable to modify read-only file '${question.path}'`, Code.NoPermissions);
+            throw createFileSystemProviderError(say`Unable to modify read-only file '${question.path}'`, Code.NoPermissions);
           }
           const found = await answers[type]({ ...question, content });
           tell({ type: 'answer', id, value: found.value }, found.content);

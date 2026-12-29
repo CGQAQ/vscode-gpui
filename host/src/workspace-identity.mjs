@@ -2,6 +2,7 @@ import { raceCancellation, raceTimeout } from 'vs/base/common/async.js';
 import { CancellationToken, CancellationTokenSource } from 'vs/base/common/cancellation.js';
 import { URI } from 'vs/base/common/uri.js';
 import { EditSessionIdentityMatch as Match } from 'vs/platform/workspace/common/editSessions.js';
+import { say } from './words.mjs';
 import { containingFolder } from './workspace.mjs';
 
 const copy = 'workbench.action.copyCanonicalUri';
@@ -75,7 +76,7 @@ export function createWorkspaceIdentity({ ext, extensions, workspace, activeFile
     async function select(title, includeEditor) {
       const choices = workspace.folders.map(({ uri, name }) => ({ uri, name }));
       const file = includeEditor && activeFile();
-      if (file && containingFolder(workspace.folders, file)) choices.unshift({ uri: URI.file(file), name: 'Active File' });
+      if (file && containingFolder(workspace.folders, file)) choices.unshift({ uri: URI.file(file), name: say('Active File') });
       const reply = await request({ type: 'pick', title, placeholder: 'Choose a local workspace resource',
         items: choices.map(({ uri, name }, handle) => ({ handle, label: name, description: uri.fsPath })),
         options: { active: 0, matchDescription: true },
@@ -84,7 +85,7 @@ export function createWorkspaceIdentity({ ext, extensions, workspace, activeFile
     }
     async function confirm(title, detail, action) {
       return await ui.modalMessage('info', title, detail, [
-        { handle: 0, title: action }, { handle: 1, title: 'Cancel', isCloseAffordance: true },
+        { handle: 0, title: action }, { handle: 1, title: say('Cancel'), isCloseAffordance: true },
       ], token) === 0;
     }
     async function capture(uri) {
@@ -115,7 +116,7 @@ export function createWorkspaceIdentity({ ext, extensions, workspace, activeFile
           first.fsPath + '\nTarget scheme: ' + target + '\nYou can review the URI before copying it.', 'Request URI')) return;
       } else if (!await confirm('Compare edit session identities?',
         first.fsPath + '\nExtensions can prepare and identify this folder and the one you choose next. ' +
-        'The workbench keeps the identities only for this comparison.', 'Compare')) return;
+        'The workbench keeps the identities only for this comparison.', say('Compare'))) return;
       if (!await check(first)) return;
 
       await call(activate('onCommand:' + id));
@@ -131,7 +132,7 @@ export function createWorkspaceIdentity({ ext, extensions, workspace, activeFile
         if (token.isCancellationRequested) return;
         const text = canonicalText(result, target);
         if (!text) return message('The extension returned no usable canonical URI for this scheme.');
-        if (!await check(first) || !await confirm('Copy this canonical URI?', text, 'Copy URI') || !await check(first)) return;
+        if (!await check(first) || !await confirm('Copy this canonical URI?', text, say('Copy URI')) || !await check(first)) return;
         const reply = await ui.writeClipboard(text, token);
         if (reply.ok) message('Copied canonical URI.', 'info');
         return;

@@ -1204,6 +1204,11 @@ impl Workbench {
                 self.open_waiting_links(cx);
                 self.tools_get_host();
                 self.builtin_commands = builtin_commands;
+                for command in &mut self.builtin_commands {
+                    if let Some(title) = locale::command(&command.title) {
+                        command.english = Some(std::mem::replace(&mut command.title, title));
+                    }
+                }
                 self.set_contributed_preferences(preferences,cx);
                 self.default_sources = default_sources;
                 if self.settings.defaults != setting_defaults {

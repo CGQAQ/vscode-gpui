@@ -2,6 +2,7 @@
 // from there written.
 import { MarkdownString } from 'vs/base/common/htmlContent.js';
 import { isVirtualResource } from 'vs/platform/workspace/common/virtualWorkspace.js';
+import { say } from '../words.mjs';
 
 const unsupported = 'workbench.extensions.action.listWorkspaceUnsupportedExtensions';
 
@@ -29,7 +30,7 @@ export function createFolderNames({ workspace, labels, send }) {
       const tip = new MarkdownString('', { isTrusted: true, supportThemeIcons: true });
       const own = labels.hostTip(uri);
       if (own) tip.appendMarkdown(own);
-      else tip.appendText('Editing on ' + name);
+      else tip.appendText(say`Editing on ${name}`);
       return tip.appendMarkdown(`\n\nSome [features are not available](command:${unsupported}) for resources located on a virtual file system.`);
     },
   };

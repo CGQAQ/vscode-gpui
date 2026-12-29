@@ -7,6 +7,7 @@ import { extUriBiasedIgnorePathCase as paths } from 'vs/base/common/resources.js
 import { URI } from 'vs/base/common/uri.js';
 import { FileOperation, FileSystemProviderCapabilities as Caps } from 'vs/platform/files/common/files.js';
 import { apart, asOneStep, keepInExplorer, wholeEdit } from './whole-edits.mjs';
+import { say } from './words.mjs';
 
 const kindOf = edit => edit.cellEdit ? 'cells' : edit.textEdit ? 'edit' : !edit.newResource ? 'delete'
   : !edit.oldResource ? 'create' : edit.copy || edit.options?.copy ? 'copy' : 'move';
@@ -49,8 +50,8 @@ export function createFileEdits({ ext, disk, documents, applyText, participate, 
         if (unsaved) agreed.push(lost);
         found.push((kind === 'delete' ? 'Permanently delete ' : 'Replace ') + label(lost) + (unsaved ? ' with unsaved changes' : ''));
       } else if (metadata?.needsConfirmation) {
-        found.push(edit.resource ? 'Edit ' + label(URI.revive(edit.resource)) : kind === 'delete' ? 'Delete ' + label(from)
-          : kind === 'create' ? 'Create ' + label(to) : (kind === 'copy' ? 'Copy ' : 'Move ') + label(from) + ' → ' + label(to));
+        found.push(edit.resource ? say`Edit ${label(URI.revive(edit.resource))}` : kind === 'delete' ? say`Delete ${label(from)}`
+          : kind === 'create' ? say`Create ${label(to)}` : (kind === 'copy' ? 'Copy ' : 'Move ') + label(from) + ' → ' + label(to));
       }
     }
     return found;

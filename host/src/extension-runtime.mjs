@@ -1,6 +1,7 @@
 import { isCancellationError, isSigPipeError, onUnexpectedError } from 'vs/base/common/errors.js';
 import { FileAccess, Schemas } from 'vs/base/common/network.js';
 import { URI } from 'vs/base/common/uri.js';
+import { say } from './words.mjs';
 
 const duration = value => Number.isFinite(value) && value >= 0 ? Math.round(value) : undefined;
 const label = value => String(value ?? '').replace(/[\r\n\t]/g, ' ').slice(0, 512);
@@ -133,7 +134,7 @@ export function createExtensionRuntime({ extensions, ext, send, report, hosts, i
       }
       const which = lost.length ? ' These extensions were running: ' + lost.map(({ extension }) => extension.identifier.value).join(', ') + '.' : '';
       const choice = await ask(3, `${name} terminated unexpectedly${code ? ' with code ' + code : ''}.${which}`, {},
-        [{ handle: 0, title: 'Restart Extension Host' }]);
+        [{ handle: 0, title: say('Restart Extension Host') }]);
       if (choice === 0) restart();
     },
     quiet(stack) {

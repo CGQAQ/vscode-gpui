@@ -1,13 +1,14 @@
 // `ports/item/…`: what extensions add to a row of the Ports view. A command
 // gets the row as VS Code describes it.
 import { URI } from 'vs/base/common/uri.js';
+import { say } from './words.mjs';
 
 // A resolver can forward ports that belong to its computer.
 const isCloseable = item => item.tunnel?.closeable !== false;
 const about = item => ({
   tunnelType: 'Forwarded', remoteHost: item.remote.host, remotePort: item.remote.port,
   source: item.tunnel?.source ?? (item.requester ? { source: 2 /* TunnelSource.Extension */, description: item.requester }
-    : { source: 0 /* TunnelSource.User */, description: 'User Forwarded' }),
+    : { source: 0 /* TunnelSource.User */, description: say('User Forwarded') }),
   hasRunningProcess: !!item.tunnel?.hasRunningProcess, runningProcess: item.tunnel?.runningProcess, pid: item.tunnel?.pid, protocol: item.dto.protocol, localUri: URI.parse(item.dto.protocol + '://' + item.dto.localAddress),
   localAddress: item.dto.localAddress, localPort: Number(item.dto.localAddress.split(':').pop()),
   closeable: isCloseable(item), name: item.label, _privacy: 'private',

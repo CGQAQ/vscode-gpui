@@ -8,6 +8,7 @@ import { URI } from 'vs/base/common/uri.js';
 import { documentSettings } from './settings.mjs';
 import { FILL, SURROUND, surrounds, whole } from './snippet-commands.mjs';
 import { keyOf } from './texts.mjs';
+import { say } from './words.mjs';
 
 const SETTING = 'editor.snippets.codeActions.enabled';
 const MOST = 4;
@@ -34,12 +35,12 @@ export function withSnippetActions(features, { docs, snippetFiles, configuration
     if (!Range.isEmpty(range)) {
       const snippets = (await snippetFiles(doc.languageId, doc.path)).filter(surrounds);
       return list(snippets, ({ name }) => name, edit(Range.lift(range)),
-        { title: 'More...', command: { id: SURROUND, title: 'Surround with Snippet...' } });
+        { title: say('More...'), command: { id: SURROUND, title: say('Surround with Snippet...') } });
     }
     if (doc.text) return [];
     const snippets = (await snippetFiles(doc.languageId, doc.path)).filter(({ isFileTemplate }) => isFileTemplate);
-    return list(snippets, ({ name }) => 'Start with: ' + name, edit(whole(doc.text)),
-      { title: 'Start with Snippet', command: { id: FILL, title: '' } });
+    return list(snippets, ({ name }) => say`Start with: ${name}`, edit(whole(doc.text)),
+      { title: say('Start with Snippet'), command: { id: FILL, title: '' } });
   }
   const own = {
     async $provideCodeActions(handle, uri, range, ...rest) {

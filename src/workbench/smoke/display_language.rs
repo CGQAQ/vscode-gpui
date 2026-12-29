@@ -147,7 +147,14 @@ pub(super) async fn exercise(
         let rows = app.choices.iter();
         rows.map(|row| row.title.to_string()).collect::<Vec<_>>()
     };
-    for typed in ["enregistrer tout", "save all"] {
+    // The host has commands too, and asks in the same language.
+    let typed = [
+        ("enregistrer tout", "Fichier: Enregistrer tout"),
+        ("save all", "Fichier: Enregistrer tout"),
+        ("gérer les comptes", "Comptes: Gérer les comptes"),
+        ("manage accounts", "Comptes: Gérer les comptes"),
+    ];
+    for (typed, title) in typed {
         run(cx, "commands");
         view.downgrade()
             .update_in(cx, |app, w, cx| {
@@ -158,13 +165,25 @@ pub(super) async fn exercise(
             .unwrap();
         draw(cx, "");
         wait_for!(|app: &Workbench, _: &App| {
-            titles(app).first().map(String::as_str) == Some("Fichier: Enregistrer tout")
+            titles(app).first().map(String::as_str) == Some(title)
         });
         if typed == "save all" {
             draw(cx, "language-palette");
         }
         key(cx, "escape");
     }
+
+    view.update(cx, |app, _| app.execute("workbench.action.url.openUrl"));
+    wait_for!(|app: &Workbench, _: &App| match &app.picker {
+        Some(Picker::Extension { input, .. }) => {
+            input.options.prompt.as_deref() == Some("URL à ouvrir")
+        }
+        _ => false,
+    });
+    draw(cx, "language-host");
+    key(cx, "escape");
+    wait_for!(|app: &Workbench, _: &App| app.picker.is_none());
+    assert_eq!(say("About Code GPUI"), "À propos de Code GPUI");
 
     // A question of the app and a message of an extension.
     run(cx, "new");

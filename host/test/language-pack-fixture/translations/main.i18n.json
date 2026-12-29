@@ -51,7 +51,8 @@
       "mTerminal": "&&Terminal",
       "mHelp": "&&Aide",
       "miPreferences": "Préférences",
-      "cancel": "Annuler"
+      "cancel": "Annuler",
+      "mAbout": "À propos de {0}"
     },
     "vs/platform/native/electron-main/nativeHostMainService": {
       "cancel": "Annuler"
@@ -117,6 +118,9 @@
     "vs/workbench/browser/parts/editor/textCodeEditor": {
       "textEditor": "Éditeur de texte"
     },
+    "vs/workbench/browser/parts/globalCompositeBar": {
+      "accounts": "Comptes"
+    },
     "vs/workbench/browser/parts/titlebar/menubar.contribution": {
       "mFile": "&&Fichier",
       "mEdit": "&&Édition",
@@ -135,6 +139,9 @@
     },
     "vs/workbench/common/editor": {
       "promptOpenWith.defaultEditor.displayName": "Éditeur de texte"
+    },
+    "vs/workbench/contrib/authentication/browser/actions/manageAccountsAction": {
+      "manageAccounts": "Gérer les comptes"
     },
     "vs/workbench/contrib/canvases/browser/editorCanvasActions": {
       "editorCanvas.available": "Disponible"
@@ -328,6 +335,9 @@
     },
     "vs/workbench/contrib/timeline/browser/timelinePane": {
       "timeline": "Chronologie"
+    },
+    "vs/workbench/contrib/url/browser/url.contribution": {
+      "urlToOpen": "URL à ouvrir"
     },
     "vs/workbench/contrib/welcomeGettingStarted/browser/gettingStarted": {
       "start": "Démarrer",

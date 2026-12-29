@@ -1140,6 +1140,9 @@ pub struct ExtensionAsk {
 pub struct Contribution {
     pub id: String,
     pub title: String,
+    /// The title in English, if it is in another language.
+    #[serde(skip)]
+    pub english: Option<String>,
     pub icon: Option<char>,
     #[serde(rename = "iconId")]
     pub icon_id: Option<String>,
@@ -3720,6 +3723,10 @@ impl Host {
         if let Some(locale) = crate::workbench::locale::for_host() {
             command.env("CODE_GPUI_LOCALE", locale);
         }
+        match crate::workbench::locale::file() {
+            Some(file) => command.env("CODE_GPUI_LANGUAGE_FILE", file),
+            None => command.env_remove("CODE_GPUI_LANGUAGE_FILE"),
+        };
         // Extensions of this computer see no folder there. Those that
         // provide the folders learn of them in another way.
         let is_elsewhere = crate::remote::is(&workspace.root);

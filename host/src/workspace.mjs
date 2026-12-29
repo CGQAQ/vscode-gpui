@@ -2,6 +2,7 @@ import nodePath, { basename, isAbsolute, resolve } from 'node:path';
 import { isEqualOrParent } from 'vs/base/common/resources.js';
 import { URI } from 'vs/base/common/uri.js';
 import { isAddress, provides } from './remote/authorities.mjs';
+import { say } from './words.mjs';
 
 // Rust resolves workspace-file entries before launching the host. Treat the
 // launch snapshot as authoritative, including the order and custom labels.
@@ -36,7 +37,7 @@ export const isMulti = workspace => !!workspace.configuration || allFolders(work
 
 /** What extensions read as the name. Several folders without a file have none of their own. */
 export const workspaceName = (file, folders) => file || folders.length > 1
-  ? (file ? basename(file, '.code-workspace') : 'Untitled') + ' (Workspace)' : folders[0]?.name ?? '';
+  ? say`${file ? basename(file, '.code-workspace') : 'Untitled'} (Workspace)` : folders[0]?.name ?? '';
 
 const unnamed = /[\\/]Workspaces[\\/][\da-f]{16}[\\/]Untitled\.code-workspace$/i;
 

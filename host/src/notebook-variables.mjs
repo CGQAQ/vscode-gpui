@@ -2,6 +2,7 @@
 // notebook in front, or the last one that was there.
 import { CancellationTokenSource } from 'vs/base/common/cancellation.js';
 import { variablePageSize } from 'vs/workbench/contrib/notebook/common/notebookKernelService.js';
+import { say } from './words.mjs';
 
 const delay = 100;
 const maxRows = 10_000, maxIndexed = 1_000_000;
@@ -19,7 +20,7 @@ export function parts({ indexedChildrenCount: count, indexStart: first = 0 }) {
     const next = Math.min(start + size, end);
     found.push({ name: `[${start}..${next - 1}]`, value: '', indexStart: start, indexedChildrenCount: next - start });
   }
-  if (count > maxIndexed) found.push({ name: 'Display limit reached', value: '' });
+  if (count > maxIndexed) found.push({ name: say('Display limit reached'), value: '' });
   return found;
 }
 

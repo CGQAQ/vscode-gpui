@@ -12,6 +12,7 @@ import { testMarks } from './test-marks.mjs';
 import { keptResults } from './testing-kept.mjs';
 import { iconText } from './item-icons.mjs';
 import { fileKey, resourceOf } from './texts.mjs';
+import { say } from './words.mjs';
 import { randomUUID } from 'node:crypto';
 import { VSBuffer } from 'vs/base/common/buffer.js';
 import { CancellationToken, CancellationTokenSource } from 'vs/base/common/cancellation.js';
@@ -73,7 +74,7 @@ export function createTesting({ ext, activate, send, dispatch, request, menus, p
         if (place) found.push({ uri: place, range: range ?? new Range(1, 1, 1, 1) });
       }
     }
-    const none = code ? 'No related code found.' : 'No related tests found.';
+    const none = code ? say('No related code found.') : say('No related tests found.');
     const several = setting('editor.gotoLocation.multipleTests') ?? 'peek';
     await showPlaces([uri, { lineNumber: line, column }, found, several, none, peek], code ? 'code' : 'tests');
   }
@@ -295,7 +296,7 @@ export function createTesting({ ext, activate, send, dispatch, request, menus, p
       if (preserveFocus !== true && setting('testing.saveBeforeTest') !== false) await saveAll();
       const replies = await api.$runControllerTests(requests, source.token);
       for (const reply of replies) {
-        if (reply.error) report('An error occurred attempting to run tests: ' + reply.error, 'error');
+        if (reply.error) report(say`An error occurred attempting to run tests: ${reply.error}`, 'error');
       }
       return id;
     } finally {

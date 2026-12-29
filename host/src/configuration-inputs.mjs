@@ -3,13 +3,14 @@ import { raceCancellation } from 'vs/base/common/async.js';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { replaceState } from './profile-files.mjs';
+import { say } from './words.mjs';
 
 const sections = { task: 'tasks', debug: 'launch' };
-const missing = (id, type, name) => new Error(`Input variable '${id}' is of type '${type}' and must include '${name}'.`);
+const missing = (id, type, name) => new Error(say`Input variable '${id}' is of type '${type}' and must include '${name}'.`);
 
 function check({ type, id, options }) {
   if (type === 'promptString') return;
-  if (type !== 'pickString') throw new Error(`Input variable '${id}' can only be of type 'promptString', 'pickString', or 'command'.`);
+  if (type !== 'pickString') throw new Error(say`Input variable '${id}' can only be of type 'promptString', 'pickString', or 'command'.`);
   if (!Array.isArray(options)) throw missing(id, type, 'options');
   if (!options.every(option => typeof (option?.value ?? option) === 'string')) throw missing(id, type, 'value');
 }
@@ -87,7 +88,7 @@ export function collectInputs(config, { kind, definitions, values, prompts, revi
       // The last one counts if several have the name.
       definition = definitions.findLast(item => item?.id === id);
       if (!id || !definition) {
-        throw new Error(`Undefined input variable '${id}' encountered. Remove or define '${id}' to continue.`);
+        throw new Error(say`Undefined input variable '${id}' encountered. Remove or define '${id}' to continue.`);
       }
     } else continue;
     values.set(key, undefined);

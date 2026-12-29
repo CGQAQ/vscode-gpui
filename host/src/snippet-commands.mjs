@@ -5,6 +5,7 @@ import { SnippetSource } from 'vs/workbench/contrib/snippets/browser/snippetsFil
 import { SnippetParser, Variable } from 'vs/editor/contrib/snippet/browser/snippetParser.js';
 import { languageName } from './modes.mjs';
 import { withFields } from './snippet-fields.mjs';
+import { say } from './words.mjs';
 
 export const INSERT = 'editor.action.insertSnippet';
 export const SURROUND = 'editor.action.surroundWithSnippet';
@@ -30,8 +31,8 @@ export function whole(text) {
 }
 
 function groupOf({ kind, source }) {
-  if (kind === SnippetSource.User) return 'User Snippets';
-  return kind === SnippetSource.Workspace ? 'Workspace Snippets' : source;
+  if (kind === SnippetSource.User) return say('User Snippets');
+  return kind === SnippetSource.Workspace ? say('Workspace Snippets') : source;
 }
 
 // A file with a snippet gets the text as it is written, as in Code OSS.
@@ -67,11 +68,11 @@ export function createSnippetCommands({
       last = label;
       return [...isFirst ? [{ type: 'separator', label }] : [], {
         handle, label: prefix || name,
-        description: [prefix && name, hidden && '(hidden from IntelliSense)'].filter(Boolean).join(' ') || undefined,
+        description: [prefix && name, hidden && say('(hidden from IntelliSense)')].filter(Boolean).join(' ') || undefined,
         detail: (description || body).replace(/\s+/g, ' '),
         buttons: buttons && kindOf(snippet) === SnippetSource.Extension
-          ? [hidden ? { handle: 0, tooltip: 'Show in IntelliSense', iconPathDto: { id: 'eye' } }
-            : { handle: 0, tooltip: 'Hide from IntelliSense', iconPathDto: { id: 'eye-closed' } }] : undefined,
+          ? [hidden ? { handle: 0, tooltip: say('Show in IntelliSense'), iconPathDto: { id: 'eye' } }
+            : { handle: 0, tooltip: say('Hide from IntelliSense'), iconPathDto: { id: 'eye-closed' } }] : undefined,
       }];
     });
   }
@@ -81,7 +82,7 @@ export function createSnippetCommands({
     return new Promise(resolve => {
       const finish = snippet => { if (list.close()) resolve(snippet); };
       const list = open({
-        type: 'quickPick', title, placeholder: 'Select a snippet', items: items(),
+        type: 'quickPick', title, placeholder: say('Select a snippet'), items: items(),
         matchOnDescription: true, matchOnDetail: true, keepScrollPosition: true,
       }, {
         $onDidHide: () => finish(),
@@ -128,7 +129,7 @@ export function createSnippetCommands({
         chosen = snippets.find(item => item.name === options.name);
       } else {
         if (!snippets.length) return send({ type: 'message', level: 'info', text: 'No snippets available for ' + language + '.' });
-        chosen = await chooseAny('Insert Snippet', snippets, at.path);
+        chosen = await chooseAny(say('Insert Snippet'), snippets, at.path);
       }
       template = fieldsOf(chosen);
     }
@@ -151,7 +152,7 @@ export function createSnippetCommands({
     if (!at || at.readonly) return;
     const templates = await snippetFiles.templates(at.path);
     if (!templates.length || !at.current()) return;
-    const snippet = await choose('Fill File with Snippet', templates,
+    const snippet = await choose(say('Fill File with Snippet'), templates,
       { group: ({ language }) => language && languageName(language) });
     if (!snippet || !at.current()) return;
     // First, because a snippet can use the comments of its language. One for

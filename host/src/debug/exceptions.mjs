@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
+import { say } from '../words.mjs';
 
 // Filter IDs belong to a debugger type. Its explicit user choices survive
 // restarts, but adapter defaults, supported filters and bindings are per session.
@@ -146,7 +147,7 @@ export function exceptionFilters(sessions, send) {
       if (!all.length) return;
       if (all.length === 1) return edit({ session: session.id, revision, filter: all[0].filter, field: 'enabled' });
       const { ok, value } = await request({ type: 'pick', title: 'Exception Breakpoints',
-        placeholder: 'Pick enabled exception breakpoints', canPickMany: true,
+        placeholder: say('Pick enabled exception breakpoints'), canPickMany: true,
         items: all.map((descriptor, handle) => ({ handle, label: descriptor.label, description: descriptor.description,
           picked: preference(descriptor).enabled })) });
       if (!ok || !Array.isArray(value) || !live(session.id, expected)) return;

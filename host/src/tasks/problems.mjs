@@ -11,6 +11,7 @@ import { MarkerSeverity } from 'vs/platform/markers/common/markers.js';
 import { FileLocationKind } from 'vs/workbench/contrib/tasks/common/problemMatcher.js';
 import { StartStopProblemCollector, WatchingProblemCollector } from 'vs/workbench/contrib/tasks/common/problemCollectors.js';
 import { fileUri, keyOf } from '../texts.mjs';
+import { say } from '../words.mjs';
 import { firstFolder, namedFolder } from '../workspace.mjs';
 import { taskFolder } from './configuration.mjs';
 import { allMatchers, namedMatcher, note, registerMatchers, taskIssues, taskMatchers } from './matchers.mjs';
@@ -111,7 +112,7 @@ export function createProblemMatchers({ workspace, extensions, diagnostics, isOp
     }
     const monitors = task.isBackground ? matchers.flatMap(matcher => matcher.watching ?? []) : [];
     if (task.isBackground && matchers.length && !monitors.length) {
-      warn(new Error(`Task ${task.name} is a background task but uses a problem matcher without a background pattern`));
+      warn(new Error(say`Task ${task.name} is a background task but uses a problem matcher without a background pattern`));
     }
     return {
       watching: !!monitors.length, active: monitors.some(monitor => monitor.activeOnStart),
@@ -274,7 +275,7 @@ export function createProblemMatchers({ workspace, extensions, diagnostics, isOp
   make.showIssues = task => {
     const issues = new Set(task[taskIssues]);
     for (const issue of issues) warn(note(issue));
-    if (issues.size) warn(new Error(`There are issues with task "${task.name}". See the output for more details.`));
+    if (issues.size) warn(new Error(say`There are issues with task "${task.name}". See the output for more details.`));
   };
   make.named = allMatchers;
   /** A task can have more to say about a file once it is closed. */

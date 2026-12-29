@@ -21,6 +21,7 @@ import { createReadStream, existsSync, mkdirSync, readFileSync, renameSync, writ
 import { resolve } from 'node:path';
 import { archive, root, sha256, source, version } from './code-oss.mjs';
 import { unpack } from './unpack.mjs';
+import { useWords } from './build-words.mjs';
 
 process.chdir(import.meta.dirname);
 
@@ -105,6 +106,7 @@ await build({
       const context = countApart(build);
       mcpAdapters(context);
       useNetwork(build);
+      useWords(build, resolve(source, 'src'));
       // The snippet suggestions only name these in types and one constant.
       // The original file reads snippets through the browser's services.
       context.onLoad({ filter: /[\\/]snippets[\\/]browser[\\/]snippetsFile\.ts$/ }, () => ({

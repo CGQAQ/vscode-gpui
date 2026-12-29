@@ -8,6 +8,7 @@ import {
   speechLanguageConfigToLanguage, SPEECH_LANGUAGE_CONFIG,
 } from 'vs/workbench/contrib/speech/common/speechService.js';
 import { localProgressId } from './ui-native.mjs';
+import { say } from './words.mjs';
 
 const prefix = 'workbench.action.speech.';
 const actions = {
@@ -19,8 +20,8 @@ const actions = {
   cancel: 'Cancel Speech Session',
 };
 const conditions = { finishDictation: 'speechToTextInProgress', cancel: 'speechSessionInProgress' };
-const cancelButton = { handle: 0, title: 'Cancel', isCloseAffordance: true };
-const allowButton = { handle: 1, title: 'Allow Once' };
+const cancelButton = { handle: 0, title: say('Cancel'), isCloseAffordance: true };
+const allowButton = { handle: 1, title: say('Allow Once') };
 const voice = 'accessibility.voice.';
 /** Leaves out the code between lines of ```, as VS Code does. */
 function withoutCode(text) {
@@ -241,7 +242,7 @@ export function createSpeech({ ext, extensions, activate, docs, configuration, l
       if (result === 'error') throw new Error();
       if (result === 'review') {
         if (!job.transcript.trim()) return notify('No speech was recognized.', 'info');
-        const action = job.target.selected ? 'Replace Selection' : 'Insert';
+        const action = job.target.selected ? 'Replace Selection' : say('Insert');
         const answer = await ask('info', 'Insert dictated text?', job.transcript,
           [cancelButton, { handle: 1, title: action }]);
         if (answer === 1 && current() && job.target.current()) {
@@ -250,7 +251,7 @@ export function createSpeech({ ext, extensions, activate, docs, configuration, l
           if (!await target.insert(job.transcript) && current()) notify('The editor could not accept the dictation.');
         }
       } else if (result === 'keyword') {
-        await ask('info', 'Keyword recognized', job.word, [{ handle: 0, title: 'Close', isCloseAffordance: true }]);
+        await ask('info', 'Keyword recognized', job.word, [{ handle: 0, title: say('Close'), isCloseAffordance: true }]);
       } else if (result === 'stopped') notify('No keyword was recognized.', 'info');
       else if (result === 'available' || result === 'unavailable') notify('Live voice is ' + result + ' from ' + label + '.', 'info');
     } catch (error) {

@@ -12,6 +12,7 @@ import { SnippetParser } from 'vs/editor/contrib/snippet/browser/snippetParser.j
 import { DocumentPasteTriggerKind } from 'vs/workbench/api/common/extHostTypes.js';
 import { resourceOf } from './texts.mjs';
 import { localProgressId } from './ui-native.mjs';
+import { say } from './words.mjs';
 
 const contains = (prefix, kind) => typeof kind === 'string' &&
   (prefix === '' || prefix === kind || kind.startsWith(prefix + '.'));
@@ -52,7 +53,10 @@ function preferred(items, kinds) {
 }
 
 /** The last row of a list with ways to paste or drop. */
-const configure = (label, handle) => ({ handle, label: 'Configure preferred ' + label.toLowerCase() + ' action...', alwaysShow: true });
+const configure = (label, handle) => ({
+  handle, label: label === 'Drop' ? say('Configure preferred drop action...') : say('Configure preferred paste action...'), alwaysShow: true,
+});
+const chooses = label => label === 'Drop' ? 'Select Drop Action' : say('Select Paste Action');
 
 export function createTransferEdits({ places, ext, active, docs, providers, activate, send, request, applyEdits, selections,
   sameSelections, endpoints, versionsOfDocuments }) {
@@ -92,7 +96,7 @@ export function createTransferEdits({ places, ext, active, docs, providers, acti
 
   /** The same in the status bar, before the user chooses. */
   function working(label) {
-    const state = { type: 'progress', id: localProgressId(), title: 'Running ' + label.toLowerCase() + ' handlers', message: '',
+    const state = { type: 'progress', id: localProgressId(), title: label === 'Drop' ? 'Running drop handlers' : say('Running paste handlers'), message: '',
       cancellable: false, place: 'window' };
     let shown = false;
     const timer = setTimeout(() => {
@@ -250,10 +254,11 @@ export function createTransferEdits({ places, ext, active, docs, providers, acti
         items = groups.flat().slice(0, 500);
       }
       if (files) items.push(...files.defaults.filter(item => accepts(item.kind)));
-      else if (accepts('text.plain')) items.push({ kind: 'text.plain', edit: { title: 'Insert Plain Text', insertText: value } });
+      else if (accepts('text.plain')) items.push({ kind: 'text.plain', edit: { title: say('Insert Plain Text'), insertText: value } });
       if (!items.length && basic) return;
       if (!items.length && preferences) {
-        const text = 'No ' + label.toLowerCase() + " edits for '" + (preferences.join(', ') || 'empty') + "' found";
+        const kinds = preferences.join(', ') || say('empty');
+        const text = drop ? `No drop edits for '${kinds}' found` : say`No paste edits for '${kinds}' found`;
         return send({ type: 'message', level: 'info', text });
       }
       if (!items.length) return send({ type: 'message', level: 'info', text: 'No matching paste action is available.' });
@@ -268,7 +273,7 @@ export function createTransferEdits({ places, ext, active, docs, providers, acti
         }
       } else {
         const rows = items.map(({ edit, kind }, handle) => ({ handle, label: edit.title, description: kind }));
-        const result = await request({ type: 'pick', title: label + ' As', placeholder: 'Select ' + label + ' Action',
+        const result = await request({ type: 'pick', title: label + ' As', placeholder: chooses(label),
           items: [...rows, configure(label, items.length)] }, token);
         if (!result.ok || !Number.isInteger(result.value)) return;
         if (result.value === items.length) return configured(label);
@@ -310,7 +315,7 @@ export function createTransferEdits({ places, ext, active, docs, providers, acti
         resolved = await raceCancellation(resolving, token);
       } catch (error) {
         if (!current()) return false;
-        send({ type: 'message', level: 'error', text: "Error resolving edit '" + edit.title + "':\n" + error.message });
+        send({ type: 'message', level: 'error', text: say`Error resolving edit '${edit.title}':\n${error.message}` });
         return automatic ? 'failed' : false;
       } finally {
         ready();
@@ -365,7 +370,7 @@ export function createTransferEdits({ places, ext, active, docs, providers, acti
       const rows = items.map(({ edit }, handle) => ({
         handle, label: edit.title, description: items[handle] === choice ? 'current' : undefined,
       }));
-      const { ok, value } = await request({ type: 'pick', placeholder: 'Select ' + label + ' Action',
+      const { ok, value } = await request({ type: 'pick', placeholder: chooses(label),
         items: [...rows, configure(label, items.length)] }, token);
       if (!ok || !current()) return;
       if (value === items.length) return configured(label);

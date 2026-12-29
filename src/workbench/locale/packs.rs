@@ -118,6 +118,11 @@ pub fn find<'a>(packages: impl Iterator<Item = &'a PathBuf>) -> Vec<Pack> {
 }
 
 impl Pack {
+    /// Where the texts of the app are. The extension host reads them too.
+    pub fn file(&self) -> PathBuf {
+        self.package.join(&self.texts)
+    }
+
     /// The texts of the app by module and name.
     pub fn contents(&self) -> Result<Value> {
         let raw = details::text(&self.package, &self.texts, TEXTS)?;

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { CancellationTokenSource } from 'vs/base/common/cancellation.js';
+import { say } from '../words.mjs';
 import { plan, taskFolder } from './configuration.mjs';
 import { place } from './customize.mjs';
 import { reserve, run, stop } from './runner.mjs';
@@ -31,13 +32,13 @@ const mixed = (own, other) => own || other ? { id: own?.id || other?.id, color: 
 
 // Validate and expand the complete graph before requesting any approvals.
 // A shared vertex appears in the review list once, in dependency-first order.
-// `say` hears of what is missing. The rest of the graph can still run.
-export function prepareGroup(root, catalog, workspace, fingerprint, phase, say) {
+// `tell` hears of what is missing. The rest of the graph can still run.
+export function prepareGroup(root, catalog, workspace, fingerprint, phase, tell) {
   const visiting = new Set(), jobs = new Map(), ordered = [];
   function visit(task, parent) {
     if (visiting.has(task)) {
-      const text = `There is a dependency cycle. See task "${task.name}".`;
-      say(text);
+      const text = say`There is a dependency cycle. See task "${task.name}".`;
+      tell(text);
       return { failure: text, children: [] };
     }
     if (jobs.has(task)) return jobs.get(task);
@@ -60,7 +61,7 @@ export function prepareGroup(root, catalog, workspace, fingerprint, phase, say) 
       const found = matchTask(candidates, ref, task);
       if (found) return visit(found, job);
       const at = folder?.uri ?? workspace.configuration ?? firstFolder(workspace);
-      say(`Couldn't resolve dependent task '${typeof ref === 'string' ? ref : JSON.stringify(ref)}' in workspace folder '${at}'`);
+      tell(say`Couldn't resolve dependent task '${typeof ref === 'string' ? ref : JSON.stringify(ref)}' in workspace folder '${at}'`);
       return [];
     });
     job.children = [...new Set(children)];

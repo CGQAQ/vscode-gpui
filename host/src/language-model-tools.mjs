@@ -7,6 +7,7 @@ import { ContextKeyExpr } from 'vs/platform/contextkey/common/contextkey.js';
 import { isProposedApiEnabled } from 'vs/workbench/services/extensions/common/extensions.js';
 import { SerializableObjectWithBuffers } from 'vs/workbench/services/extensions/common/proxyIdentifier.js';
 import { localProgressId } from './ui-native.mjs';
+import { say } from './words.mjs';
 
 const array = value => Array.isArray(value) ? value : [];
 const text = value => typeof value === 'string' ? value : value?.value;
@@ -108,8 +109,8 @@ export function createLanguageModelTools({ ext, activate, extensions, ui, report
     const detail = ['Requested by ' + requester, entry.owner + ' · ' + entry.data.id, text(messages.message)].filter(Boolean).join('\n\n');
     const reply = await raceCancellationError(ui.services.MainThreadMessageService.$showMessage(
       2, title, { modal: true, detail }, [
-        { handle: 0, title: 'Cancel', isCloseAffordance: true },
-        { handle: 1, title: 'Allow Once', isCloseAffordance: false },
+        { handle: 0, title: say('Cancel'), isCloseAffordance: true },
+        { handle: 1, title: say('Allow Once'), isCloseAffordance: false },
       ]), token);
     if (reply !== 1) throw new CancellationError();
   }

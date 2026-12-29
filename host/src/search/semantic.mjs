@@ -9,6 +9,7 @@ import { evaluateExcludeTreeEntry, parseExcludeExpression } from 'vs/base/common
 import { URI } from 'vs/base/common/uri.js';
 import { QueryType } from 'vs/workbench/services/search/common/search.js';
 import { localProgressId } from '../ui-native.mjs';
+import { say } from '../words.mjs';
 import { isWithin } from '../workspace.mjs';
 import { settings } from './files.mjs';
 
@@ -157,7 +158,7 @@ export function createSemanticSearch({ ext, extensions, workspace, configuration
         const answer = await raceCancellationError(ui.modalMessage('warn', 'Share this search with ' + owner + '?',
           ['Provider ' + owner + ' · ' + name, 'Folder ' + folder.fsPath, 'Query ' + query,
             'This extension may send your query and workspace content to an external service.'].join('\n'),
-          [{ handle: 0, title: 'Cancel', isCloseAffordance: true }, { handle: 1, title: 'Allow Once' }], token), token);
+          [{ handle: 0, title: say('Cancel'), isCloseAffordance: true }, { handle: 1, title: say('Allow Once') }], token), token);
         if (answer !== 1 || !await valid()) return;
         const config = settings(configuration, root, {});
         const rules = parseExcludeExpression(config.excludes, { trimForExclusions: true });

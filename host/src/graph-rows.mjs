@@ -1,15 +1,16 @@
 // What extensions add to the Graph and to the list of repositories of Git. The
 // window sends the rows, because it reads the repositories itself.
 import { URI } from 'vs/base/common/uri.js';
+import { say } from './words.mjs';
 
 const provider = { scmProvider: 'git', scmProviderHasRootUri: true };
 const item = 'scm/historyItem/context', ref = 'scm/historyItemRef/context';
 // The groups with the pictures that VS Code's Git extension gives them.
 const groups = {
-  branches: { name: 'Branches', icon: 'git-branch', supportsFolders: true },
+  branches: { name: say('Branches'), icon: 'git-branch', supportsFolders: true },
   stashes: { name: 'Stashes', icon: 'git-stash', supportsFolders: false },
-  tags: { name: 'Tags', icon: 'tag', supportsFolders: true },
-  worktrees: { name: 'Worktrees', icon: 'worktree', supportsFolders: false },
+  tags: { name: say('Tags'), icon: 'tag', supportsFolders: true },
+  worktrees: { name: say('Worktrees'), icon: 'worktree', supportsFolders: false },
 };
 const icons = { branches: 'git-branch', 'remote branches': 'cloud', tags: 'tag' };
 

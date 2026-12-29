@@ -5,6 +5,7 @@ import { CancellationToken, CancellationTokenSource } from 'vs/base/common/cance
 import { raceCancellationError } from 'vs/base/common/async.js';
 import { CancellationError } from 'vs/base/common/errors.js';
 import { countForLifetime } from './token-count.mjs';
+import { say } from './words.mjs';
 
 const changed = new Emitter();
 const models = new Map();
@@ -66,7 +67,7 @@ function confirm(model, caller, id, justification) {
     justification && 'Reason supplied by ' + caller + ':\n' + justification,
   ].filter(Boolean).join('\n\n');
   return model.messages.$showMessage(2, 'Allow ' + caller + ' to use this language model?', { modal: true, detail }, [
-    { handle: 0, title: 'Cancel', isCloseAffordance: true },
+    { handle: 0, title: say('Cancel'), isCloseAffordance: true },
     { handle: 1, title: 'Deny for Session' },
     { handle: 2, title: 'Allow for Session' },
   ]);

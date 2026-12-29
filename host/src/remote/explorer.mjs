@@ -1,5 +1,6 @@
 // The views that extensions have for other computers and for folders without a
 // disk. All of them are in Remote Explorer, which shows those of one kind.
+import { say } from '../words.mjs';
 import { ownAuthority, ownScheme } from './authorities.mjs';
 
 /** The container's name in a manifest, and the one of its commands. */
@@ -47,12 +48,12 @@ export function compareRemoteViews(a, b) {
 /** Puts the views in order and adds the one for help. Without any, there is no container. */
 export function addRemoteExplorer(views, help) {
   const own = [...views].filter(([, view]) => view.container === NAME);
-  if (help.length) own.push([HELP + '.focus', { viewId: HELP, title: 'Help and feedback', tree: true, extensionId: 'code-gpui.remote',
+  if (help.length) own.push([HELP + '.focus', { viewId: HELP, title: say('Help and feedback'), tree: true, extensionId: 'code-gpui.remote',
     container: NAME, collapsed: true, ...remoteView(NAME, { group: 'help@50' }) }]);
   if (!own.length) return;
   for (const [id] of own) views.delete(id);
   for (const [id, view] of own.sort(([, a], [, b]) => compareRemoteViews(a, b))) views.set(id, view);
-  return [NAME, { id: CONTAINER, title: 'Remote Explorer', location: 'activitybar', icon: '$(remote-explorer)' }];
+  return [NAME, { id: CONTAINER, title: say('Remote Explorer'), location: 'activitybar', icon: '$(remote-explorer)' }];
 }
 
 /** The commands that the window lists. */

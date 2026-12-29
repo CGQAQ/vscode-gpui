@@ -1,5 +1,6 @@
 import { scopesMatch } from 'vs/base/common/oauth.js';
 import { isChallenge } from './account-challenges.mjs';
+import { say } from './words.mjs';
 import { getAuthenticationSessionRequestKey } from 'vs/workbench/services/authentication/common/authentication.js';
 
 // An extension that asks for a session without a question waits here. The
@@ -61,9 +62,9 @@ export function createAccountRequests({ store, sessionsFor, createSession, prefe
     },
     list: () => [
       ...[...signIns.values()].flatMap(({ entry, clients }) => clients.map(({ client, id }) =>
-        ({ id, title: 'Sign in with ' + entry.label + ' to use ' + client.name + ' (1)' }))),
+        ({ id, title: say`Sign in with ${entry.label} to use ${client.name} (1)` }))),
       ...[...accesses.values()].map(({ entry, client, id }) =>
-        ({ id, access: true, title: 'Grant access to ' + entry.label + ' for ' + client.name + '... (1)' })),
+        ({ id, access: true, title: say`Grant access to ${entry.label} for ${client.name}... (1)` })),
     ],
     async run(id) {
       for (const [key, job] of signIns) {

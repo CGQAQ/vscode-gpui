@@ -8,6 +8,7 @@ import { getMediaOrTextMime } from 'vs/base/common/mime.js';
 import { extUri, relativePath } from 'vs/base/common/resources.js';
 import { URI } from 'vs/base/common/uri.js';
 import { isAddress, isThere } from './remote/authorities.mjs';
+import { say } from './words.mjs';
 import { containingFolder } from './workspace.mjs';
 
 const maxBytes = 16 * 1024 * 1024;
@@ -41,15 +42,18 @@ export async function transferFiles(paths, { folders, service }, part) {
     items.push([getMediaOrTextMime(entry.path) ?? 'application/octet-stream', { id, fileData, asString: '' }]);
   }
   // As in VS Code, the path from the folder of the workspace comes first.
-  const plural = paths.length > 1 ? 's' : '', defaults = [];
+  const several = paths.length > 1, defaults = [];
   const inside = entries.filter(e => e.folder);
   const short = ({ far, folder, uri, path }) => (far ? relativePath(URI.revive(folder.uri), uri)
     : relative(folder.uri.fsPath, path).split(sep).join('/')) || '.';
   if (inside.length) {
-    defaults.push({ kind: 'uri.path.relative', edit: { title: 'Insert Relative Path' + plural, insertText: inside.map(short).join(' ') } });
+    defaults.push({ kind: 'uri.path.relative', edit: {
+      title: several ? say('Insert Relative Paths') : say('Insert Relative Path'), insertText: inside.map(short).join(' '),
+    } });
   }
   defaults.push({ kind: 'uri.path.absolute', edit: {
-    title: (entries.some(e => e.far) ? 'Insert Uri' : 'Insert Path') + plural,
+    title: entries.some(e => e.far) ? several ? say('Insert Uris') : say('Insert Uri')
+      : several ? say('Insert Paths') : say('Insert Path'),
     insertText: entries.map(e => e.far ? e.uri.toString() : e.path).join(' '),
   } });
 
@@ -109,8 +113,8 @@ export function droppedTexts(texts) {
   if (isText(link) && link) {
     const uri = URI.parse(link), isFile = uri.scheme === 'file';
     items.at(-1)[1].uriListData = [uri];
-    defaults.push({ kind: 'uri.path.absolute', edit: isFile ? { title: 'Insert Path', insertText: uri.fsPath } : { title: 'Insert Uri', insertText: link } });
-  } else defaults.push({ kind: 'text.plain', edit: { title: 'Insert Plain Text', insertText: plain } });
+    defaults.push({ kind: 'uri.path.absolute', edit: isFile ? { title: say('Insert Path'), insertText: uri.fsPath } : { title: say('Insert Uri'), insertText: link } });
+  } else defaults.push({ kind: 'text.plain', edit: { title: say('Insert Plain Text'), insertText: plain } });
   return { data: { items }, defaults, types: items.map(([type]) => type), resolve() { throw new Error('Unknown dropped file'); } };
 }
 

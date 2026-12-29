@@ -1,5 +1,6 @@
 // What comes before a task: unsaved files are saved, and for a task that
 // nobody told how to read its output, a question for a problem matcher.
+import { say } from '../words.mjs';
 import { taskFolder } from './configuration.mjs';
 import { place } from './customize.mjs';
 import { taskMatchers } from './matchers.mjs';
@@ -11,8 +12,8 @@ export function saving({ setting, isDirty, saveAll, ask }) {
     if (mode === 'never') return false;
     const changes = isDirty();
     if (mode === 'prompt' && changes) {
-      const answer = await ask('info', 'Save all editors?', 'Do you want to save all editors before running the task?',
-        [{ handle: 0, title: '&&Save' }, { handle: 1, title: "Do&&n't Save", isCloseAffordance: true }]);
+      const answer = await ask('info', say('Save all editors?'), say('Do you want to save all editors before running the task?'),
+        [{ handle: 0, title: '&&Save' }, { handle: 1, title: say("Do&&n't Save"), isCloseAffordance: true }]);
       if (answer !== 0) return false;
     }
     await saveAll();
@@ -36,12 +37,12 @@ export async function askForMatcher(kind, matchers, choose) {
   })).sort((a, b) => a.label.localeCompare(b.label));
   if (!rows.length) return {};
   const { chosen: [row] = [] } = await choose({
-    placeholder: 'Select for which kind of errors and warnings to scan the task output',
+    placeholder: say('Select for which kind of errors and warnings to scan the task output'),
     items: [
-      { label: 'Continue without scanning the task output' },
-      { label: 'Never scan the task output for this task', writes: { problemMatcher: [] } },
-      { label: `Never scan the task output for ${kind} tasks`, never: kind },
-      { label: 'Learn more about scanning the task output', learn: true },
+      { label: say('Continue without scanning the task output') },
+      { label: say('Never scan the task output for this task'), writes: { problemMatcher: [] } },
+      { label: say`Never scan the task output for ${kind} tasks`, never: kind },
+      { label: say('Learn more about scanning the task output'), learn: true },
       { separator: true, label: 'associate' }, ...rows,
     ],
   }) ?? {};

@@ -3,6 +3,7 @@
 import { randomUUID } from 'node:crypto';
 import { raceCancellation, raceTimeout } from 'vs/base/common/async.js';
 import { CancellationTokenSource } from 'vs/base/common/cancellation.js';
+import { say } from '../words.mjs';
 import { exceptionInfo } from './exception-info.mjs';
 import { disassemble, readMemory } from './instructions.mjs';
 import { completionArgs, consoleItems, consoleTriggers } from './console.mjs';
@@ -97,14 +98,14 @@ export class Session {
 
   /** Why the debugger can't have this breakpoint, in the words of VS Code. */
   unsupported(point) {
-    const kind = 'Breakpoints of this type are not supported by the debugger';
+    const kind = say('Breakpoints of this type are not supported by the debugger');
     if (point.type === 'data') {
-      if (!this.supportsData) return 'Data breakpoints not supported by this debug type';
+      if (!this.supportsData) return say('Data breakpoints not supported by this debug type');
       if (point.logMessage || point.mode) return kind;
     }
-    if (point.type === 'instruction' && !this.supportsInstructions) return 'Instruction breakpoints not supported by this debug type';
+    if (point.type === 'instruction' && !this.supportsInstructions) return say('Instruction breakpoints not supported by this debug type');
     if (point.type === 'function') {
-      if (!this.supportsFunctions) return 'Function breakpoints not supported by this debug type';
+      if (!this.supportsFunctions) return say('Function breakpoints not supported by this debug type');
       // DAP FunctionBreakpoint has no logMessage or mode. Never turn such
       // an extension breakpoint into an unconditional stop.
       if (point.logMessage || point.mode) return kind;
@@ -507,7 +508,7 @@ export class Session {
     }
     const event = { text, description };
     const stop = { reason: typeof reason === 'string' ? reason.slice(0, 256) : 'Paused' };
-    stop.words = words(description)?.slice(0, 256) ?? (reason && stop.reason !== 'Paused' ? 'Paused on ' + stop.reason : 'Paused');
+    stop.words = words(description)?.slice(0, 256) ?? (reason && stop.reason !== 'Paused' ? say`Paused on ${stop.reason}` : say('Paused'));
     stop.byInstruction = reason === 'instruction breakpoint' ||
       (reason === 'step' && this.#granularities.get(threadId) === 'instruction');
     if (reason === 'exception') {
@@ -892,7 +893,7 @@ export class Session {
 
   /** The ID of some bytes stays the same while the program runs. */
   memoryInfo(address, bytes) {
-    if (!this.supportsDataBytes) return Promise.reject(new Error('Session does not support breakpoints with bytes'));
+    if (!this.supportsDataBytes) return Promise.reject(new Error(say('Session does not support breakpoints with bytes')));
     const key = address + '+' + bytes;
     let info = this.#memoryIds.get(key);
     if (!info) {

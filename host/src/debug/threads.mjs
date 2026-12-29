@@ -1,5 +1,7 @@
 // DAP thread IDs are scoped to the adapter. Keep event state separate
 // from directory lookups: a slow threads response must never undo a resume.
+import { say } from '../words.mjs';
+
 const MAX_THREADS = 1024;
 const valid = id => Number.isSafeInteger(id);
 
@@ -72,7 +74,7 @@ export class Threads {
 
   #pauseOthers() {
     for (const id of this.#names.keys()) {
-      if (!this.stops.has(id)) this.stops.set(id, { reason: 'Paused', words: 'Paused' });
+      if (!this.stops.has(id)) this.stops.set(id, { reason: 'Paused', words: say('Paused') });
     }
   }
 

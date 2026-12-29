@@ -1,5 +1,7 @@
 // Scripts for Node are debugged by an extension of this project. Someone can
 // install the one of VS Code instead, or turn both off.
+import { say } from './words.mjs';
+
 const id = 'ms-vscode.js-debug', own = 'gpui.javascript-debug';
 const others = [id, id + '-nightly'];
 // The same for the page that shows profiles.
@@ -11,7 +13,7 @@ export const needsScriptDebugger = command => command.startsWith('extension.js-d
 export function createScriptDebugger({ ask, execute }) {
   return async () => {
     const answer = await ask(1, 'Turn on the extension JavaScript Debugger to debug scripts.', {},
-      [{ title: 'Show Extension', isCloseAffordance: false, handle: 0 }]);
+      [{ title: say('Show Extension'), isCloseAffordance: false, handle: 0 }]);
     if (answer === 0) await execute('workbench.extensions.action.showExtensionsWithIds', [[own, id]]);
   };
 }

@@ -3,6 +3,7 @@
 // adapterData) in the host, sending only its display name and URI to GPUI.
 import { posix } from 'node:path';
 import { URI } from 'vs/base/common/uri.js';
+import { say } from '../words.mjs';
 import { loadedSources } from './loaded-sources.mjs';
 import { detectMode } from '../modes.mjs';
 import { fileUri, isCell, isSource, keyOf } from '../texts.mjs';
@@ -133,7 +134,7 @@ export function debugSources({ docs, send, request, extensions, folders, session
     const session = sessions.get(new URLSearchParams(URI.parse(uri).query).get('session'));
     const info = session?.console.source(uri);
     const fail = text => send({ type: 'message', level: 'warn', text });
-    if (!info || session.stopping) return fail('Unable to resolve the resource without a debug session');
+    if (!info || session.stopping) return fail(say('Unable to resolve the resource without a debug session'));
     const current = () => !session.stopping;
     try {
       const document = await load(session, info);

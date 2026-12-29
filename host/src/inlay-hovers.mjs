@@ -1,6 +1,7 @@
 import { isMacintosh } from 'vs/base/common/platform.js';
 import { MarkdownString } from 'vs/base/common/htmlContent.js';
 import { hoverPart } from './hovers.mjs';
+import { say } from './words.mjs';
 
 const text = value => typeof value === 'string' ? new MarkdownString().appendText(value) : value;
 
@@ -25,6 +26,6 @@ export async function hintHovers(hint, index, settings, more) {
     hoverPart([text(hint.tooltip)]), hoverPart([text(tooltip)]),
     ...location ? await more(location) : [],
     help && hoverPart([help]),
-    hint.textEdits?.length && hoverPart([{ value: 'Double-click to insert' }]),
+    hint.textEdits?.length && hoverPart([{ value: say('Double-click to insert') }]),
   ].filter(Boolean);
 }

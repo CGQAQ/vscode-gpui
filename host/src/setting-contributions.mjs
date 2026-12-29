@@ -1,5 +1,7 @@
 // Only bounded presentation metadata and schema defaults go to the Settings
 // editor. Current values come from the native reader for the selected scope.
+import { say } from './words.mjs';
+
 const groups = value => Array.isArray(value) ? value : value ? [value] : [];
 const scopes = new Set(['application', 'machine', 'window', 'resource', 'machine-overridable', 'language-overridable']);
 const types = new Set(['string', 'integer', 'number', 'boolean']);
@@ -23,8 +25,8 @@ const portable = pattern => {
   try { return !!new RegExp(pattern); } catch { return false; }
 };
 const formats = {
-  'color-hex': ['^#(?:[0-9A-Fa-f]{3,4}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$', 'Invalid color format. Use #RGB, #RGBA, #RRGGBB or #RRGGBBAA.'],
-  uri: ['^[^:/?#]+:', 'URI with a scheme is expected.'], 'uri-reference': ['.', 'URI expected.'],
+  'color-hex': ['^#(?:[0-9A-Fa-f]{3,4}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$', say('Invalid color format. Use #RGB, #RGBA, #RRGGBB or #RRGGBBAA.')],
+  uri: ['^[^:/?#]+:', say('URI with a scheme is expected.')], 'uri-reference': ['.', say('URI expected.')],
 };
 const numeric = ['minimum', 'maximum', 'exclusiveMinimum', 'exclusiveMaximum', 'multipleOf'];
 const count = n => n === undefined || (Number.isSafeInteger(n) && n >= 0 && n <= 2147483647);

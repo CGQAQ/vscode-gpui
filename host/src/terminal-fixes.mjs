@@ -1,6 +1,7 @@
 import { stripVTControlCharacters } from 'node:util';
 import { CancellationTokenSource } from 'vs/base/common/cancellation.js';
 import { URI } from 'vs/base/common/uri.js';
+import { say } from './words.mjs';
 
 // Retain just the ends of the stream. PTY data has logical newlines, not
 // the viewport wraps. Drop truncated edge rows instead of matching fragments.
@@ -85,7 +86,7 @@ function action(fix) {
     const uri = URI.revive(fix.uri);
     const target = URL.parse(uri.toString());
     if (uri.authority && target?.protocol === 'https:' && !target.username && !target.password) {
-      return { label: 'Open: ' + uri.toString(), uri };
+      return { label: say`Open: ${uri.toString()}`, uri };
     }
   }
   if (plain(fix?.id) && plain(fix.title)) return { label: fix.title, command: fix };
@@ -190,7 +191,7 @@ export function createTerminalFixes({ api, extensions, activate, execute, reques
         if (run) {
           const confirm = await request({ type: 'modalMessage', level: 'warn',
             text: 'Run this command from ' + job.selector.owner + ' in the terminal?',
-            detail: text, buttons: [{ label: 'Run', handle: 1, isCloseAffordance: false }] }, picker.token);
+            detail: text, buttons: [{ label: say('Run'), handle: 1, isCloseAffordance: false }] }, picker.token);
           if (!current() || !confirm.ok || confirm.value !== 1) return;
         }
         emit(term, 'quickFixInput', { session, text, run });

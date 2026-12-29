@@ -5,6 +5,7 @@ import { lstat, readFile, realpath } from 'node:fs/promises';
 import { extUriBiasedIgnorePathCase as paths } from 'vs/base/common/resources.js';
 import { fileGroups, fileParticipants } from './watchers.mjs';
 import { basename, dirname, sep } from 'node:path';
+import { say } from './words.mjs';
 import { containingFolder } from './workspace.mjs';
 import { decodeText, mostText } from './text-encoding.mjs';
 import { asOneStep, isInExplorer } from './whole-edits.mjs';
@@ -113,7 +114,7 @@ async function planResources(edits, { docs, versions, active, folders, editTrans
       const path = filePath(edit.resource);
       const file = await load(path, true);
       if (!file || file.directory || (edit.versionId != null && edit.versionId !== file.version)) return false;
-      if (metadata?.needsConfirmation) confirmations.add('Edit ' + path);
+      if (metadata?.needsConfirmation) confirmations.add(say`Edit ${path}`);
       if (!pending.has(path)) pending.set(path, []);
       pending.get(path).push(edit.textEdit);
       continue;
@@ -129,7 +130,7 @@ async function planResources(edits, { docs, versions, active, folders, editTrans
     if (from === to) continue;
     if (options.folder || (source?.directory && (!to || edit.copy))) throw new Elsewhere('Whole folders');
     if (!to) {
-      if (metadata?.needsConfirmation && !reviewed) confirmations.add('Delete ' + from);
+      if (metadata?.needsConfirmation && !reviewed) confirmations.add(say`Delete ${from}`);
       discard(from, source, options);
       continue;
     }
@@ -142,7 +143,7 @@ async function planResources(edits, { docs, versions, active, folders, editTrans
       if (source?.directory || target.directory) throw new Elsewhere('Whole folders');
       discard(to, target, {}, true);
     }
-    if (metadata?.needsConfirmation) confirmations.add(from ? 'Move ' + from + ' → ' + to : 'Create ' + to);
+    if (metadata?.needsConfirmation) confirmations.add(from ? 'Move ' + from + ' → ' + to : say`Create ${to}`);
     if (from && !edit.copy) {
       if (source.directory) {
         directories.add(to);
@@ -222,7 +223,7 @@ async function review(data, context) {
     { handle: 1, label: 'Apply Additional Edits', description: data.names },
     { handle: 3, label: 'Inspect Proposed Edits…', description: String(data.edits.length) },
   ];
-  if (always) items.push({ handle: 4, label: 'Always Apply Additional Edits', description: 'Do not ask me again' });
+  if (always) items.push({ handle: 4, label: 'Always Apply Additional Edits', description: say('Do not ask me again') });
   items.push({ handle: 0, label: 'Continue Without Edits' });
   items.push({ handle: 2, label: 'Cancel File Operation' });
   const touched = data.edits.map(edit => named(edit.resource ?? edit.newResource ?? edit.oldResource));
@@ -272,7 +273,7 @@ export async function confirmEdits(labels, request) {
   const label = labels.length === 1 ? labels[0] : `Make ${labels.length} changes`;
   const { ok, value } = await request({
     type: 'pick', title: 'Confirm Workspace Edit', placeholder: labels.join(' · '),
-    items: [{ handle: 0, label: 'Cancel' }, { handle: 1, label }],
+    items: [{ handle: 0, label: say('Cancel') }, { handle: 1, label }],
   });
   return ok && value === 1;
 }

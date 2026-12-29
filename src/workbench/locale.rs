@@ -14,6 +14,7 @@ mod parts;
 mod words;
 
 pub(crate) use parts::{Ask, Input, NativeMenu, Textarea, Tooltip, text_menu, translated};
+pub(super) use words::command;
 pub(crate) use words::{foreign, menu, phrase, say};
 
 pub(super) const CHOOSE: &str = "workbench.action.configureLocale";
@@ -22,12 +23,19 @@ pub(super) const CLEAR: &str = "workbench.action.clearLocalePreference";
 const FORCED: &str = "CODE_GPUI_LOCALE";
 const ENGLISH: &str = "en";
 
-/// The language that the texts have now.
-static CURRENT: Mutex<Option<String>> = Mutex::new(None);
+/// The language that the texts have now, and the file with them.
+static CURRENT: Mutex<Option<(String, PathBuf)>> = Mutex::new(None);
 
 pub(super) fn current() -> String {
     let current = CURRENT.lock().unwrap_or_else(|error| error.into_inner());
-    current.clone().unwrap_or_else(|| ENGLISH.to_owned())
+    let name = current.as_ref().map(|(name, _)| name.as_str());
+    name.unwrap_or(ENGLISH).to_owned()
+}
+
+/// The texts for an extension host. What it writes for people is in the same language.
+pub(crate) fn file() -> Option<PathBuf> {
+    let current = CURRENT.lock().unwrap_or_else(|error| error.into_inner());
+    current.as_ref().map(|(_, file)| file.clone())
 }
 
 /// The language that the user chose.
@@ -108,8 +116,8 @@ fn speak(locale: &str, packs: &[packs::Pack], cx: &mut App) -> anyhow::Result<()
         None => None,
     };
     words::speak(words);
-    let name = pack.map(|pack| pack.locale.clone());
-    *CURRENT.lock().unwrap_or_else(|error| error.into_inner()) = name;
+    let spoken = pack.map(|pack| (pack.locale.clone(), pack.file()));
+    *CURRENT.lock().unwrap_or_else(|error| error.into_inner()) = spoken;
     main_menu::publish(cx);
     Ok(())
 }

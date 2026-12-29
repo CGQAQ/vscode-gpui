@@ -1,11 +1,12 @@
 // Only the adapter can mint a data ID. Never turn a variable name into an ID,
 // or show a stale picker result to a later frame with the same references.
 import { randomUUID } from 'node:crypto';
+import { say } from '../words.mjs';
 
 const access = new Map([
-  ['write', 'Break on Value Change'],
-  ['read', 'Break on Value Read'],
-  ['readWrite', 'Break on Value Access'],
+  ['write', say('Break on Value Change')],
+  ['read', say('Break on Value Read')],
+  ['readWrite', say('Break on Value Access')],
 ]);
 
 /** Memory is named by its address, also for extensions. Each program has its own ID for it. */
@@ -45,7 +46,7 @@ export async function chooseDataPoint(session, event, request, send) {
     accessType = event.accessType;
   } else if (choices.length > 1) {
     const answer = await request({
-      type: 'pick', title: 'Data Breakpoint', placeholder: info.description || name,
+      type: 'pick', title: say('Data Breakpoint'), placeholder: info.description || name,
       items: choices.map((type, handle) => ({ label: access.get(type), handle })),
     }, session.dataToken);
     if (!answer.ok || !Number.isInteger(answer.value) || !choices[answer.value]) return;
@@ -65,13 +66,13 @@ export async function memoryDataPoint(session, { address, bytes }, request, send
     info = await session.memoryInfo(address, bytes);
     if (!info?.dataId) throw new Error(info?.description || 'The debugger cannot watch this memory');
   } catch (error) {
-    send({ type: 'message', level: 'error', text: 'Failed to set data breakpoint at ' + address + ': ' + error.message });
+    send({ type: 'message', level: 'error', text: say`Failed to set data breakpoint at ${address}: ${error.message}` });
     return;
   }
   const choices = [...new Set(info.accessTypes)].filter(type => access.has(type));
   let accessType = choices[0] ?? 'write';
   if (choices.length > 1) {
-    const { ok, value } = await request({ type: 'pick', title: 'Data Breakpoint', placeholder: 'Select the access type to monitor',
+    const { ok, value } = await request({ type: 'pick', title: say('Data Breakpoint'), placeholder: say('Select the access type to monitor'),
       items: choices.map((label, handle) => ({ label, description: access.get(label), handle })) });
     if (!ok || !choices[value]) return;
     accessType = choices[value];

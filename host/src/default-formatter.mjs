@@ -3,6 +3,7 @@ import { ConfigurationTarget } from 'vs/platform/configuration/common/configurat
 import { languageName } from './modes.mjs';
 import { fileUri, keyOf } from './texts.mjs';
 import { documentSettings } from './settings.mjs';
+import { say } from './words.mjs';
 import { containingFolder } from './workspace.mjs';
 
 const KEY = 'editor.defaultFormatter';
@@ -24,13 +25,13 @@ export function createDefaultFormatter({ extensions, configuration, update, requ
       if (index >= 0) return { index };
       const extension = extensions.find(item => same(item.identifier.value, id));
       const name = extension && (extension.displayName || extension.name);
-      if (!extension) return { problem: `Extension '${id}' is configured as formatter but not available. Select a different default formatter to continue.` };
+      if (!extension) return { problem: say`Extension '${id}' is configured as formatter but not available. Select a different default formatter to continue.` };
       return { problem: part
-        ? `Extension '${name}' is configured as formatter but it can only format '${languageName(doc.languageId)}'-files as a whole, not selections or parts of it.`
-        : `Extension '${name}' is configured as formatter but it cannot format '${languageName(doc.languageId)}'-files` };
+        ? say`Extension '${name}' is configured as formatter but it can only format '${languageName(doc.languageId)}'-files as a whole, not selections or parts of it.`
+        : say`Extension '${name}' is configured as formatter but it cannot format '${languageName(doc.languageId)}'-files` };
     }
     if (formatters.length === 1) return { index: 0 };
-    return { problem: `There are multiple formatters for '${languageName(doc.languageId)}' files. One of them should be configured as default formatter.` };
+    return { problem: say`There are multiple formatters for '${languageName(doc.languageId)}' files. One of them should be configured as default formatter.` };
   }
 
   async function pick(placeholder, items, active) {
@@ -52,7 +53,7 @@ export function createDefaultFormatter({ extensions, configuration, update, requ
 
   async function choose(doc, formatters) {
     const items = formatters.map(({ owner, label }, handle) => ({ handle, label: label || owner, description: owner }));
-    const index = await pick(`Select a default formatter for '${languageName(doc.languageId)}' files`, items);
+    const index = await pick(say`Select a default formatter for '${languageName(doc.languageId)}' files`, items);
     if (index === undefined) return;
     await save(doc, formatters[index].owner);
     return index;
@@ -65,7 +66,7 @@ export function createDefaultFormatter({ extensions, configuration, update, requ
       const { index, problem } = analyze(doc, formatters, part);
       if (problem === undefined) return index;
       const buttons = [{ handle: 0, title: '&&Configure...' }];
-      if (await confirm('info', 'Configure Default Formatter', problem, buttons) !== 0) return;
+      if (await confirm('info', say('Configure Default Formatter'), problem, buttons) !== 0) return;
       return choose(doc, formatters);
     },
     async selectOnce(doc, formatters) {
@@ -74,7 +75,7 @@ export function createDefaultFormatter({ extensions, configuration, update, requ
         handle, label: label || owner, ...(same(owner, id) && { description: '(default)' }),
       }));
       const last = formatters.length;
-      const index = await pick('Select a formatter', [...items, { handle: last, label: 'Configure Default Formatter...' }],
+      const index = await pick(say('Select a formatter'), [...items, { handle: last, label: say('Configure Default Formatter...') }],
         items.findIndex(item => item.description));
       if (index !== last) return index;
       await choose(doc, formatters);

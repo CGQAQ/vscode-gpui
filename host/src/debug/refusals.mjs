@@ -1,6 +1,7 @@
 // Why debugging did not start. Code - OSS tells it in a dialog, with buttons
 // for what may help, and the start is over without an error.
 import { formatPII } from 'vs/workbench/contrib/debug/common/debugUtils.js';
+import { say } from '../words.mjs';
 
 /** Debugging can't start, and only the user can change that. */
 export class Refusal extends Error {
@@ -19,8 +20,8 @@ export class Refusal extends Error {
 /** The answer of an adapter that could not do something. */
 export function failureOf({ command, message, body }) {
   const { format, variables, url, urlLabel, showUser } = body?.error ?? {};
-  const text = typeof format === 'string' && format ? formatPII(format, false, variables) : message || command + ' failed';
-  const link = typeof url === 'string' && url ? { url, title: urlLabel || 'More Info' } : undefined;
+  const text = typeof format === 'string' && format ? formatPII(format, false, variables) : message || say`${command} failed`;
+  const link = typeof url === 'string' && url ? { url, title: urlLabel || say('More Info') } : undefined;
   return Object.assign(new Error(text), { showUser, link });
 }
 
@@ -29,7 +30,7 @@ export function refusals({ ask, execute, openLink }) {
   async function tell({ message, missing, link, isListed, after }) {
     const buttons = [];
     if (missing) {
-      buttons.push({ title: `Install ${missing} Extension`, run: () => execute('debug.installAdditionalDebuggers', [missing]) });
+      buttons.push({ title: say`Install ${missing} Extension`, run: () => execute('debug.installAdditionalDebuggers', [missing]) });
     }
     if (link) buttons.push({ title: link.title, run: () => openLink(link.url) });
     // A command of the adapter helps better than the file.

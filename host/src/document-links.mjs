@@ -6,6 +6,7 @@ import { computeLinks } from 'vs/editor/common/languages/linkComputer.js';
 import { EditPositions } from './text-edits.mjs';
 import { documentSettings } from './settings.mjs';
 import { resourceOf } from './texts.mjs';
+import { say } from './words.mjs';
 
 // Merge providers in selector priority order. An extension's link replaces
 // automatic detection even when only part of their ranges overlaps.
@@ -174,7 +175,7 @@ export function createDocumentLinks({ ext, docs, activate, providers, configurat
       && !(position.lineNumber === range.endLineNumber && position.column === range.endColumn));
     if (!entry) return;
     const shortcut = process.platform === 'darwin' ? 'Cmd+click' : 'Ctrl+click';
-    const label = clean(entry.link.tooltip) || 'Follow link';
+    const label = clean(entry.link.tooltip) || say('Follow link');
     const uri = clean(target(entry.link.url)?.toString(true));
     // Show extension text literally, never as a navigable Markdown command.
     const text = (label + ' (' + shortcut + ')' + (uri ? ' · ' + uri : '')).replace(/[\\\x60*_[\]()<>!#|]/g, '\\$&');

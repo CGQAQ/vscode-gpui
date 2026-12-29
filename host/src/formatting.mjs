@@ -5,6 +5,7 @@ import { EditPositions, withinText } from './text-edits.mjs';
 import { documentSettings } from './settings.mjs';
 import { createDefaultFormatter } from './default-formatter.mjs';
 import { resourceOf } from './texts.mjs';
+import { say } from './words.mjs';
 
 const documentCommand = '_executeFormatDocumentProvider';
 const rangeCommand = '_executeFormatRangeProvider';
@@ -101,9 +102,9 @@ export function createFormatting({ ext, docs, active, activate, providers, edit,
     const handles = doc ? ordered(doc, false) : [];
     const { problem } = handles.length ? defaults.analyze(doc, handles.map(describe)) : {};
     if (problem) languageStatus.$setLanguageStatus(conflict, {
-      id: 'formatter.conflict', name: 'Formatter Conflicts', source: '', severity: 3, label: 'Formatting', detail: problem,
+      id: 'formatter.conflict', name: say('Formatter Conflicts'), source: '', severity: 3, label: say('Formatting'), detail: problem,
       selector: [{ language: doc.languageId, pattern: resourceOf(doc.path).fsPath }],
-      command: { id: configure, title: 'Configure...', arguments: [doc.path] },
+      command: { id: configure, title: say('Configure...'), arguments: [doc.path] },
     });
     else languageStatus.$removeLanguageStatus(conflict);
   }
@@ -216,8 +217,8 @@ export function createFormatting({ ext, docs, active, activate, providers, edit,
   }
 
   async function offer(doc) {
-    const buttons = [{ handle: 0, title: '&&Install Formatter...' }];
-    const text = `There is no formatter for '${doc.languageId}' files installed.`;
+    const buttons = [{ handle: 0, title: say('&&Install Formatter...') }];
+    const text = say`There is no formatter for '${doc.languageId}' files installed.`;
     if (await confirm('info', text, undefined, buttons) !== 0) return;
     send({ type: 'searchExtensions', query: 'category:formatters ' + doc.languageId });
   }

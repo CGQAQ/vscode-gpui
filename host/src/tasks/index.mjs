@@ -1,3 +1,4 @@
+import { say } from '../words.mjs';
 import { slowTask, startsAnyway, startsUntold, untold } from './before-debug.mjs';
 import { askForMatcher, asksForMatcher, saving } from './before-run.mjs';
 import { fileUri, keyOf } from '../texts.mjs';
@@ -34,11 +35,11 @@ const PATIENCE = 5000;
 const NEVER = 'task.problemMatchers.neverPrompt';
 const MATCHER_HELP = 'https://code.visualstudio.com/docs/editor/tasks#_defining-a-problem-matcher';
 const CONFIGURE = 'workbench.action.tasks.configureTaskRunner';
-const RUN = 'Select the task to run';
+const RUN = say('Select the task to run');
 /** What the lists of the groups say, and what they offer without a task. */
 const groupTexts = {
-  build: ['Select the build task to run', 'No build task to run found. Configure Build Task...', 'workbench.action.tasks.configureDefaultBuildTask'],
-  test: ['Select the test task to run', 'No test task to run found. Configure Tasks...', 'workbench.action.tasks.configureDefaultTestTask'],
+  build: [say('Select the build task to run'), say('No build task to run found. Configure Build Task...'), 'workbench.action.tasks.configureDefaultBuildTask'],
+  test: [say('Select the test task to run'), say('No test task to run found. Configure Tasks...'), 'workbench.action.tasks.configureDefaultTestTask'],
 };
 const fingerprint = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 
@@ -87,10 +88,10 @@ export function createTasks({ ext, menus, activate, resolveInputs, workspace, te
   let disconnected = false;
 
   /** The tasks of the files as they are written there, without a start of an extension. */
-  async function configuredTasks(say = warn) {
+  async function configuredTasks(tell = warn) {
     await systems.ready();
     const jsonSupported = await systems.jsonSupported();
-    const tasks = (await workspaceTasks(workspace, say, systems, userFile, computer, files))
+    const tasks = (await workspaceTasks(workspace, tell, systems, userFile, computer, files))
       .filter(task => enabled(task.definition.type) && (jsonSupported || !task.execution));
     return tasks.filter(task => {
       if (!task.execution && !task.compound) task.definition = definitions.complete(task.definition);
@@ -98,11 +99,11 @@ export function createTasks({ ext, menus, activate, resolveInputs, workspace, te
     });
   }
 
-  async function fetchTasks(filter, includeHidden = false, say) {
+  async function fetchTasks(filter, includeHidden = false, tell) {
     const started = generation;
     const include = type => !filter?.type || type === filter.type;
     const isNamed = task => !!filter?.type && task.source.label === filter.type;
-    let configured = await configuredTasks(say);
+    let configured = await configuredTasks(tell);
     const needed = configured.some(t => t.dependencies && include(t.definition.type)) ? () => true : include;
     configured = configured.filter(t => needed(t.definition.type));
     const types = new Set(['*', ...configured.map(t => t.definition.type)]);
@@ -368,7 +369,7 @@ export function createTasks({ ext, menus, activate, resolveInputs, workspace, te
   /** What the lists say beside a task: where it comes from, if that isn't clear. */
   function describe(task) {
     const { scope } = task.source;
-    if (task[place] && scope === TaskScope.Global) return 'User';
+    if (task[place] && scope === TaskScope.Global) return say('User');
     if (task[place] && scope === TaskScope.Workspace) return basename(workspace.configuration.path);
     if (multi()) return taskFolder(task, workspace)?.name;
   }
@@ -386,9 +387,8 @@ export function createTasks({ ext, menus, activate, resolveInputs, workspace, te
     kinds: () => detects() ? [...definitions.kinds.keys()].filter(enabled) : [],
     configure: row => dispatch(configureRow(row)),
     async enable(kind) {
-      const answer = await ui.modalMessage('warn', `Task detection for ${kind} tasks causes files in any workspace you open to be run as code. `
-        + `Enabling ${kind} task detection is a user setting and will apply to any workspace you open. \n\n Do you want to enable ${kind} task detection for all workspaces?`,
-        undefined, [{ handle: 0, title: '&&Yes' }, { handle: 1, title: 'No', isCloseAffordance: true }]);
+      const answer = await ui.modalMessage('warn', say`Task detection for ${kind} tasks causes files in any workspace you open to be run as code. Enabling ${kind} task detection is a user setting and will apply to any workspace you open. \n\n Do you want to enable ${kind} task detection for all workspaces?`,
+        undefined, [{ handle: 0, title: '&&Yes' }, { handle: 1, title: say('No'), isCloseAffordance: true }]);
       if (answer !== 0) return false;
       await saveSetting(kind + '.autoDetect', 'on');
       await new Promise(resolve => setTimeout(resolve, 100));
@@ -400,11 +400,11 @@ export function createTasks({ ext, menus, activate, resolveInputs, workspace, te
   async function resolve({ task, trace: known }) {
     const wanted = known ?? trace(task, labelOf(task)), at = task?.[place];
     // The list has already told what is wrong with the files.
-    const say = error => warn(Object.assign(error, { quiet: true }));
-    const candidates = (await fetchTasks({ type: wanted.type }, true, say)).filter(other => isSame(wanted, trace(other, labelOf(other))));
+    const tell = error => warn(Object.assign(error, { quiet: true }));
+    const candidates = (await fetchTasks({ type: wanted.type }, true, tell)).filter(other => isSame(wanted, trace(other, labelOf(other))));
     const spot = at => at && [at.path, at.list, at.index];
     const found = candidates.find(other => isDeepStrictEqual(spot(other[place]), spot(at))) ?? candidates[0];
-    if (!found) throw new Error(`There is no task provider registered for tasks of type "${wanted.type}".`);
+    if (!found) throw new Error(say`There is no task provider registered for tasks of type "${wanted.type}".`);
     return found;
   }
 
@@ -449,11 +449,11 @@ export function createTasks({ ext, menus, activate, resolveInputs, workspace, te
     if (builds.length) {
       const defaults = defaultTasks(builds, undefined, workspace, computer);
       if (defaults.length === 1) return defaults[0];
-      const placeholder = 'Select the build task (there is no default build task defined)';
+      const placeholder = say('Select the build task (there is no default build task defined)');
       return (await picker.pickFrom(defaults.length ? defaults : builds, { placeholder }))?.task;
     }
     const task = matchTask(candidates, ref);
-    if (!task) throw new Error(typeof ref === 'string' ? `Could not find the task '${ref}'.` : 'Could not find the specified task.');
+    if (!task) throw new Error(typeof ref === 'string' ? say`Could not find the task '${ref}'.` : say('Could not find the specified task.'));
     return task;
   }
 
@@ -533,7 +533,7 @@ export function createTasks({ ext, menus, activate, resolveInputs, workspace, te
       return;
     }
     if (matches.length === 1) return matches[0];
-    const title = restart ? 'Restart Running Task' : action === 'show' ? 'Show Running Tasks' : 'Terminate Task';
+    const title = restart ? say('Restart Running Task') : action === 'show' ? say('Show Running Tasks') : say('Terminate Task');
     const selection = await request({
       type: 'pick', title, placeholder: 'Select a running task',
       items: matches.map(({ execution: { task }, phase }, index) => ({
@@ -702,7 +702,7 @@ export function createTasks({ ext, menus, activate, resolveInputs, workspace, te
 
   async function choose(group, filter) {
     const start = generation, isStale = () => disconnected || generation !== start;
-    const [placeholder, label, configures] = groupTexts[group] ?? [RUN, 'Configure a Task', CONFIGURE];
+    const [placeholder, label, configures] = groupTexts[group] ?? [RUN, say('Configure a Task'), CONFIGURE];
     const fallback = { label, task: null, icon: group ? undefined : { id: 'plus' } };
     let available;
     if (!await systems.ready()) return send({ type: 'message', level: 'warn', text: 'Tasks need an extension host on the other computer, and none runs there.' });

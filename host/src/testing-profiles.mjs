@@ -1,11 +1,12 @@
 import { TestRunProfileBitset as Group } from 'vs/workbench/contrib/testing/common/testTypes.js';
+import { say } from './words.mjs';
 
 export const testingProfileCommands = [
-  { id: 'testing.configureProfile', title: 'Test: Configure Test Profiles' },
-  { id: 'testing.selectDefaultTestProfiles', title: 'Test: Select Default Profile' },
+  { id: 'testing.configureProfile', title: say('Test: Configure Test Profiles') },
+  { id: 'testing.selectDefaultTestProfiles', title: say('Test: Select Default Profile') },
 ];
 
-export const groupNames = new Map([[Group.Run, 'Run'], [Group.Debug, 'Debug'], [Group.Coverage, 'Coverage']]);
+export const groupNames = new Map([[Group.Run, say('Run')], [Group.Debug, say('Debug')], [Group.Coverage, say('Coverage')]]);
 const key = 'workbench/testingPreferredProfiles2';
 const identity = profile => JSON.stringify([profile.controllerId, profile.profileId]);
 export const byDefault = (a, b) => Number(b.isDefault) - Number(a.isDefault) || a.label.localeCompare(b.label);
@@ -69,7 +70,7 @@ export function testingProfiles({ api, controllers, storage, dispatch, request, 
   }
 
   async function pick(configure, group) {
-    const title = configure ? 'Configure Test Profiles' : 'Select Default Profile';
+    const title = configure ? say('Configure Test Profiles') : say('Select Default Profile');
     if (!configure && group === undefined) {
       const items = [...groupNames].filter(([g]) => all().some(p => p.group === g))
         .map(([handle, label]) => ({ handle, label }));

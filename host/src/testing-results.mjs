@@ -5,6 +5,7 @@ import { stripIcons } from 'vs/base/common/iconLabels.js';
 import { URI } from 'vs/base/common/uri.js';
 import { TestId } from 'vs/workbench/contrib/testing/common/testId.js';
 import { fileKey } from './texts.mjs';
+import { say } from './words.mjs';
 import { TestResultState as State, testResultStateToContextValues as names } from 'vs/workbench/contrib/testing/common/testTypes.js';
 
 const KEEP = 32;
@@ -74,7 +75,7 @@ export function resultFeed({ send, runnable, menus }) {
       id, order, name: result.name, running: result.completedAt === undefined,
       continuous: !!options.continuous, quiet: options.preserveFocus === true,
       tasks: result.tasks.map(({ id, name, ctrlId, running }) =>
-        ({ name: name || 'Unnamed Task', controller: ctrlId, running, coverage: covered.has(id) })),
+        ({ name: name || say('Unnamed Task'), controller: ctrlId, running, coverage: covered.has(id) })),
       tests: [...tests].flatMap(([testId, messages]) => {
         const entry = result.getStateById(testId);
         if (!entry) return [];

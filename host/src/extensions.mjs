@@ -29,6 +29,7 @@ import { addRemoteExplorer, mayHaveViews, remoteCommands, remoteHelp, remoteView
 import { welcomeContents } from './views-welcome.mjs';
 import { consoleForward, environment, isDeveloped } from './development.mjs';
 import { walkthroughs } from './walkthroughs.mjs';
+import { say } from './words.mjs';
 import { hasWorkspace, workspaceLayout } from './workspace.mjs';
 import { choose } from './remote/choice.mjs';
 import { GIT, runsGit } from './remote/git.mjs';
@@ -224,7 +225,7 @@ async function loadExtension(root, language, packs) {
         size: containers.has(container) && view.initialSize > 0 ? Number(view.initialSize) : undefined,
         help: help(view),
         ...remoteView(container, view) });
-      if (!commands.some(entry => entry.id === command)) commands.push({ id: command, title: 'Show ' + title });
+      if (!commands.some(entry => entry.id === command)) commands.push({ id: command, title: say`Show ${title}` });
     }
   }
   const description = {

@@ -4,6 +4,7 @@ import { relativePath } from 'vs/base/common/resources.js';
 import { URI } from 'vs/base/common/uri.js';
 import { codicon } from './extensions.mjs';
 import { isAnyFile, keyOf } from './texts.mjs';
+import { say } from './words.mjs';
 import { containingFolder } from './workspace.mjs';
 
 const plain = text => text?.replace(/\r\n?/g, '\n');
@@ -79,8 +80,8 @@ export function createRefactorPreview({ docs, virtual, folders, readText, exists
     for (const { uri, text } of sources.values()) if (await read(uri) !== text) changed.push(name(uri));
     if (changed.length) {
       const text = changed.length === 1
-        ? `Cannot apply refactoring because '${changed[0]}' has changed in the meantime.`
-        : `Cannot apply refactoring because ${changed.length} other files have changed in the meantime.`;
+        ? say`Cannot apply refactoring because '${changed[0]}' has changed in the meantime.`
+        : say`Cannot apply refactoring because ${changed.length} other files have changed in the meantime.`;
       send({ type: 'message', level: 'warn', text });
       return;
     }

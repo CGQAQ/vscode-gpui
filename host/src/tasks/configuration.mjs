@@ -10,6 +10,7 @@ import { TaskScope } from 'vs/workbench/api/common/extHostTypes.js';
 import { parse as parseTasks, TaskConfigSource } from 'vs/workbench/contrib/tasks/common/taskConfiguration.js';
 import { RunOnOptions, RuntimeType, TaskGroup } from 'vs/workbench/contrib/tasks/common/tasks.js';
 import { fileKey, fileUri, keyOf } from '../texts.mjs';
+import { say } from '../words.mjs';
 import { folderAround, here, isLocal, tasksOf } from './computer.mjs';
 import { place } from './customize.mjs';
 import { configured } from './definitions.mjs';
@@ -54,7 +55,7 @@ export async function workspaceTasks(workspace, warn, systems, userFile, compute
   }));
   const file = workspace.configuration && fileKey(workspace.configuration);
   if (file) sources.push({ path: file, label: basename(workspace.configuration.path), scope: TaskScope.Workspace, folder: null });
-  if (userFile) sources.push({ path: userFile, label: 'User', scope: TaskScope.Global, folder: null });
+  if (userFile) sources.push({ path: userFile, label: say('User'), scope: TaskScope.Global, folder: null });
   const tasks = [];
   for (const { path, folder, ...source } of sources) {
     const shown = path === userFile ? path : computer.fileOf(path) ?? path;
@@ -167,14 +168,14 @@ export const programPaths = { execPath: program, execInstallFolder: program && d
 export function unresolved(key, file, several) {
   const variable = '${' + key + '}';
   if (/^(relativeFile(Dirname)?|file(WorkspaceFolder(Basename)?|Dirname(Basename)?|Extname|Basename(NoExtension)?)?)$/.test(key)) {
-    if (!file) throw new Error(`Variable ${variable} can not be resolved. Please open an editor.`);
-    if (key.startsWith('fileWorkspaceFolder')) throw new Error(`Variable ${variable}: can not find workspace folder of '${basename(file)}'.`);
+    if (!file) throw new Error(say`Variable ${variable} can not be resolved. Please open an editor.`);
+    if (key.startsWith('fileWorkspaceFolder')) throw new Error(say`Variable ${variable}: can not find workspace folder of '${basename(file)}'.`);
   }
   if (/^(workspaceFolder|workspaceRoot|workspaceFolderBasename|workspaceRootFolderName|cwd|relativeFile(Dirname)?)$/.test(key)) {
     throw new Error(`Variable ${key} can not be resolved${several
       ? " in a multi folder workspace. Scope this variable using ':' and a workspace folder name." : '. Please open a folder.'}`);
   }
-  if (key === 'env:') throw new Error(`Variable ${variable} can not be resolved because no environment variable name is given.`);
+  if (key === 'env:') throw new Error(say`Variable ${variable} can not be resolved because no environment variable name is given.`);
   return variable;
 }
 
@@ -279,7 +280,7 @@ export function plan(task, layout, file, inputs, shell, shown, computer = here) 
     const usual = far ? undefined : platform === 'win32' ? 'powershell.exe' : process.env.SHELL || '/bin/sh';
     executable = sub(options.executable || own.path || usual);
     const kind = shellName(executable, computer.paths), powershell = ['powershell', 'pwsh'].includes(kind), prompt = kind === 'cmd';
-    if (prompt && /^[\\/]{2}[^\\/]/.test(cwd)) throw new Error("Can't execute a shell command on an UNC drive using cmd.exe.");
+    if (prompt && /^[\\/]{2}[^\\/]/.test(cwd)) throw new Error(say("Can't execute a shell command on an UNC drive using cmd.exe."));
     const first = own.path ? own.args ?? [] : powershell ? ['-NoProfile', '-NonInteractive'] : [];
     const line = commandLine(execution, sub, executable, options.shell?.quoting ?? options.shellQuoting, computer);
     if (!line.trim()) throw new Error('The task command is empty');

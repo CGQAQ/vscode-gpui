@@ -1,12 +1,13 @@
 // "Help and feedback" in Remote Explorer: pages and guides of extensions.
 import { URI } from 'vs/base/common/uri.js';
+import { say } from '../words.mjs';
 import { ownAuthority, ownScheme } from './authorities.mjs';
 import { HELP } from './explorer.mjs';
 
 const OPEN = '~remote.help.open';
 const rows = new Map([
-  ['getStarted', ['Get Started', 'star']], ['documentation', ['Read Documentation', 'book']],
-  ['issues', ['Review Issues', 'issues']], ['reportIssue', ['Report Issue', 'comment']],
+  ['getStarted', [say('Get Started'), 'star']], ['documentation', [say('Read Documentation'), 'book']],
+  ['issues', [say('Review Issues'), 'issues']], ['reportIssue', [say('Report Issue'), 'comment']],
 ]);
 
 /** Whether one of the kinds that are shown is the window's own. */
@@ -57,7 +58,7 @@ export function createRemoteHelp({ trees, help, guides, kinds, choose, open, run
     }));
     const useful = items.filter(({ description }) => kind === 'reportIssue' || description);
     if (!useful.length) return;
-    const answer = await choose({ placeholder: 'Select url to open', items: useful });
+    const answer = await choose({ placeholder: say('Select url to open'), items: useful });
     if (answer?.chosen?.[0]) return show(answer.chosen[0].entry, kind);
   }
 

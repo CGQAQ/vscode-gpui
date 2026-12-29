@@ -8,6 +8,8 @@ import { source } from './code-oss.mjs';
 
 const app = join(import.meta.dirname, '../src');
 export const target = join(app, 'workbench/locale/words.json');
+const host = join(import.meta.dirname, 'src');
+export const hostTarget = join(host, 'words.json');
 
 /** As both write a text: without marks for keys, and with three dots. */
 export const plain = text => text.replace(/\(&&\w\)|&&(?=.)/g, '').replaceAll('…', '...');
@@ -54,6 +56,27 @@ export function quoted(text) {
       code ? String.fromCodePoint(parseInt(code, 16)) : { n: '\n', t: '\t', r: '\r', 0: '\0' }[letter] ?? letter));
 }
 
+/** The texts of the extension host: say('Deny') and say`Manage '${name}'`. */
+export function said(text) {
+  const found = [];
+  const tree = typescript.createSourceFile('a.mjs', text, typescript.ScriptTarget.Latest, false);
+  const visit = node => {
+    if (typescript.isCallExpression(node) && node.expression.text === 'say') {
+      const [first] = node.arguments;
+      if (first && typescript.isStringLiteralLike(first)) found.push(first.text);
+    } else if (typescript.isTaggedTemplateExpression(node) && node.tag.text === 'say') {
+      const { head, templateSpans: spans } = node.template;
+      if (head) found.push(head.text + spans.map(({ literal }, at) => '{' + at + '}' + literal.text).join(''));
+    }
+    typescript.forEachChild(node, visit);
+  };
+  visit(tree);
+  return found;
+}
+
+/** Commands of the host, such as `Accounts: Manage Accounts`. The window lists them. */
+export const commands = text => [...text.matchAll(/'([A-Z][a-z]+: [A-Z][^'\n]+)'/g)].map(([, title]) => title);
+
 /** The titles in `menus/table.txt`. */
 export const titled = table => [...table.matchAll(/^[^#|\n]*\|[^|\n]*\|([^|\n]*)/gm)].map(([, title]) => title.trim());
 
@@ -78,13 +101,14 @@ export function match(texts, known) {
     return false;
   };
   for (const text of texts.map(plain)) {
-    if (add(text)) continue;
+    if (add(text) || add(text.replaceAll('Code GPUI', '{0}'))) continue;
     const at = text.indexOf(': ');
     if (at > 0 && add(text.slice(at + 2))) add(text.slice(0, at));
   }
   return new Map([...words].sort(([a], [b]) => a < b ? -1 : 1));
 }
 
+/** The names in Code OSS for the texts of the window and for those of the host. */
 export function read(folder) {
   const known = new Map();
   for (const path of files(folder, path => path.endsWith('.ts') && !/[\\/]test[\\/]/.test(path))) {
@@ -99,10 +123,11 @@ export function read(folder) {
     }
   }
   const smoke = /[\\/]workbench[\\/]smoke(?:[\\/]|\.rs$)/;
+  const own = files(host, path => path.endsWith('.mjs')).map(path => readFileSync(path, 'utf8'));
   const texts = files(app, path => path.endsWith('.rs') && !smoke.test(path))
     .flatMap(path => quoted(readFileSync(path, 'utf8')))
-    .concat(titled(readFileSync(join(app, 'workbench/menus/table.txt'), 'utf8')));
-  return match(texts, known);
+    .concat(titled(readFileSync(join(app, 'workbench/menus/table.txt'), 'utf8')), own.flatMap(commands));
+  return { window: match(texts, known), host: match(own.flatMap(said), known) };
 }
 
 /** One line for each text, so that changes are easy to read. */
@@ -122,6 +147,7 @@ export function written(words) {
 if (process.argv[1] === import.meta.filename) {
   // `npm run build` has unpacked the sources.
   const words = read(join(import.meta.dirname, source, 'src/vs'));
-  writeFileSync(target, written(words));
-  console.log(words.size + ' texts');
+  writeFileSync(target, written(words.window));
+  writeFileSync(hostTarget, written(words.host));
+  console.log(words.window.size + ' texts of the window, ' + words.host.size + ' of the extension host');
 }

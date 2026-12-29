@@ -1,11 +1,12 @@
 // The window shows the rows of Git itself. Menus of extensions for them get
 // what the resources of VS Code's own Git extension say about a file.
 import { URI } from 'vs/base/common/uri.js';
+import { say } from './words.mjs';
 
 // By the numbers that the window has for them.
 export const groups = [
-  { id: 'index', label: 'Staged Changes', type: 1 }, { id: 'workingTree', label: 'Changes', type: 2 },
-  { id: 'merge', label: 'Merge Changes', type: 0 }, { id: 'untracked', label: 'Untracked Changes', type: 3 },
+  { id: 'index', label: 'Staged Changes', type: 1 }, { id: 'workingTree', label: say('Changes'), type: 2 },
+  { id: 'merge', label: say('Merge Changes'), type: 0 }, { id: 'untracked', label: 'Untracked Changes', type: 3 },
 ];
 const staged = { M: 0, A: 1, D: 2, R: 3, C: 4, T: 11 };
 const others = { M: 5, D: 6, U: 7, A: 9, R: 10, T: 11, AU: 12, UA: 13, DU: 14, UD: 15, AA: 16, DD: 17, UU: 18 };

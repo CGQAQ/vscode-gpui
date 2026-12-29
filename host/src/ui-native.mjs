@@ -2,6 +2,7 @@
 // APIs. Keep OS interaction on the native side of the workbench pipe.
 import { isAbsolute } from 'node:path';
 import { providerDialog } from './provider-dialog.mjs';
+import { say } from './words.mjs';
 import { URI } from 'vs/base/common/uri.js';
 import { mnemonicButtonLabel } from 'vs/base/common/labels.js';
 
@@ -84,7 +85,7 @@ export function createNativeUI({ ext, request, send, open, files }) {
     if (start && start.scheme !== 'file') {
       const chosen = await providerDialog({
         files: files(), open, tell: text => send({ type: 'message', level: 'info', text }),
-        confirm: async text => await modalMessage('warn', text, undefined, [{ handle: 0, title: 'Yes' }]) === 0,
+        confirm: async text => await modalMessage('warn', text, undefined, [{ handle: 0, title: say('Yes') }]) === 0,
       }, { start, save, wantFiles: event.files, wantFolders: directories, many: event.multiple, title: event.title,
         label: event.label, types });
       return save ? chosen?.[0] : chosen;
@@ -108,8 +109,8 @@ export function createNativeUI({ ext, request, send, open, files }) {
     async copyShare(text, link, token) {
       const { ok } = await writeClipboard(text, token);
       if (!ok || token.isCancellationRequested) return false;
-      const buttons = link ? [{ handle: 0, title: 'Open Link' }] : [];
-      return await modalMessage('info', link ? 'Copied link to clipboard!' : 'Copied text to clipboard!',
+      const buttons = link ? [{ handle: 0, title: say('Open Link') }] : [];
+      return await modalMessage('info', link ? say('Copied link to clipboard!') : say('Copied text to clipboard!'),
         text, buttons, token) === 0;
     },
     async readForPaste(plain) {

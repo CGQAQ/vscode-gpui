@@ -1,5 +1,13 @@
 # Milestones
 
+## 0.869.0
+
+With a [language pack](docs/display-language.md), more of the app is in your language.
+
+- Lists and boxes ask in your language, for example when you run a task, choose a debugger, a formatter or a kernel, insert a snippet or forward a port. So do the questions about accounts and extensions, and most messages of debugging, tests and tasks. Until now everything that comes from the extension host was in English.
+- Commands of the host have translated names in the Command Palette. You can still find them by their English names.
+- Texts with the name of the app are translated too, such as **About Code GPUI** and **Quit Code GPUI**.
+
 ## 0.868.0
 
 You see when [an extension works on what you paste](docs/copying.md#paste-in-another-way), and don't have to wait for it.

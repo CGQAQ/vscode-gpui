@@ -1,6 +1,8 @@
 // `runCommands` for extensions and links. A key runs its list in the window.
-const wrong = "'runCommands' has received an argument with incorrect type. Please, review the argument passed to the command.";
-const empty = "'runCommands' has not received commands to run. Did you forget to pass commands in the 'runCommands' argument?";
+import { say } from './words.mjs';
+
+const wrong = say("'runCommands' has received an argument with incorrect type. Please, review the argument passed to the command.");
+const empty = say("'runCommands' has not received commands to run. Did you forget to pass commands in the 'runCommands' argument?");
 
 export const RUN = 'runCommands';
 

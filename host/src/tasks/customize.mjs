@@ -5,6 +5,7 @@ import { findNodeAtLocation, parse, parseTree } from 'vs/base/common/json.js';
 import { applyEdits, setProperty } from 'vs/base/common/jsonEdit.js';
 import { PositionOffsetTransformer } from 'vs/editor/common/core/text/positionToOffset.js';
 import { fileUri } from '../texts.mjs';
+import { say } from '../words.mjs';
 import { tasksOf } from './computer.mjs';
 
 /** Where a task is: `path`, the `list` in the file and the `index` there, or none for a file that is one task.
@@ -13,8 +14,8 @@ import { tasksOf } from './computer.mjs';
 export const place = Symbol('Place in its file');
 
 const HINT = ['\t// See https://go.microsoft.com/fwlink/?LinkId=733558 ', '\t// for the documentation about the tasks.json format'];
-const isDirtyText = 'Unable to write into tasks configuration file because the file has unsaved changes. Please save it first and then try again.';
-const brokenText = 'The current task configuration has errors. Please fix the errors first before customizing a task.';
+const isDirtyText = say('Unable to write into tasks configuration file because the file has unsaved changes. Please save it first and then try again.');
+const brokenText = say('The current task configuration has errors. Please fix the errors first before customizing a task.');
 
 /** What tasks.json says about a task of an extension. */
 export function entryOf(task, label, properties) {

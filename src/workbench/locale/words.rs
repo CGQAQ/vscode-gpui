@@ -9,6 +9,7 @@ use std::{
 };
 
 const NAMES: &str = include_str!("words.json");
+const NAME: &str = "Code GPUI";
 
 #[derive(Default)]
 pub struct Words {
@@ -52,6 +53,11 @@ pub fn say(text: &str) -> &str {
 /// The same for a text that can have names in it.
 pub fn phrase(text: &str) -> Cow<'_, str> {
     spoken().map_or(Cow::Borrowed(text), |words| words.phrase(text))
+}
+
+/// The title of a command, if it has other words.
+pub fn command(title: &str) -> Option<String> {
+    spoken()?.command(title)
 }
 
 /// The name of a menu in the menu bar. A letter in brackets opens it when the
@@ -147,10 +153,8 @@ impl Words {
         // Commands have their category in front.
         for title in titles.collect::<HashSet<_>>() {
             if !words.texts.contains_key(title)
-                && let Some((kind, name)) = title.split_once(": ")
-                && let Some(name) = words.texts.get(name)
+                && let Some(both) = words.command(title)
             {
-                let both = format!("{}: {name}", words.say(kind));
                 words.texts.insert(title, leaked(both));
             }
         }
@@ -171,6 +175,12 @@ impl Words {
         };
         match between(own) {
             Some((parts, places)) if between(foreign).is_some() => {
+                // VS Code has a place for its name. Here it is a part of the text.
+                if let [place] = places[..] {
+                    let named = own.replace(&format!("{{{place}}}"), NAME);
+                    let foreign = leaked(foreign.replace(&format!("{{{place}}}"), NAME));
+                    self.texts.entry(leaked(named)).or_insert(foreign);
+                }
                 self.sentences.push(Sentence {
                     parts,
                     places,
@@ -186,6 +196,15 @@ impl Words {
                 }
             }
         }
+    }
+
+    fn command(&self, title: &str) -> Option<String> {
+        if let Some(known) = self.texts.get(title) {
+            return Some((*known).to_owned());
+        }
+        let (kind, name) = title.split_once(": ")?;
+        let name = self.texts.get(name)?;
+        Some(format!("{}: {name}", self.say(kind)))
     }
 
     fn say<'a>(&self, text: &'a str) -> &'a str {
@@ -282,6 +301,10 @@ mod tests {
         assert_eq!(words.say("View: Close Panel"), "Ansicht: Bereich schließen");
         assert_eq!(words.say("Tasks: Close Panel"), "Tasks: Bereich schließen");
         assert_eq!(words.say("View: Else"), "View: Else");
+        // The host has some of its own.
+        assert_eq!(words.command("File: Open").unwrap(), "Datei: Öffnen");
+        assert_eq!(words.command("Open File...").unwrap(), "Datei öffnen…");
+        assert_eq!(words.command("File: Else"), None);
     }
 
     #[test]
@@ -294,6 +317,9 @@ mod tests {
         assert_eq!(words.phrase("Rename a.txt"), "a.txt umbenennen");
         assert_eq!(words.phrase("By me for you"), "Für you von me");
         assert_eq!(words.phrase("Rename "), "Rename ");
+        assert_eq!(words.say("Rename a.txt"), "Rename a.txt");
+        // Menus have the name of the app as it is.
+        assert_eq!(words.say("Rename Code GPUI"), "Code GPUI umbenennen");
         assert_eq!(words.phrase("Open"), "Öffnen");
         assert_eq!(words.phrase("Say {0}"), "Say {0}");
     }

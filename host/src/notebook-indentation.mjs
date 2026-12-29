@@ -3,14 +3,15 @@
 import { ConfigurationTarget } from 'vs/platform/configuration/common/configuration.js';
 import { plain } from './notebook-texts.mjs';
 import { resourceOf } from './texts.mjs';
+import { say } from './words.mjs';
 
 const key = 'notebook.editorOptionsCustomizations';
 const rows = [
-  ['indentUsingTabs', 'Indent Using Tabs', 'change view'],
-  ['indentUsingSpaces', 'Indent Using Spaces'],
-  ['changeTabDisplaySize', 'Change Tab Display Size'],
-  ['convertIndentationToTabs', 'Convert Indentation to Tabs', 'convert file'],
-  ['convertIndentationToSpaces', 'Convert Indentation to Spaces'],
+  ['indentUsingTabs', say('Indent Using Tabs'), say('change view')],
+  ['indentUsingSpaces', say('Indent Using Spaces')],
+  ['changeTabDisplaySize', say('Change Tab Display Size')],
+  ['convertIndentationToTabs', say('Convert Indentation to Tabs'), say('convert file')],
+  ['convertIndentationToSpaces', say('Convert Indentation to Spaces')],
 ];
 
 /** Edits that write the space before each line of a cell in the other way. */
@@ -38,7 +39,7 @@ export function createNotebookIndentation({ configuration, request, saveSetting,
 
   async function choose() {
     const items = rows.map(([, label, group], handle) => ({ handle, label, group }));
-    const { ok, value } = await request({ type: 'pick', placeholder: 'Select Action', items });
+    const { ok, value } = await request({ type: 'pick', placeholder: say('Select Action'), items });
     return ok ? rows[value]?.[0] : undefined;
   }
 
@@ -53,7 +54,7 @@ export function createNotebookIndentation({ configuration, request, saveSetting,
       return keep({ 'editor.insertSpaces': toSpaces });
     }
     const sizes = Array.from({ length: 8 }, (_, handle) => ({ handle, label: String(handle + 1) }));
-    const { ok, value } = await request({ type: 'pick', placeholder: 'Select Tab Size for Current File', items: sizes });
+    const { ok, value } = await request({ type: 'pick', placeholder: say('Select Tab Size for Current File'), items: sizes });
     if (!ok || !sizes[value]) return;
     const size = value + 1;
     await keep({ 'editor.tabSize': size, 'editor.indentSize': size,

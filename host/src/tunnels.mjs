@@ -3,6 +3,7 @@ import { address, endpoint, parseEndpoint, listen } from './loopback.mjs';
 import { createPortAttributes } from './port-attributes.mjs';
 import { createTunnelCommands } from './tunnel-commands.mjs';
 import { endLease, startLease } from './tunnel-handles.mjs';
+import { say } from './words.mjs';
 
 const privateOnly = options => (options.public === undefined || options.public === false)
   && (options.privacy === undefined || ['private', 'constantPrivate'].includes(options.privacy));
@@ -40,7 +41,7 @@ export function createTunnels({ browserNetwork, ext, extensions, configuration, 
   const publish = () => {
     send({ type: 'ports', ports: active().map(item => ({
       key: item.key, port: item.remote.port, label: item.label ?? '', address: item.dto.localAddress,
-      protocol: item.dto.protocol, origin: item.requester ?? 'User Forwarded', menus: rows?.numbers(item),
+      protocol: item.dto.protocol, origin: item.requester ?? say('User Forwarded'), menus: rows?.numbers(item),
     })).sort((a, b) => a.port - b.port || (a.key < b.key ? -1 : 1)) });
     rows?.flush();
   };
@@ -97,7 +98,7 @@ export function createTunnels({ browserNetwork, ext, extensions, configuration, 
     }
     const item = {
       key, remote, requester, source: newSource(parent), lease: randomUUID(),
-      get detail() { return (requester ?? 'Manual') + ' · ' + (item.provider?.owner ?? 'Local forwarding'); },
+      get detail() { return (requester ?? say('Manual')) + ' · ' + (item.provider?.owner ?? 'Local forwarding'); },
     };
     sessions.set(key, item);
     try {
@@ -115,7 +116,7 @@ export function createTunnels({ browserNetwork, ext, extensions, configuration, 
         notices[info.action],
         offered && 'Optional extension provider: ' + offered.owner + '. Only choose it if you trust it to handle this traffic and keep it local.',
       ].filter(Boolean).join('\n');
-      const buttons = [{ handle: 0, title: 'Cancel', isCloseAffordance: true }, { handle: 1, title: 'Forward Locally' }];
+      const buttons = [{ handle: 0, title: say('Cancel'), isCloseAffordance: true }, { handle: 1, title: 'Forward Locally' }];
       if (offered) buttons.push({ handle: 2, title: 'Use Extension Provider' });
       const reviewed = known && (known.answer !== 2 || (offered && known.provider === offered));
       const answer = reviewed ? known.answer : await ui.modalMessage('warn', 'Forward port ' + remote.port + '?', detail, buttons, item.source.token);

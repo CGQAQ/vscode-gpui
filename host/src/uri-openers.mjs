@@ -3,6 +3,7 @@ import { CancellationTokenSource } from 'vs/base/common/cancellation.js';
 import { URI } from 'vs/base/common/uri.js';
 import { ExternalUriOpenerPriority as Priority } from 'vs/editor/common/languages.js';
 import { testUrlMatchesGlob } from 'vs/platform/url/common/urlGlob.js';
+import { say } from './words.mjs';
 
 function webLink(resource, original) {
   const uri = URI.revive(resource);
@@ -41,7 +42,7 @@ function editorTarget(uri, virtual) {
 
 /** `tunnel` gives a link to a port of another computer its address here. */
 export function createUriOpeners({ ext, activate, request, configuration, ui, docs, browsers, execute, log, tunnel = uri => uri }) {
-  const openers = new Map([[tabs, { id: tabs, schemes: new Set(['http', 'https']), label: 'Open in Integrated Browser' }]]);
+  const openers = new Map([[tabs, { id: tabs, schemes: new Set(['http', 'https']), label: say('Open in Integrated Browser') }]]);
   const setting = key => {
     const { defaults, userLocal, workspace } = configuration;
     return defaults.merge(userLocal, workspace).getValue(key);
@@ -139,8 +140,8 @@ export function createUriOpeners({ ext, activate, request, configuration, ui, do
       const items = choices.map(({ opener, target }, handle) => ({
         handle, label: opener.label, description: opener.owner, detail: target?.toString(),
       }));
-      items.push({ handle: choices.length, label: 'Open in Default Browser' });
-      const reply = await request({ type: 'pick', title: 'Open Link', placeholder: url, items }, token);
+      items.push({ handle: choices.length, label: say('Open in Default Browser') });
+      const reply = await request({ type: 'pick', title: say('Open Link'), placeholder: url, items }, token);
       if (!reply.ok || token.isCancellationRequested || !Number.isSafeInteger(reply.value)) return false;
       if (reply.value === choices.length) return fallback();
       const choice = choices[reply.value];

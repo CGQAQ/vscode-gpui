@@ -3,6 +3,7 @@ import { CancellationTokenSource } from 'vs/base/common/cancellation.js';
 import { CancellationError, isCancellationError } from 'vs/base/common/errors.js';
 import { localProgressId } from './ui-native.mjs';
 import { COMMAND, SETTING, RANKED, EMBEDDED, CANCELED, queryText, requestedTypes } from './related-data.mjs';
+import { say } from './words.mjs';
 
 export const searchRelated = 'workbench.action.searchSettingsAndCommandsWithProvider';
 const title = 'Search Settings and Commands with Extension';
@@ -47,7 +48,7 @@ export function createRelated({ extensions, ext, activate, request, ui, send }) 
         'Search text (' + call.query.length + ' characters)'].join('\n');
       const ask = (text, buttons) => raceCancellationError(
         ui.modalMessage('warn', 'Share this search with the extension?', text, buttons, token), token);
-      const buttons = [{ handle: 0, title: 'Cancel', isCloseAffordance: true }, { handle: 1, title: 'Allow Once' }];
+      const buttons = [{ handle: 0, title: say('Cancel'), isCloseAffordance: true }, { handle: 1, title: say('Allow Once') }];
       let answer = await ask(detail, [...buttons, { handle: 2, title: 'Preview Text' }]);
       if (answer === 2 && !token.isCancellationRequested) {
         const text = JSON.stringify(call.query).replace(/[\p{Cf}\p{Zl}\p{Zp}]/gu, c =>

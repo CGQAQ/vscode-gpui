@@ -9,15 +9,16 @@ import { InlayHintKind } from 'vs/editor/common/languages.js';
 import { EditPositions } from './text-edits.mjs';
 import { documentSettings } from './settings.mjs';
 import { resourceOf } from './texts.mjs';
+import { say } from './words.mjs';
 
 // The commands of the menu of a hint, with what they ask extensions about the
 // place that it leads to.
 const goTo = {
-  definition: ['_executeDefinitionProvider', 'multipleDefinitions', 'No definition found'],
-  declaration: ['_executeDeclarationProvider', 'multipleDeclarations', 'No declaration found'],
-  typeDefinition: ['_executeTypeDefinitionProvider', 'multipleTypeDefinitions', 'No type definition found'],
-  implementation: ['_executeImplementationProvider', 'multipleImplementations', 'No implementation found'],
-  references: ['_executeReferenceProvider', 'multipleReferences', 'No references found'],
+  definition: ['_executeDefinitionProvider', 'multipleDefinitions', say('No definition found')],
+  declaration: ['_executeDeclarationProvider', 'multipleDeclarations', say('No declaration found')],
+  typeDefinition: ['_executeTypeDefinitionProvider', 'multipleTypeDefinitions', say('No type definition found')],
+  implementation: ['_executeImplementationProvider', 'multipleImplementations', say('No implementation found')],
+  references: ['_executeReferenceProvider', 'multipleReferences', say('No references found')],
 };
 const maxHints = 2000;
 const maxLabel = 256;

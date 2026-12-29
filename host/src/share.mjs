@@ -4,6 +4,7 @@ import { URI } from 'vs/base/common/uri.js';
 import { Range } from 'vs/editor/common/core/range.js';
 import { score } from 'vs/editor/common/languageSelector.js';
 import { resourceOf } from './texts.mjs';
+import { say } from './words.mjs';
 
 export const shareCommand = 'workbench.action.share';
 /** Its key, in the form that an extension writes it. */
@@ -72,8 +73,8 @@ export function createShare({ ext, menus, request, send, ui, docs, notebooks, di
       // Extensions can execute workbench commands too. Require an explicit
       // choice before handing a resource to a provider in that case.
       if (!userGesture || matches.length > 1) {
-        const reply = await request({ type: 'pick', title: 'Share',
-          placeholder: 'Choose how to share ' + item.resourceUri.toString(true),
+        const reply = await request({ type: 'pick', title: say('Share'),
+          placeholder: say`Choose how to share ${item.resourceUri.toString(true)}`,
           items: matches.map(({ label, id, handle }) => ({ label, description: id, handle })),
         }, token);
         if (!reply.ok || !fresh()) return;

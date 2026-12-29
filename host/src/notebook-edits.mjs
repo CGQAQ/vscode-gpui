@@ -7,6 +7,7 @@ import { SerializableObjectWithBuffers as Envelope } from 'vs/workbench/services
 import { changeOf, touch } from './notebook-metadata.mjs';
 import { cellsAbove } from './repl.mjs';
 import { asOneStep, sendPart } from './whole-edits.mjs';
+import { say } from './words.mjs';
 
 function requireValid(condition) {
   if (!condition) throw new Error('Invalid notebook edit');
@@ -182,7 +183,7 @@ export function notebookEdits(context) {
       if (edits.some(e => e.metadata?.needsConfirmation)) {
         const label = 'Apply notebook edits to ' + plans.map(p => p.book.path ?? p.book.uri.path).join(', ');
         const result = await request({ type: 'pick', title: 'Confirm Workspace Edit', placeholder: label,
-          items: [{ handle: 0, label: 'Cancel' }, { handle: 1, label }] });
+          items: [{ handle: 0, label: say('Cancel') }, { handle: 1, label }] });
         if (!result.ok || result.value !== 1) return false;
       }
     } catch { return false; }

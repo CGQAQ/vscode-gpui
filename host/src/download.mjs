@@ -6,6 +6,7 @@ import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { URI } from 'vs/base/common/uri.js';
 import { localProgressId } from './ui-native.mjs';
+import { say } from './words.mjs';
 
 const limit = 16 * 1024 * 1024;
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -140,7 +141,7 @@ export function createDownloads({ ui, trusted }) {
       const allowed = await ui.modalMessage('warn', 'Allow this extension download?',
         (url ? 'Get a resource from ' + url.origin : 'Copy ' + inputPath) +
         '\n\nThe extension will receive a private temporary file of up to 16 MiB. The workbench will not open or run it.',
-        [{ handle: 0, title: 'Cancel', isCloseAffordance: true }, { handle: 1, title: 'Allow Once' }]);
+        [{ handle: 0, title: say('Cancel'), isCloseAffordance: true }, { handle: 1, title: say('Allow Once') }]);
       if (allowed !== 1 || closed) throw new DownloadError('Download cancelled.');
       started = true;
       progress.$startProgress(id, { title: 'Downloading extension resource', cancellable: true });

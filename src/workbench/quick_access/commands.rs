@@ -116,6 +116,8 @@ impl Workbench {
     pub(super) fn list_commands(&mut self, text: &str, cx: &mut Context<Self>) {
         let typed = text.strip_prefix('>').unwrap_or(text);
         let mut entries = vec![];
+        // The titles in English of commands from the host.
+        let mut english = std::collections::HashMap::new();
         for (index, (id, title, key)) in COMMANDS.iter().enumerate() {
             if self.comment_command_available(id, cx)
                 && let Some(title) = self.palette_title(id, title, cx)
@@ -133,6 +135,9 @@ impl Workbench {
             }
         }
         for (i, (cmd, key)) in self.palette_entries(cx).enumerate() {
+            if let Some(title) = &cmd.english {
+                english.insert(entries.len(), title.as_str());
+            }
             entries.push(Entry {
                 index: COMMANDS.len() + i,
                 id: &cmd.id,
@@ -141,12 +146,15 @@ impl Workbench {
             });
         }
         let names: Vec<_> = entries.iter().map(|e| (e.id, e.title)).collect();
-        let mut english = vec![];
-        if locale::foreign() {
-            english.extend(
-                (entries.iter()).map(|e| COMMANDS.get(e.index).map_or(e.title, |own| own.1)),
-            );
-        }
+        let english: Vec<_> = match locale::foreign() {
+            true => (entries.iter().enumerate())
+                .map(|(ix, e)| match COMMANDS.get(e.index) {
+                    Some(own) => own.1,
+                    None => english.get(&ix).copied().unwrap_or(e.title),
+                })
+                .collect(),
+            false => vec![],
+        };
         let common = match self.settings.get(SUGGESTS, "") == true {
             true => SUGGESTED
                 .map(|id| menus::user::alias(id).unwrap_or(id))

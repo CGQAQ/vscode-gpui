@@ -5,6 +5,7 @@ import { connect as secure } from 'node:tls';
 import { VSBuffer } from 'vs/base/common/buffer.js';
 import { localProgressId } from './ui-native.mjs';
 import { parseEndpoint } from './loopback.mjs';
+import { say } from './words.mjs';
 
 const loopback = '127.0.0.1';
 const title = 'Verify Browser Connection';
@@ -135,7 +136,7 @@ export function createBrowserNetwork({ ext, trusted, ui }) {
     const detail = 'Test ' + target + ' → ' + item.key + ' through a temporary authenticated loopback proxy.\n'
       + 'Send one HTTP HEAD / request. No cookies, sign-in or redirects. Only the status code is shown.';
     const choice = await ui.modalMessage('warn', title + '?', detail, [
-      { handle: 0, title: 'Cancel', isCloseAffordance: true }, { handle: 1, title: 'Verify Once' },
+      { handle: 0, title: say('Cancel'), isCloseAffordance: true }, { handle: 1, title: 'Verify Once' },
     ], source.token);
     if (choice !== 1 || !current()) return;
     if (!await trusted() || !current()) throw denied();

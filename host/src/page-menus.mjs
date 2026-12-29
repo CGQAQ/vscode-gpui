@@ -1,7 +1,9 @@
+import { say } from './words.mjs';
+
 const clipboard = [
-  { id: 'editor.action.clipboardCutAction', title: 'Cut' },
-  { id: 'editor.action.clipboardCopyAction', title: 'Copy' },
-  { id: 'editor.action.clipboardPasteAction', title: 'Paste' },
+  { id: 'editor.action.clipboardCutAction', title: say('Cut') },
+  { id: 'editor.action.clipboardCopyAction', title: say('Copy') },
+  { id: 'editor.action.clipboardPasteAction', title: say('Paste') },
 ].map((item, index) => ({ ...item, visible: 1, enabled: 1, group: '5_cutcopypaste', order: index + 1 }));
 
 /**

@@ -18,6 +18,7 @@ import { shareRules } from './apart/shared.mjs';
 import { createBrowserNetwork } from './browser-network.mjs';
 import { createTunnels } from './tunnels.mjs';
 import { createManagedSockets, checkManaged } from './managed-sockets.mjs';
+import { say } from './words.mjs';
 import { createWorkspaceFolders } from './workspace-folders.mjs';
 import { URI } from 'vs/base/common/uri.js';
 import { ConfigurationTarget } from 'vs/platform/configuration/common/configuration.js';
@@ -350,7 +351,7 @@ followStorage((id, text) => void ext.ExtHostStorage.$acceptValue(true, id, text)
 const profiles = createProfiles({ ext, activate, extensions: init.extensions.allExtensions, ui, request, send, settings, profileStorage });
 builtinCommands.push(...profiles.contributions);
 if (canShare(init.extensions.allExtensions)) {
-  builtinCommands.push({ id: shareCommand, title: 'Share...' });
+  builtinCommands.push({ id: shareCommand, title: say('Share...') });
 }
 const identity = createWorkspaceIdentity({
   ext, extensions: init.extensions.allExtensions, workspace: init.workspace, activeFile,
@@ -434,7 +435,7 @@ const timeline = createTimeline({ ext, send, activate, execute, read: diff.read,
 /** A line moves at the top of a view until this ends. */
 function viewProgress(location) {
   const id = localProgressId(), progress = ui.services.MainThreadProgress;
-  progress.$startProgress(id, { title: 'Loading...', location });
+  progress.$startProgress(id, { title: say('Loading...'), location });
   return () => progress.$progressEnd(id);
 }
 const trees = createTrees({ ext, views, send, execute, dispatch, menus, activate, log, progress: viewProgress,

@@ -2,12 +2,13 @@
 // what ran last, the tasks of the files, and a row for each kind of task that
 // extensions know. Only a kind that somebody chooses starts its extension.
 import { URI } from 'vs/base/common/uri.js';
+import { say } from '../words.mjs';
 import { isPlain, isSame, trace } from './recent.mjs';
 
-const ALL = 'Show All Tasks...', BACK = 'Go back ↩';
-const gear = { icon: 'gear', tooltip: 'Configure Task' };
-const remove = { icon: 'close', tooltip: 'Remove Recently Used Task' };
-const pin = { icon: 'pin', tooltip: 'Pin command' }, pinned = { icon: 'pinned', tooltip: 'Pinned command' };
+const ALL = say('Show All Tasks...'), BACK = say('Go back ↩');
+const gear = { icon: 'gear', tooltip: say('Configure Task') };
+const remove = { icon: 'close', tooltip: say('Remove Recently Used Task') };
+const pin = { icon: 'pin', tooltip: say('Pin command') }, pinned = { icon: 'pinned', tooltip: say('Pinned command') };
 
 const isRow = row => row.separator === undefined;
 
@@ -74,7 +75,7 @@ export function createTaskPicker({ ui, recent, setting, limit, kinds, configured
   /** What an extension can turn on to find its tasks. */
   function offer(kind) {
     if (setting(kind + '.autoDetect') !== 'off') return [];
-    const label = `${kind[0].toUpperCase() + kind.slice(1)} task detection is turned off. Enable ${kind} task detection...`;
+    const label = say`${kind[0].toUpperCase() + kind.slice(1)} task detection is turned off. Enable ${kind} task detection...`;
     return [{ label, icon: { id: 'gear' }, enables: kind, alwaysShow: true }];
   }
 
@@ -88,7 +89,7 @@ export function createTaskPicker({ ui, recent, setting, limit, kinds, configured
     const past = known.filter(({ trace, task }) => task ? !task.hidden : !isPlain(trace.type));
     const rows = [];
     const group = (name, list) => { if (list.length) rows.push({ separator: name }, ...list); };
-    group('recently used', past.map(({ trace, task }) => ({ trace, ...task ? { ...rowOf(task), icon: iconOf(task) }
+    group(say('recently used'), past.map(({ trace, task }) => ({ trace, ...task ? { ...rowOf(task), icon: iconOf(task) }
       : { label: trace.label, description: describe({ source: placed(trace) }), detail: detailOf(trace), icon: iconOf(trace) }, buttons: [gear, remove] })));
     group('configured', own.length ? rest.filter(task => !task.hidden).map(task => ({ ...rowOf(task), icon: iconOf(task), buttons: [gear] }))
       : [fallback]);
@@ -170,9 +171,9 @@ export function createTaskPicker({ ui, recent, setting, limit, kinds, configured
       const group = (name, list) => {
         if (list.length) rows.push({ separator: name }, ...list.map(task => ({ ...rowOf(task), buttons: [gear] })));
       };
-      group('recently used tasks', past);
-      group('configured tasks', others.filter(isOwn));
-      group('detected tasks', others.filter(task => !isOwn(task)));
+      group(say('recently used tasks'), past);
+      group(say('configured tasks'), others.filter(isOwn));
+      group(say('detected tasks'), others.filter(task => !isOwn(task)));
     }
     if (rows.length === 1 && skips()) return rows[0];
     if (!rows.length) rows.push(fallback);

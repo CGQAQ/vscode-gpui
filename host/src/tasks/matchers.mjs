@@ -1,6 +1,7 @@
 import { ValidationStatus } from 'vs/base/common/parsers.js';
 import { ProblemMatcherParser, ProblemMatcherRegistry, ProblemPatternParser, ProblemPatternRegistry,
 } from 'vs/workbench/contrib/tasks/common/problemMatcher.js';
+import { say } from '../words.mjs';
 
 /** What only the log of the tasks says. */
 export const note = text => Object.assign(new Error(text.trim()), { quiet: true });
@@ -60,6 +61,6 @@ export const allMatchers = () => ProblemMatcherRegistry.keys().map(name => Probl
 /** The matcher that a task of an extension names. */
 export function namedMatcher(name) {
   const matcher = ProblemMatcherRegistry.get(name.replace(/^\$/, ''));
-  if (!matcher) throw new Error(`Problem matcher ${name} can't be resolved. The matcher will be ignored`);
+  if (!matcher) throw new Error(say`Problem matcher ${name} can't be resolved. The matcher will be ignored`);
   return matcher;
 }

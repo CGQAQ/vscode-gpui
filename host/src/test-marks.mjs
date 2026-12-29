@@ -10,6 +10,7 @@ import { TestItemExpandState as Expand, TestResultState as State, TestRunProfile
   testResultStateToContextValues as names } from 'vs/workbench/contrib/testing/common/testTypes.js';
 import { testsIn } from './test-commands.mjs';
 import { keyOf, resourceOf } from './texts.mjs';
+import { say } from './words.mjs';
 
 const mostResults = 128;
 const groups = [['run', Group.Run], ['debug', Group.Debug], ['coverage', Group.Coverage]];
@@ -160,18 +161,18 @@ export function testMarks({ api, nodes, controllers, menu, open, send, dispatch,
       const own = ownNames(tests, id => nodes.get(id)?.item.label);
       const rows = tests.map((item, index) => ({ label: own[index], item }))
         .sort((a, b) => byName(a.item, b.item));
-      const row = (await choose({ placeholder: 'Select a test to run', items: rows }))?.chosen?.[0];
+      const row = (await choose({ placeholder: say('Select a test to run'), items: rows }))?.chosen?.[0];
       if (!row) return;
       const { item } = row, id = item.extId, can = abilities(item), state = latest(id)?.computedState;
       const run = group => () => action({ op: 'runTests', args: [group, [id]] });
       const items = [
-        can.run && { label: 'Run Test', act: run('run') },
-        can.debug && { label: 'Debug Test', act: run('debug') },
-        can.coverage && { label: 'Run with Coverage', act: run('coverage') },
-        can.other && { label: 'Execute Using Profile...', act: () => action({ op: 'runUsing', id }) },
-        isFailedState(state) && { label: 'Peek Error', act: () => execute('vscode.peekTestError', [id]) },
-        state === State.Running && { label: 'Cancel Test Run', act: () => action({ op: 'cancel' }) },
-        { label: 'Reveal in Test Explorer', act: () => execute('vscode.revealTestInExplorer', [id]) },
+        can.run && { label: say('Run Test'), act: run('run') },
+        can.debug && { label: say('Debug Test'), act: run('debug') },
+        can.coverage && { label: say('Run with Coverage'), act: run('coverage') },
+        can.other && { label: say('Execute Using Profile...'), act: () => action({ op: 'runUsing', id }) },
+        isFailedState(state) && { label: say('Peek Error'), act: () => execute('vscode.peekTestError', [id]) },
+        state === State.Running && { label: say('Cancel Test Run'), act: () => action({ op: 'cancel' }) },
+        { label: say('Reveal in Test Explorer'), act: () => execute('vscode.revealTestInExplorer', [id]) },
       ].filter(Boolean);
       (await choose({ placeholder: row.label, items }))?.chosen?.[0]?.act();
     },

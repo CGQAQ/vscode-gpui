@@ -9,11 +9,12 @@ import { PositionOffsetTransformer } from 'vs/editor/common/core/text/positionTo
 import { CancellationToken } from 'vs/base/common/cancellation.js';
 import { isLocal } from '../tasks/computer.mjs';
 import { fileUri } from '../texts.mjs';
+import { say } from '../words.mjs';
 import { launchPath } from './choices.mjs';
 
 const HINTS = [
-  'Use IntelliSense to learn about possible attributes.',
-  'Hover to view descriptions of existing attributes.',
+  say('Use IntelliSense to learn about possible attributes.'),
+  say('Hover to view descriptions of existing attributes.'),
   'For more information, visit: https://go.microsoft.com/fwlink/?linkid=830387',
 ];
 
@@ -128,7 +129,7 @@ export function launchFiles({ workspace, computer, files, contributions, isOn, p
       return;
     }
     if (items.length === 1 && !more.length) return items[0].item;
-    const chosen = await choose('Select debugger', [...items.map(({ label }) => label), ...more.map(({ title }) => title)]);
+    const chosen = await choose(say('Select debugger'), [...items.map(({ label }) => label), ...more.map(({ title }) => title)]);
     const command = more[chosen - items.length];
     if (command) await execute(command.id);
     return items[chosen]?.item;

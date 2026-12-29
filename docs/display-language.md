@@ -29,6 +29,7 @@ A pack knows the texts of VS Code. A text of Code GPUI changes if VS Code has th
 | Views | Names in the activity bar, headers, tabs of the panel, and hints of buttons |
 | Editor | The start page, and the position in the status bar |
 | Questions and messages | Whole sentences, also with names of files in them |
+| Lists and boxes | What they ask for, for example when you run a task, choose a debugger or insert a snippet, and messages about them |
 | Settings and Keyboard Shortcuts | Categories of settings, and names of commands |
 
 You can still find commands by their English names.
@@ -38,7 +39,7 @@ These texts stay in English:
 - Names and descriptions of settings
 - The dialogs of the system for files
 - Texts that Code GPUI has and VS Code has not
-- Texts that the extension host writes for the app, such as some lists of extensions
+- Texts from the extension host of another computer, when you work [on a remote computer](remote.md)
 
 ## Extensions
 

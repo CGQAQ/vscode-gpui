@@ -4,6 +4,7 @@ import { parse } from 'vs/base/common/json.js';
 import { URI } from 'vs/base/common/uri.js';
 import { getVisibleAndSorted } from 'vs/workbench/contrib/debug/common/debugUtils.js';
 import { keyOf } from '../texts.mjs';
+import { say } from '../words.mjs';
 import { isMulti } from '../workspace.mjs';
 
 const DYNAMIC = 'onDebugDynamicConfigurations';
@@ -78,7 +79,7 @@ export function launchChoices({ workspace, configuration, contributions, extensi
   const inWorkspace = async () => configurations(await read(keyOf(workspace.configuration)), true);
 
   function scopeLabel(folder, isUser) {
-    if (!folder) return !workspace.configuration ? '' : isUser ? 'User Settings' : 'Workspace';
+    if (!folder) return !workspace.configuration ? '' : isUser ? say('User Settings') : say('Workspace');
     if (!isMulti(workspace)) return '';
     if (workspace.folders.some(other => other !== folder && other.name === folder.name)) {
       return folder.name + ' (' + computer.path(folder.uri) + ')';
@@ -141,7 +142,7 @@ export function launchChoices({ workspace, configuration, contributions, extensi
       }
       break;
     }
-    const { ok, value } = await request({ type: 'pick', title: 'Run and Debug', placeholder: 'Select Launch Configuration',
+    const { ok, value } = await request({ type: 'pick', title: say('Run and Debug'), placeholder: say('Select Launch Configuration'),
       items: all.map((option, handle) => ({ handle, label: nameOf(option), description: scopeLabel(option.folder, option.isUser) })) }, token);
     // The files do not have it, so it cannot be found by its name later.
     return ok && all[value] && { ...all[value], isDynamic: true };
@@ -162,12 +163,12 @@ export function launchChoices({ workspace, configuration, contributions, extensi
     const isShared = isMulti(workspace);
     const places = workspace.configuration ? [...workspace.folders, undefined] : workspace.folders;
     return [
-      ...last ? [{ ...last, group: 'Most Recent' }] : [],
+      ...last ? [{ ...last, group: say('Most Recent') }] : [],
       ...rows.map(row => ({ ...row, group: 'launch.json' })),
       ...dynamicTypes().map(type => ({ group: 'contributed', run: token => findDynamic(type, token),
         label: (contributions.find(item => item.type === type && item.label)?.label ?? type) + '…' })),
       ...places.map(folder => ({ group: 'configure', alwaysShow: true, run: () => addConfiguration(folder),
-        label: isShared ? 'Add Config (' + scopeLabel(folder) + ')…' : 'Add Configuration…' })),
+        label: isShared ? say`Add Config (${scopeLabel(folder)})…` : say('Add Configuration…') })),
     ];
   }
 
@@ -177,7 +178,7 @@ export function launchChoices({ workspace, configuration, contributions, extensi
     if (browses) rows = browse(rows);
     const active = rows.findIndex(({ option }) => option && isSame(option, recent));
     const { ok, value } = await request({
-      type: 'pick', title: 'Run and Debug', placeholder, initialValue: query || undefined,
+      type: 'pick', title: say('Run and Debug'), placeholder, initialValue: query || undefined,
       options: active > 0 ? { active } : undefined,
       items: rows.map(({ label, description, group, alwaysShow }, handle) => ({ label, description, group, alwaysShow, handle })),
     }, token);

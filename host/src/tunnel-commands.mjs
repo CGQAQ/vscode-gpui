@@ -1,6 +1,7 @@
 // The commands of the Ports view, for the ports of this computer and for those
 // of the one that has the folder of the window.
 import { isLive } from './tunnel-handles.mjs';
+import { say } from './words.mjs';
 
 const view = '~remote.forwardedPorts.focus';
 
@@ -23,7 +24,7 @@ export function createTunnelCommands({ ports, candidates, words, ui, request, no
   }
 
   async function forward(source) {
-    const title = 'Forward a Port';
+    const title = say('Forward a Port');
     // The view opens behind the question.
     void show();
     let found = [];
@@ -70,7 +71,7 @@ export function createTunnelCommands({ ports, candidates, words, ui, request, no
     if (!value || !current(item)) return;
     const wanted = Number(value), port = await ports.move(item, wanted, source);
     if (wanted && port && port !== wanted) {
-      notify('The local port ' + value + ' is not available. Port number ' + port + ' has been used instead', 'warn');
+      notify(say`The local port ${value} is not available. Port number ${port} has been used instead`, 'warn');
     }
   }
 
@@ -86,10 +87,10 @@ export function createTunnelCommands({ ports, candidates, words, ui, request, no
 
   async function chooseToOpen(source, guest) {
     const list = active(), last = list.length;
-    const chosen = await pick(source, 'Open Port in Browser', 'Choose the port to open', [
+    const chosen = await pick(source, say('Open Port in Browser'), say('Choose the port to open'), [
       ...list.map((item, handle) => ({ handle, label: item.dto.localAddress + ' → ' + item.key, description: item.label })),
-      { handle: last, label: last ? 'Open the Ports view...'
-        : 'No ports currently forwarded. Open the Ports view to get started.' },
+      { handle: last, label: last ? say('Open the Ports view...')
+        : say('No ports currently forwarded. Open the Ports view to get started.') },
     ]);
     if (chosen === last) return show();
     if (list[chosen] && current(list[chosen])) return browse(list[chosen], guest);
@@ -101,8 +102,8 @@ export function createTunnelCommands({ ports, candidates, words, ui, request, no
     const list = active().filter(item => !verify || (item.listener && !item.provider && item.dto.protocol === 'http'));
     if (verify && !list.length) return notify('Forward a local HTTP port before verifying a browser connection.');
     if (!list.length) return notify('No ports are forwarded in this window.');
-    const title = verify ? 'Verify Browser Connection' : mode === 'stop' ? 'Stop Forwarding' : 'Copy Local Address';
-    const choice = await pick(source, title, 'Choose a forwarded port', list.map((item, handle) => ({
+    const title = verify ? 'Verify Browser Connection' : mode === 'stop' ? 'Stop Forwarding' : say('Copy Local Address');
+    const choice = await pick(source, title, say('Choose a forwarded port'), list.map((item, handle) => ({
       handle, label: item.dto.localAddress + ' → ' + item.key, description: item.label, detail: item.detail,
     })));
     const item = list[choice];

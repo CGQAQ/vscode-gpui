@@ -17,6 +17,7 @@ import {
 } from 'vs/workbench/services/remote/common/tunnelModel.js';
 import { createTunnelCommands } from '../tunnel-commands.mjs';
 import { endLease, startLease } from '../tunnel-handles.mjs';
+import { say } from '../words.mjs';
 import { options } from './connection.mjs';
 import { createForwarder } from './forwarder.mjs';
 
@@ -51,7 +52,7 @@ function createSettings(configuration, save) {
 
 /** The line that has started the program, and its number. */
 function programOf({ runningProcess, hasRunningProcess, pid }) {
-  if (!runningProcess) return hasRunningProcess ? 'Process information unavailable' : '';
+  if (!runningProcess) return hasRunningProcess ? say('Process information unavailable') : '';
   const line = runningProcess.replace(/\0/g, ' ').trim();
   return pid ? `${line} (${pid})` : line;
 }
@@ -122,7 +123,7 @@ export function createPortsThere({ authority, workspace, place, ext, extensions,
     const { host, port } = remoteAddress;
     const tunnel = await model.forward({ remote: { host, port }, local, name, elevateIfNeeded: true, source });
     if (tunnel && typeof tunnel !== 'string') return tunnel;
-    notify(tunnel || `Unable to forward ${host}:${port}. The host may not be available or that remote port may already be forwarded`, 'warn');
+    notify(tunnel || say`Unable to forward ${host}:${port}. The host may not be available or that remote port may already be forwarded`, 'warn');
   }
 
   const commands = createTunnelCommands({
@@ -148,7 +149,7 @@ export function createPortsThere({ authority, workspace, place, ext, extensions,
         return moved?.tunnelLocalPort;
       },
     },
-    words: { enter: 'Port number or address (eg. 3000 or 10.10.10.10:2000).', wrong: 'Forwarded port should be a number or a host:port.' },
+    words: { enter: say('Port number or address (eg. 3000 or 10.10.10.10:2000).'), wrong: say('Forwarded port should be a number or a host:port.') },
   });
 
   // Extensions on this computer get a handle that ends with the port.

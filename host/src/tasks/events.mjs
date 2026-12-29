@@ -1,12 +1,14 @@
 // The steps of a task: lines for the log if somebody wants to know everything,
 // with the names of Code - OSS, and how long the task took.
+import { say } from '../words.mjs';
+
 const least = 1000;
 
 /** `Task "Build" finished in 2m 5s.` */
 export function finishedText(name, ms) {
   const total = Math.round(Math.max(least, ms) / 1000), minutes = Math.floor(total / 60), seconds = total % 60;
   const time = [minutes && minutes + 'm', (seconds || !minutes) && seconds + 's'].filter(Boolean).join(' ');
-  return name ? `Task "${name}" finished in ${time}.` : `Task finished in ${time}.`;
+  return name ? say`Task "${name}" finished in ${time}.` : say`Task finished in ${time}.`;
 }
 
 /** Whether a task took long enough to tell somebody who does something else. */

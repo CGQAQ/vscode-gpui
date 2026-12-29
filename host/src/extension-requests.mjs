@@ -1,5 +1,6 @@
 import { CancellationError } from 'vs/base/common/errors.js';
 import { URI } from 'vs/base/common/uri.js';
+import { say } from './words.mjs';
 
 const text = value => typeof value === 'string' ? value : undefined;
 
@@ -38,7 +39,7 @@ export function createExtensionRequests(request) {
       return ask({ ...common, file: uri.fsPath });
     }],
     ['workbench.extensions.uninstallExtension', id => {
-      if (!id) throw new Error('Extension id required.');
+      if (!id) throw new Error(say('Extension id required.'));
       return ask({ op: 'uninstall', id: text(id) });
     }],
     ['extension.open', (id, tab, preserveFocus, feature) => show('open', id, tab, feature)],

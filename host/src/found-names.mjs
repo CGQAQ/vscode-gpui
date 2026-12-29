@@ -2,6 +2,7 @@
 // an extension that suggests edits knows whether the user means that.
 import { timeout } from 'vs/base/common/async.js';
 import { randomUUID } from 'node:crypto';
+import { say } from './words.mjs';
 
 const asks = 'github.copilot.nes.prepareRename';
 const patience = 100;
@@ -17,7 +18,7 @@ export function createFoundNames({ registry, providers, execute, applyEdits, ren
 
     async apply(doc, { uri, position, name }) {
       const { edits } = await renameEdits(providers(registry, doc), uri, position, name);
-      return applyEdits(edits, undefined, undefined, { refactoring: true, title: 'Rename' });
+      return applyEdits(edits, undefined, undefined, { refactoring: true, title: say('Rename') });
     },
   };
 }

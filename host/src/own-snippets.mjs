@@ -7,9 +7,10 @@ import { DisposableStore } from 'vs/base/common/lifecycle.js';
 import { isEqualOrParent } from 'vs/base/common/resources.js';
 import { URI } from 'vs/base/common/uri.js';
 import { SnippetSource } from 'vs/workbench/contrib/snippets/browser/snippetsFile.js';
+import { say } from './words.mjs';
 
 const MAX_FILES = 256, MAX_SIZE = 2 * 1024 * 1024, PATIENCE = 1000;
-const workspaceFile = { kind: SnippetSource.Workspace, source: 'Workspace Snippet', languages: new Set(), global: true };
+const workspaceFile = { kind: SnippetSource.Workspace, source: say('Workspace Snippet'), languages: new Set(), global: true };
 
 async function names(dir) {
   try {
@@ -30,8 +31,8 @@ async function userFiles(home) {
     if (!path) continue;
     const place = { id: name, root: dirname(path), parts: [basename(path)], path, kind: SnippetSource.User };
     files.push(extension === '.json'
-      ? { ...place, source: 'User Snippet', languages: new Set([basename(name, extension)]) }
-      : { ...place, source: 'Global User Snippet', languages: new Set(), global: true });
+      ? { ...place, source: say('User Snippet'), languages: new Set([basename(name, extension)]) }
+      : { ...place, source: say('Global User Snippet'), languages: new Set(), global: true });
   }
   return files;
 }

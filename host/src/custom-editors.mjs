@@ -11,6 +11,7 @@ import { ByteSize, FileType } from 'vs/platform/files/common/files.js';
 import { placement } from './panels.mjs';
 import { isAddress, isThere } from './remote/authorities.mjs';
 import { isUntitled, keyOf, resourceOf } from './texts.mjs';
+import { say } from './words.mjs';
 import { containingFolder } from './workspace.mjs';
 import { localBackup, registerBackupWriter, retireRestored } from './custom-backups.mjs';
 import { createCustomNavigation } from './custom-navigation.mjs';
@@ -25,7 +26,7 @@ function fileStamp(path) {
 const nameOf = path => posix.basename(resourceOf(path).path);
 const isHere = uri => uri.scheme === 'file';
 
-const textEditor = { viewType: 'default', displayName: 'Text Editor' };
+const textEditor = { viewType: 'default', displayName: say('Text Editor') };
 // The text editor comes after the editors that open by default.
 const rank = ({ priority }) => {
   const kind = typeof priority === 'string' ? priority : priority?.textEditor;
@@ -46,10 +47,10 @@ export const comparedRank = ({ priority, from }) => {
 // Native code draws these. An extension's editor for the same files wins.
 const imageEditor = 'imagePreview.previewEditor';
 const nativeEditors = [
-  { viewType: imageEditor, displayName: 'Image Preview',
+  { viewType: imageEditor, displayName: say('Image Preview'),
     selector: [{ filenamePattern: '*.{jpg,jpe,jpeg,png,bmp,gif,ico,webp,avif,svg}' }] },
-  { viewType: 'vscode.audioPreview', displayName: 'Audio Preview', selector: [{ filenamePattern: '*.{mp3,wav,ogg,oga}' }] },
-  { viewType: 'vscode.videoPreview', displayName: 'Video Preview', selector: [{ filenamePattern: '*.{mp4,webm}' }] },
+  { viewType: 'vscode.audioPreview', displayName: say('Audio Preview'), selector: [{ filenamePattern: '*.{mp3,wav,ogg,oga}' }] },
+  { viewType: 'vscode.videoPreview', displayName: say('Video Preview'), selector: [{ filenamePattern: '*.{mp4,webm}' }] },
   { viewType: 'vscode.pdfPreview', displayName: 'PDF Preview', selector: [{ filenamePattern: '*.pdf' }] },
 ];
 export function matches(path, editor, scheme = 'file') {
@@ -411,9 +412,7 @@ export function createCustomEditors({ ext, activate, request, send, docs, panels
     }
     const own = byItself && contributions.find(item => item.viewType === viewType);
     if (typeof own?.maxFileSize === 'number' && await isLarger(uri, own.maxFileSize)) {
-      send({ type: 'message', level: 'info', silent: true, text: 'Opened this file in the Text Editor because it is larger than ' +
-        ByteSize.formatSize(own.maxFileSize) + ', the limit for the ' + own.displayName + '. Use Reopen Editor With to open it in the ' +
-        own.displayName + ' anyway.' });
+      send({ type: 'message', level: 'info', silent: true, text: say`Opened this file in the Text Editor because it is larger than ${ByteSize.formatSize(own.maxFileSize)}, the limit for the ${own.displayName}. Use Reopen Editor With to open it in the ${own.displayName} anyway.` });
       viewType = auto ? undefined : 'default';
       wanted = 'default';
     }

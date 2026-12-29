@@ -7,6 +7,7 @@ import { MarshalledId } from 'vs/base/common/marshallingIds.js';
 import { URI } from 'vs/base/common/uri.js';
 import { variablePageSize } from 'vs/workbench/contrib/notebook/common/notebookKernelService.js';
 import { bookOf } from './notebook-editors.mjs';
+import { say } from './words.mjs';
 
 export function createNotebookKernels({ books, kernels, controllers, request, execute, send, report, active, menusChanged, refreshPreloads, memory, kernelChanged, variablesChanged, sourceMenu, misses }) {
   const tasks = new Map();
@@ -165,7 +166,7 @@ export function createNotebookKernels({ books, kernels, controllers, request, ex
         if (!rows.length && !detecting(book)) {
           throw new Error('No compatible notebook kernel for ' + book.viewType);
         }
-        return pick(detecting(book) ? 'Select Kernel · Detecting…' : 'Select Kernel', rows, token);
+        return pick(detecting(book) ? 'Select Kernel · Detecting…' : say('Select Kernel'), rows, token);
       });
       if (!row || book.closed || !valid()) return;
       selected = row.handle;
@@ -237,7 +238,7 @@ export function createNotebookKernels({ books, kernels, controllers, request, ex
       while (!token.isCancellationRequested && stack.length) {
         const { parent, start } = stack.at(-1);
         const rows = [];
-        if (stack.length > 1) rows.push({ label: 'Back', back: true });
+        if (stack.length > 1) rows.push({ label: say('Back'), back: true });
         const append = values => {
           for (const variable of values) {
             rows.push({ label: variable.name, description: variable.type, detail: variable.value, variable });
@@ -251,7 +252,7 @@ export function createNotebookKernels({ books, kernels, controllers, request, ex
           if (parent.indexedChildrenCount > start + variablePageSize) rows.push({ label: 'Next Page', next: true });
         }
         if (token.isCancellationRequested) return;
-        const row = await pick(parent ? 'Variables · ' + parent.name : 'Notebook Variables', rows, token);
+        const row = await pick(parent ? 'Variables · ' + parent.name : say('Notebook Variables'), rows, token);
         if (!row) return;
         if (row.back) stack.pop();
         else if (row.next) stack.push({ parent, start: start + variablePageSize });

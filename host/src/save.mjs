@@ -6,6 +6,7 @@ import { SaveReason } from 'vs/workbench/common/editor.js';
 import { EditPositions } from './text-edits.mjs';
 import { documentSettings } from './settings.mjs';
 import { isAnyFile, resourceOf } from './texts.mjs';
+import { say } from './words.mjs';
 
 export const reasons = new Map([
   ['manual', SaveReason.EXPLICIT], ['afterDelay', SaveReason.AUTO],
@@ -87,7 +88,7 @@ export function createSavePipeline({
           for (const action of list.actions) {
             if (action.disabled || !contains(only, action.kind) || excluded.some(k => contains(k, action.kind))) continue;
             state.current();
-            state.tell?.(`Applying code action '${action.title}'.`);
+            state.tell?.(say`Applying code action '${action.title}'.`);
             const resolved = !action.edit && action.cacheId && resolve.has(handle)
               ? await features.$resolveCodeAction(handle, action.cacheId, state.token) : {};
             const edit = resolved.edit ?? action.edit;
@@ -137,7 +138,7 @@ export function createSavePipeline({
       // Like Code OSS, skip actions and formatting on timer-driven saves.
       if (reason !== SaveReason.AUTO) {
         const { kinds, excluded } = saveActions(settings.getValue('editor.codeActionsOnSave'), reason === SaveReason.EXPLICIT);
-        if (kinds.length) state.tell('Quick Fixes');
+        if (kinds.length) state.tell(say('Quick Fixes'));
         for (const kind of kinds) await step(() => runActions(state, { kinds: [kind], excluded }));
         if (settings.getValue('editor.formatOnSave') === true) {
           await step(doc => formatting.onSave(doc, settings, state.token,

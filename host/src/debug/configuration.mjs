@@ -3,6 +3,7 @@ import { homedir } from 'node:os';
 import { dirname } from 'node:path';
 import { isCancellationError } from 'vs/base/common/errors.js';
 import { URI } from 'vs/base/common/uri.js';
+import { say } from '../words.mjs';
 import { firstFolder, namedFolder } from '../workspace.mjs';
 import { folderAround } from '../tasks/computer.mjs';
 import { programPaths, unresolved } from '../tasks/configuration.mjs';
@@ -92,14 +93,14 @@ function members({ compound, folder, isUser }, options) {
     if (ref?.folder) {
       matches = matches.filter(item => item.folder?.name === ref.folder);
       if (matches.length !== 1) {
-        throw new Error(`Can not find folder with name '${ref.folder}' for configuration '${name}' in compound '${compound.name}'.`);
+        throw new Error(say`Can not find folder with name '${ref.folder}' for configuration '${name}' in compound '${compound.name}'.`);
       }
     }
     const local = matches.filter(item => item.folder === folder && item.isUser === isUser);
     if (matches.length > 1 && local.length) matches = local;
-    if (!matches.length) throw new Error(`Could not find launch configuration '${name}' in the workspace.`);
+    if (!matches.length) throw new Error(say`Could not find launch configuration '${name}' in the workspace.`);
     if (matches.length > 1) {
-      throw new Error(`There are multiple launch configurations '${name}' in the workspace. Use folder name to qualify the configuration.`);
+      throw new Error(say`There are multiple launch configurations '${name}' in the workspace. Use folder name to qualify the configuration.`);
     }
     selected.push(matches[0]);
   }
@@ -112,8 +113,8 @@ function problemOf({ type, request }, types) {
     return request ? `Attribute 'request' has an unsupported value '${request}' in the chosen debug configuration.`
       : "Attribute 'request' is missing from the chosen debug configuration.";
   }
-  if (!type) return "Missing property 'type' for the chosen launch configuration.";
-  if (!types.has(type)) return `Configured debug type '${type}' is not supported.`;
+  if (!type) return say("Missing property 'type' for the chosen launch configuration.");
+  if (!types.has(type)) return say`Configured debug type '${type}' is not supported.`;
 }
 
 export function launchPicker({ workspace, computer, contributions, types, isOn, adapterFor, request, resolveInputs, resolveVariables, activate, api, providers, sessions, choices, chosen, language, correct }) {
@@ -126,7 +127,7 @@ export function launchPicker({ workspace, computer, contributions, types, isOn, 
     const found = known.filter(item => [...providers.values()].some(({ resolve, type }) => resolve && type === item.type));
     if (found.length < 2) return found.length === known.length ? found[0]?.type : undefined;
     const items = found.map(({ label, type }, handle) => ({ label: label || type, handle }));
-    const answer = await request({ type: 'pick', title: 'Select debugger', items }, token);
+    const answer = await request({ type: 'pick', title: say('Select debugger'), items }, token);
     return answer.ok ? found[answer.value]?.type ?? null : null;
   }
 
@@ -166,7 +167,7 @@ export function launchPicker({ workspace, computer, contributions, types, isOn, 
       : visible(options);
     if (!shown.length && !browses && !guessed) throw new Error('Add a configuration to .vscode/launch.json for your debugger extension.');
     const choice = guessed ? { config: {}, folder: active, guessed }
-      : (browses ? undefined : await following(shown)) ?? await choices.choose(shown, { browses, query, placeholder: 'Type the name of a launch configuration to run.' }, token);
+      : (browses ? undefined : await following(shown)) ?? await choices.choose(shown, { browses, query, placeholder: say('Type the name of a launch configuration to run.') }, token);
     if (!choice) return;
     if (startedByUser && !requested && !guessed && !choice.isDynamic) await chosen(targetOf(choice));
     const { compound } = choice;
@@ -216,7 +217,7 @@ export function launchPicker({ workspace, computer, contributions, types, isOn, 
         const answer = await request({
           type: 'pick', title: duplicate.label + ' is already running',
           placeholder: 'Do you want to start another instance?',
-          items: [{ label: 'Start Another Instance', handle: 0 }, { label: 'Cancel', handle: 1 }],
+          items: [{ label: 'Start Another Instance', handle: 0 }, { label: say('Cancel'), handle: 1 }],
         }, token);
         if (!answer.ok || answer.value !== 0 || token.isCancellationRequested) return;
       }
@@ -294,7 +295,7 @@ export function launchPicker({ workspace, computer, contributions, types, isOn, 
       const problem = problemOf({ type, request: asks }, types);
       if (problem) throw new Refusal(problem, { missing: type && !types.has(type) ? type : undefined });
       const known = contributions.find(item => item.type === type);
-      if (known && !isOn(known)) throw new Refusal(`Configured debug type '${type}' is installed but not supported in this environment.`);
+      if (known && !isOn(known)) throw new Refusal(say`Configured debug type '${type}' is installed but not supported in this environment.`);
       // Somebody who writes a debugger can start its adapter alone. It waits at a port.
       const adapter = () => typeof config.debugServer === 'number' ? undefined : adapterFor(type);
       const factory = adapter();

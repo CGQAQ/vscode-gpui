@@ -3,6 +3,7 @@ import { gutterMenus } from './diff-gutter.mjs';
 import { resource } from './diff-documents.mjs';
 import { codicon } from './extensions.mjs';
 import { tabResource } from './tabs.mjs';
+import { say } from './words.mjs';
 
 /** Menus that need a proposal, and only extensions fill. */
 export const editorProposals = new Map([
@@ -33,11 +34,11 @@ export const placeResource = ({ tab, uri, side, text }) => text ? resource(text,
 
 // Where VS Code has them (clipboard.ts, editor.contribution.ts, debug.contribution.ts).
 const inner = [
-  { parent: 'editor/title', menu: 'editor/title/run', title: 'Run or Debug...', icon: 'debug-run', group: 'navigation@-1', split: true },
-  { parent: 'editor/context', menu: 'editor/context/copy', title: 'Copy As', group: '9_cutcopypaste@3' },
-  { parent: 'editor/context', menu: 'editor/context/share', title: 'Share', group: '11_share@-1', when: 'resourceScheme != output && editorTextFocus' },
-  { parent: 'editor/title/context', menu: 'editor/title/context/share', title: 'Share', group: '11_share@-1', when: '!multipleEditorsSelectedInGroup' },
-  { parent: 'explorer/context', menu: 'explorer/context/share', title: 'Share', group: '11_share@-1' },
+  { parent: 'editor/title', menu: 'editor/title/run', title: say('Run or Debug...'), icon: 'debug-run', group: 'navigation@-1', split: true },
+  { parent: 'editor/context', menu: 'editor/context/copy', title: say('Copy As'), group: '9_cutcopypaste@3' },
+  { parent: 'editor/context', menu: 'editor/context/share', title: say('Share'), group: '11_share@-1', when: 'resourceScheme != output && editorTextFocus' },
+  { parent: 'editor/title/context', menu: 'editor/title/context/share', title: say('Share'), group: '11_share@-1', when: '!multipleEditorsSelectedInGroup' },
+  { parent: 'explorer/context', menu: 'explorer/context/share', title: say('Share'), group: '11_share@-1' },
 ];
 
 /** Puts these menus into their parents, when an extension has something for them. */

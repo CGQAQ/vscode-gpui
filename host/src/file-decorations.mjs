@@ -3,6 +3,7 @@ import { extUri } from 'vs/base/common/resources.js';
 import { raceCancellation } from 'vs/base/common/async.js';
 import { CancellationTokenSource } from 'vs/base/common/cancellation.js';
 import { keyOf, resourceOf } from './texts.mjs';
+import { say } from './words.mjs';
 
 // The window names a file by its path, and anything else by its address.
 // Rows in views of extensions often stand for things that are no files.
@@ -31,7 +32,7 @@ function combine(values, child) {
   const color = values.find(item => item.color)?.color ?? child?.color;
   // As in VS Code, a folder shows that something inside stands out, and then
   // it does not show its own letters.
-  if (child) return { badge: '●', color, tooltip: 'Contains emphasized items', inside: true };
+  if (child) return { badge: '●', color, tooltip: say('Contains emphasized items'), inside: true };
   const tooltip = [...new Set(values.map(item => item.tooltip).filter(Boolean))].join(' • ').slice(0, 1024);
   const badge = values.map(item => item.badge).filter(Boolean).join(', ').slice(0, 64);
   return { tooltip: tooltip || undefined, badge: badge || undefined, color };

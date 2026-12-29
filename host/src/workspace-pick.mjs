@@ -1,4 +1,5 @@
 import { dirname, posix } from 'node:path';
+import { say } from './words.mjs';
 
 // An extension can provide a folder. Its path alone says nothing then.
 const isLocal = uri => !uri.scheme || uri.scheme === 'file';
@@ -21,7 +22,7 @@ export async function pickWorkspaceFolder(workspace, request, options) {
   }));
   const placeholder = typeof options?.placeHolder === 'string' ? options.placeHolder : undefined;
   const { ok, value } = await request({
-    type: 'pick', items, placeholder: placeholder || 'Select workspace folder',
+    type: 'pick', items, placeholder: placeholder || say('Select workspace folder'),
     options: { active: 0, matchDescription: true, ignoreFocusOut: options?.ignoreFocusOut === true },
   });
   if (!ok || !Number.isSafeInteger(value) || value < 0 || value >= paths.length) return;

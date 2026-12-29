@@ -1,4 +1,5 @@
 import { StringDecoder } from 'node:string_decoder';
+import { say } from '../words.mjs';
 import { running } from './states.mjs';
 import { visiblePlan } from './configuration.mjs';
 import { closing, icon, looks, opening } from './looks.mjs';
@@ -81,7 +82,7 @@ export function createTaskTerminals({ allocate, api, close, emit, start, input, 
           await close(term, term.stopping ?? reason.Process, code);
         } else {
           emit(term, 'data', { text: closing(shown, code, look) });
-          if (!look.keepsName) emit(term, 'title', { name: task.name + ' · ' + (code ? 'Exited with code ' + code : 'Completed') });
+          if (!look.keepsName) emit(term, 'title', { name: task.name + ' · ' + (code ? say`Exited with code ${code}` : say('Completed')) });
           retained.set(term.id, term);
           // Bound retained terminal scrollback across repeated runs.
           if (retained.size > 32) await retire(retained.values().next().value);

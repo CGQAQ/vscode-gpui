@@ -3,6 +3,7 @@ import { CancellationTokenSource } from 'vs/base/common/cancellation.js';
 import { CancellationError, isCancellationError } from 'vs/base/common/errors.js';
 import { localProgressId } from './ui-native.mjs';
 import { embeddingInput } from './embedding-data.mjs';
+import { say } from './words.mjs';
 
 export const compareEmbeddings = 'workbench.action.compareTextEmbeddings';
 
@@ -60,7 +61,7 @@ export function createEmbeddings({ ext, extensions, activate, request, send, ui,
         texts.length + (texts.length === 1 ? ' text' : ' texts') + ' (' + bytes + ' bytes)',
         'The provider may send this text to an external service.'].join('\n');
       const title = 'Share text with this embedding provider?';
-      const buttons = [{ handle: 0, title: 'Cancel', isCloseAffordance: true }, { handle: 1, title: 'Allow Once' }];
+      const buttons = [{ handle: 0, title: say('Cancel'), isCloseAffordance: true }, { handle: 1, title: say('Allow Once') }];
       // The native queue can be blocked by an unrelated consent dialog.
       // Cancel immediately, even while the request is still queued.
       const ask = (body, actions) => raceCancellationError(ui.modalMessage('warn', title, body, actions, token), token);

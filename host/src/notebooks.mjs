@@ -45,6 +45,7 @@ import { drawDiagrams } from './diagrams/notebook.mjs';
 import { readFormulas } from './formulas/formulas.mjs';
 import { isAddress, isThere } from './remote/authorities.mjs';
 import { reasons } from './save.mjs';
+import { say } from './words.mjs';
 
 const limit = 64 * 1024 * 1024;
 const token = CancellationToken.None;
@@ -1035,12 +1036,12 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
     if (action !== 'pick') return;
     const { ways, current } = outputs.ways(book, cell, view, group);
     const items = ways.map((way, i) => ({ handle: i, label: way.mime, picked: way === current,
-      description: way === current ? 'Currently Active' : undefined,
-      detail: way.missing ? 'renderer not available' : way.name ?? 'Built-in' }));
+      description: way === current ? say('Currently Active') : undefined,
+      detail: way.missing ? say('renderer not available') : way.name ?? say('Built-in') }));
     if (ways.some(way => way.missing && ofJupyter.has(way.mime))) {
-      items.push({ handle: ways.length, label: 'Install additional renderers from the marketplace' });
+      items.push({ handle: ways.length, label: say('Install additional renderers from the marketplace') });
     }
-    const result = await request({ type: 'pick', placeholder: 'Select mimetype to render for current output', items });
+    const result = await request({ type: 'pick', placeholder: say('Select mimetype to render for current output'), items });
     if (result.ok && result.value === ways.length) return void execute('workbench.extensions.search', ['@id:ms-toolsai.jupyter']);
     const way = ways[result.value], now = outputs.find(cell, group.id);
     if (!result.ok || !way || way === current || book.closed || !book.cells.includes(cell) || !now) return;
@@ -1049,8 +1050,8 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
   }
 
   async function saveOrder() {
-    const { ok, value } = await request({ type: 'pick', placeholder: 'Settings file to save in',
-      items: ['User Settings', 'Workspace Settings'].map((label, handle) => ({ handle, label })) });
+    const { ok, value } = await request({ type: 'pick', placeholder: say('Settings file to save in'),
+      items: [say('User Settings'), say('Workspace Settings')].map((label, handle) => ({ handle, label })) });
     const targets = [ConfigurationTarget.USER, ConfigurationTarget.WORKSPACE];
     if (ok && targets[value]) await saveSetting(targets[value], 'notebook.displayOrder', outputs.order());
   }

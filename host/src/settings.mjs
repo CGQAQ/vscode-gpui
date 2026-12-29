@@ -18,6 +18,7 @@ import { folderFiles, named, newFile, readStandalone, standalone, standaloneSett
 import { isElsewhere, isLocal } from './remote/settings.mjs';
 import { renewed } from './old-settings.mjs';
 import { keyOf } from './texts.mjs';
+import { say } from './words.mjs';
 import { allFolders, containingFolder, hasWorkspace, isMulti, isOnDisk } from './workspace.mjs';
 import applicationKeys from './application-settings.json' with { type: 'json' };
 
@@ -123,8 +124,8 @@ export function documentSettings({ defaults, policy, userLocal, userRemote, work
   return fixed;
 }
 
-const targets = new Map([[ConfigurationTarget.USER, 'User Settings'], [ConfigurationTarget.WORKSPACE, 'Workspace Settings'],
-  [ConfigurationTarget.WORKSPACE_FOLDER, 'Folder Settings']]);
+const targets = new Map([[ConfigurationTarget.USER, say('User Settings')], [ConfigurationTarget.WORKSPACE, say('Workspace Settings')],
+  [ConfigurationTarget.WORKSPACE_FOLDER, say('Folder Settings')]]);
 
 export function createSettings(workspace, dataDir, defaults, { scopeOf, exists, userFile, userTasks }, report, mode = { trusted: true }) {
   const sharedFile = join(dataDir, 'settings.json');

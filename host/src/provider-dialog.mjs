@@ -3,8 +3,9 @@
 // rows below complete it.
 import { FileType, FileSystemProviderErrorCode as Code } from 'vs/platform/files/common/files.js';
 import { basename, dirname, isEqual, joinPath } from 'vs/base/common/resources.js';
+import { say } from './words.mjs';
 
-const noPath = 'Please enter a path that exists.';
+const noPath = say('Please enter a path that exists.');
 const isFolder = type => !!(type & FileType.Directory);
 /** Folders end with a slash, so that typing goes on inside of them. */
 const inside = folder => folder.path.endsWith('/') ? folder.path : folder.path + '/';
@@ -18,7 +19,7 @@ export async function providerDialog({ files, open, confirm, tell }, { start, sa
   try { stat = await files.$stat(start); }
   catch (error) {
     if (error.name === Code.Unavailable || !start.path.startsWith('/')) {
-      tell(`File system provider for ${start.toString()} is not available.`);
+      tell(say`File system provider for ${start.toString()} is not available.`);
       return;
     }
   }
@@ -81,10 +82,10 @@ export async function providerDialog({ files, open, confirm, tell }, { start, sa
 
     async function write(uri) {
       const found = await files.$stat(uri).catch(() => {});
-      if (found && isFolder(found.type)) return refuse('The folder already exists. Please use a new file name.');
+      if (found && isFolder(found.type)) return refuse(say('The folder already exists. Please use a new file name.'));
       const place = await files.$stat(dirname(uri)).catch(() => {});
       if (!place || !isFolder(place.type)) return refuse(noPath);
-      if (!found || await confirm(`${basename(uri)} already exists. Are you sure you want to overwrite it?`)) finish([uri]);
+      if (!found || await confirm(say`${basename(uri)} already exists. Are you sure you want to overwrite it?`)) finish([uri]);
     }
 
     async function accept() {
@@ -102,17 +103,17 @@ export async function providerDialog({ files, open, confirm, tell }, { start, sa
       const path = value.replace(/(?<=.)\/+$/, '');
       const uri = folder.with({ path: path || '/' });
       if (save) {
-        if (value.endsWith('/')) return refuse('Please enter a valid file name.');
+        if (value.endsWith('/')) return refuse(say('Please enter a valid file name.'));
         return write(types.length && !/[^/]\.[^./]+$/.test(path) ? uri.with({ path: path + '.' + types[0] }) : uri);
       }
       const found = await files.$stat(uri).catch(() => {});
       if (!found) return refuse(noPath);
       if (isFolder(found.type) ? wantFolders : wantFiles) return finish([uri]);
-      refuse(wantFiles ? 'Please select a file.' : 'Please select a folder.');
+      refuse(wantFiles ? say('Please select a file.') : say('Please select a folder.'));
     }
 
     const input = open({
-      type: 'quickPick', title: title || label, placeholder: boxes ? 'Folder path (use Space to select items)' : 'Folder path',
+      type: 'quickPick', title: title || label, placeholder: boxes ? say('Folder path (use Space to select items)') : say('Folder path'),
       ignoreFocusOut: true, canSelectMany: boxes, sortByLabel: false, matchOnLabel: false, busy: true, items: [],
       // Nothing waits here: the host goes on with the answers of the window.
     }, { $onDidHide: () => finish(), $onDidAccept: () => void accept(), $onDidChangeValue: (_, text) => void change(text) });

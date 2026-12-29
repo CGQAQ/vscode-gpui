@@ -5,6 +5,7 @@ import { NewSymbolNameTag, NewSymbolNameTriggerKind } from 'vs/editor/common/lan
 import { prepareLocation } from './provider-commands.mjs';
 import { wantsReview } from './refactor-preview.mjs';
 import { documentSettings } from './settings.mjs';
+import { say } from './words.mjs';
 
 const maxNames = 100;
 const hint = `Enter to Rename, ${process.platform === 'darwin' ? '⇧Enter' : 'Shift+Enter'} to Preview`;
@@ -108,7 +109,7 @@ export function createRenameSuggestions({
         ...preview && { preview: true, prompt: hint },
       };
       const prompt = request({
-        type: 'pick', title: 'Rename Symbol', placeholder: 'New name', initialValue: location.text, options,
+        type: 'pick', title: say('Rename Symbol'), placeholder: 'New name', initialValue: location.text, options,
       }, token);
       if (state.handles.length) void collect(state, NewSymbolNameTriggerKind.Automatic, location.text);
       const reply = await prompt, { ok } = reply;
@@ -123,13 +124,13 @@ export function createRenameSuggestions({
       // Looking at a preview moves away from the name, which ends nothing.
       if (previewed || wantsReview(result.edits)) live = undefined;
       const applied = await applyEdits(result.edits, versions, guard, {
-        preview: previewed, refactoring: true, title: `Renaming ${location.text} to ${value}`,
+        preview: previewed, refactoring: true, title: say`Renaming ${location.text} to ${value}`,
       });
       if (applied === false) {
         throw new Error('Could not apply this rename. Check for changes or unsupported edits.');
       }
       if (applied) {
-        const text = `Successfully renamed '${location.text}' to '${value}'. Summary: ${summary(result.edits)}`;
+        const text = say`Successfully renamed '${location.text}' to '${value}'. Summary: ${summary(result.edits)}`;
         send({ type: 'announce', text });
       }
     } catch (error) {

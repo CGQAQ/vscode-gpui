@@ -14,6 +14,7 @@ import { startThere, toldFolder } from './remote/starts.mjs';
 import { filePath } from './documents.mjs';
 import { URI } from 'vs/base/common/uri.js';
 import { keyOf } from './texts.mjs';
+import { say } from './words.mjs';
 import { containingFolder, firstFolder, isMulti, namedFolder } from './workspace.mjs';
 
 // The number of the API for a group beside the active one.
@@ -399,7 +400,7 @@ export function createTerminals({ menus, configuration, ext, send, dispatch, wor
       else if (workspace.folders.length > 1) {
         const choices = workspace.folders.slice();
         const folder = await request({
-          type: 'pick', title: 'Create New Terminal', placeholder: 'Select the working directory for the new terminal',
+          type: 'pick', title: say('Create New Terminal'), placeholder: 'Select the working directory for the new terminal',
           items: choices.map(({ name, index, uri }) => ({ handle: index, label: name, description: far ? uri.path : uri.fsPath })),
         });
         if (!folder.ok || !Number.isSafeInteger(folder.value) || !choices[folder.value]) return;
