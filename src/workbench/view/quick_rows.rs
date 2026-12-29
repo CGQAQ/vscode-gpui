@@ -110,7 +110,8 @@ impl Workbench {
                     Colors { text, marked },
                     16.,
                 )
-                .when(choice.header, |s| s.font_weight(FontWeight::SEMIBOLD)),
+                .when(choice.header, |s| s.font_weight(FontWeight::SEMIBOLD))
+                .when(choice.struck, |s| s.line_through()),
             )
             .when(
                 !choice.detail.is_empty() || !icons_in(item, 1).is_empty(),

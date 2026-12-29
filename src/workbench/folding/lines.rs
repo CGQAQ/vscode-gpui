@@ -177,6 +177,29 @@ mod tests {
     }
 
     #[test]
+    fn the_same_lines_fold_as_in_vs_code() {
+        use crate::workbench::conform;
+        type Row = (String, bool, bool, usize, Vec<(usize, usize)>);
+        let marked = regions(r"^\s*//\s*#?region\b", r"^\s*//\s*#?endregion\b");
+        conform::same(conform::examples::<Row>("folds").into_iter().map(|row| {
+            let (text, off_side, has_regions, limit, expected) = row;
+            let rules = Rules {
+                off_side,
+                region: marked.region.clone().filter(|_| has_regions),
+                ..Default::default()
+            };
+            let all = ranges(&text, 4, limit, &rules).folds;
+            // `end_line` is the first line behind the fold.
+            let own = all.iter().map(|fold| (fold.start_line, fold.end_line - 1));
+            (
+                format!("{text}\n{off_side} {has_regions} {limit}"),
+                own.collect(),
+                expected,
+            )
+        }));
+    }
+
+    #[test]
     fn deeper_lines_fold_and_empty_ones_follow_the_language() {
         let text = "head\n\tsub\n\t  code\n\n\tnext\n\nend\n";
         let mut rules = Rules::default();

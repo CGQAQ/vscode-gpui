@@ -1,12 +1,15 @@
-import { isAbsolute } from 'node:path';
+import { isAbsolute, relative } from 'node:path';
 import { CancellationToken, CancellationTokenSource } from 'vs/base/common/cancellation.js';
 import { pieceToQuery, prepareQuery, scoreFuzzy2 } from 'vs/base/common/fuzzyScorer.js';
 import { URI, uriToFsPath } from 'vs/base/common/uri.js';
-import { SymbolKind } from 'vs/editor/common/languages.js';
+import { SymbolKind, SymbolKinds } from 'vs/editor/common/languages.js';
 import { getWorkspaceSymbols, WorkspaceSymbolProviderRegistry } from 'vs/workbench/contrib/search/common/search.js';
+import { containingFolder } from './workspace.mjs';
 
 const limit = 500;
 const label = value => typeof value === 'string' ? value.slice(0, 512).replace(/[\u0000-\u001f]/g, ' ').trim().toWellFormed() : '';
+// Quick Open lists these together with files. It leaves out what is in others.
+const global = new Set([SymbolKind.Class, SymbolKind.Enum, SymbolKind.File, SymbolKind.Interface, SymbolKind.Namespace, SymbolKind.Package, SymbolKind.Module]);
 const position = (line, column) => ({ line: line - 1, character: column - 1 });
 
 export function displaySymbol(symbol, lazy = false) {
@@ -31,7 +34,7 @@ export function displaySymbol(symbol, lazy = false) {
 
 // Like SymbolsQuickAccessProvider, ask providers for the first term, then
 // match the rest against either a multi-word name or its container and path.
-function searchTerms(value) {
+function searchTerms(value, place) {
   const query = prepareQuery(value);
   const split = query.values?.length > 1;
   const name = split ? pieceToQuery(query.values[0]) : query;
@@ -47,16 +50,28 @@ function searchTerms(value) {
       }
       const [score] = scoreFuzzy2(item.name, name);
       if (score == null || !container) return score;
-      const [extra] = scoreFuzzy2(`${item.container ?? ''} ${item.path}`, container);
+      const [extra] = scoreFuzzy2(`${item.container ? `${item.container} • ` : ''}${place(item.path)}`, container);
       if (extra != null) return score + extra;
     },
   };
 }
 
-export function createWorkspaceSymbols({ ext, activate, send }) {
+export function createWorkspaceSymbols({ ext, activate, send, folders }) {
   const features = ext.ExtHostLanguageFeatures;
   const registrations = new Map();
   let active;
+
+  /** The path as the list shows it. */
+  function place(path) {
+    const folder = containingFolder(folders, path);
+    if (!folder) return path;
+    const inside = relative(folder.uri.fsPath, path);
+    return folders.length > 1 ? `${folder.name} • ${inside}` : inside;
+  }
+
+  // The best first, then by name and kind.
+  const order = (a, b) => b.score - a.score || a.item.name.toLowerCase().localeCompare(b.item.name.toLowerCase())
+    || SymbolKinds.toIcon(a.item.kind).id.localeCompare(SymbolKinds.toIcon(b.item.kind).id);
 
   function release(handle, id) {
     if (id != null) features.$releaseWorkspaceSymbols(handle, id).catch(console.warn);
@@ -100,23 +115,23 @@ export function createWorkspaceSymbols({ ext, activate, send }) {
     registrations.set(handle, WorkspaceSymbolProviderRegistry.register(provider));
   }
 
-  async function request({ session, query }) {
+  async function request({ session, query, global: only }) {
     cancel();
     const state = active = { session, source: new CancellationTokenSource(), caches: new Map(), entries: [] };
     try {
       await activate('onCommand:workbench.action.showAllSymbols');
       if (active !== state) return;
-      const terms = searchTerms(query);
+      const terms = searchTerms(query, place);
       const results = await getWorkspaceSymbols(terms.query, state.source.token);
       if (active !== state) return;
       for (const { symbol, provider } of results) {
         if (!registrations.has(provider.handle)) continue;
         const item = displaySymbol(symbol, !!provider.resolveWorkspaceSymbol);
-        if (!item) continue;
+        if (!item || only && item.container && !global.has(item.kind)) continue;
         const score = terms.score(item);
         if (score != null) state.entries.push({ symbol, provider, item, score });
       }
-      state.entries.sort((a, b) => b.score - a.score);
+      state.entries.sort(order);
       if (state.entries.length > limit) state.entries.length = limit;
       const retained = new Set(state.entries.map(entry => entry.provider.handle));
       for (const [handle, id] of state.caches) {

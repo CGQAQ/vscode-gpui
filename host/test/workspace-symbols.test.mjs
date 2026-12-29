@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { dirname, resolve } from 'node:path';
 import test from 'node:test';
 import { launch, project } from './helpers.mjs';
 
@@ -29,9 +29,10 @@ test('workspace symbols merge providers and preserve lazy identity across a sepa
   const { h, path, ask, accept } = await setup(t);
   const start = { line: 0, character: 0 };
   const item = { name: 'greet', kind: 11, container: 'demo', path, start, end: start };
+  // Without a text they are in the order of their names.
   assert.deepEqual(await ask(1, ''), [
-    { name: 'Symbols', kind: 1, path, start: { line: 0, character: 3 }, end: { line: 0, character: 10 } },
     item,
+    { name: 'Symbols', kind: 1, path, start: { line: 0, character: 3 }, end: { line: 0, character: 10 } },
   ]);
   h.command('test.workspaceSymbolApi');
   assert.deepEqual(await h.message(), [
@@ -39,19 +40,27 @@ test('workspace symbols merge providers and preserve lazy identity across a sepa
     ['greet', 11, true, true, 'file', null],
     ['remote', 1, true, true, 'mem', 3],
   ]);
-  assert.deepEqual(await accept(1, 1), {
+  assert.deepEqual(await accept(1, 0), {
     ...item, start: { line: 1, character: 16 }, end: { line: 1, character: 21 },
   });
-  assert.equal(await accept(1, 1), null);
+  assert.equal(await accept(1, 0), null);
   await h.stop();
 });
 
 test('Show All Symbols supports fuzzy names, containers, eager locations and bounded results', async t => {
-  const { h, ask, accept } = await setup(t);
+  const { h, path, ask, accept } = await setup(t);
   h.command('test.showAllSymbols');
   await h.next('showAllSymbols');
   assert.deepEqual((await ask(1, 'grt demo')).map(s => s.name), ['greet']);
   assert.deepEqual(await ask(2, 'grt nowhere12345'), []);
+  // The path counts from the folder of the workspace on.
+  assert.deepEqual((await ask(5, 'grt symbols.js')).map(s => s.name), ['greet']);
+  assert.deepEqual(await ask(6, `grt ${dirname(path)}`), []);
+  // Quick Open leaves out what is in something else, but keeps classes and files.
+  h.send({ type: 'workspaceSymbols', session: 7, query: 'greet', global: true });
+  assert.deepEqual((await h.next('workspaceSymbols')).items, []);
+  h.send({ type: 'workspaceSymbols', session: 8, query: 'rank', global: true });
+  assert.equal((await h.next('workspaceSymbols')).items.length, 2);
   const ranked = await ask(3, 'rank');
   assert.deepEqual(ranked.map(s => s.name), ['rank', 'aRank']);
   assert.deepEqual(await accept(3), ranked[0]);

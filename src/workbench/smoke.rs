@@ -7652,7 +7652,7 @@ async fn exercise(
         view.downgrade()
             .update_in(cx, |app, w, cx| app.pick(Picker::Themes, w, cx))
             .unwrap();
-        for ch in ["l", "i", "g", "h", "t", "enter"] {
+        for ch in ["l", "i", "g", "h", "t", "space", "2", "enter"] {
             key(cx, ch);
         }
         wait_for!(|_: &Workbench, cx: &App| theme::palette(cx).sidebar == 0xffede3);
@@ -8313,7 +8313,8 @@ async fn exercise(
             |a: &Workbench, _: &App| matches!(a.picker, Some(Picker::Editors(_)))
                 && a.choices.len() == 3
                 && a.choices[0].title == "main.rs"
-                && a.choices[0].detail.contains("Group 2 · Active · Pinned")
+                && a.choices[0].group.as_deref() == Some("Group 2")
+                && a.choices[0].detail.ends_with("Active · Pinned")
         );
         key(cx, "escape");
         key(cx, "cmd-p");
@@ -14016,7 +14017,7 @@ async fn exercise(
     }
     wait_for!(|a: &Workbench, _: &App| a.choices.len() == 1
         && a.choices[0].title == "greet"
-        && a.choices[0].detail == "demo · symbols.js");
+        && a.choices[0].detail == "demo • symbols.js");
     draw(cx, "workspace-symbols");
     key(cx, "enter");
     wait_for!(|a: &Workbench, cx: &App| a.picker.is_none()
@@ -14786,7 +14787,7 @@ async fn exercise(
     draw(cx, "paper");
     key(cx, "cmd-k");
     key(cx, "cmd-t");
-    for ch in ["d", "a", "r", "k", "enter"] {
+    for ch in ["d", "a", "r", "k", "space", "2", "enter"] {
         key(cx, ch);
     }
     wait_for!(|_: &Workbench, cx: &App| theme::palette(cx).editor == 0x121314);

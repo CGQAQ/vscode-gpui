@@ -2,6 +2,7 @@
 use super::*;
 use picker::{Choice, Picker};
 use quick_access::keys::{CENTER as QUICK_CENTER, TOP as QUICK_TOP};
+use quick_input::matching::Query;
 use view::menu_bar::{Mode, VISIBILITY};
 
 struct Row {
@@ -118,15 +119,14 @@ impl Workbench {
         if !matches!(self.picker, Some(Picker::Layout(_))) {
             return false;
         }
-        let query = self.query.read(cx).value().to_lowercase();
+        let query = Query::new(&self.query.read(cx).value());
         let chosen = self.choices.get(self.selected).map(|choice| choice.index);
         let mut group = "";
         let mut choices = vec![];
         for (index, row) in self.layout_rows().into_iter().enumerate() {
-            let title = quick_access::marks(row.title, &query);
-            let Some(marks) = title
-                .or_else(|| quick_access::marks(row.group, &query).map(|_| Default::default()))
-            else {
+            let title = query.marks(row.title);
+            let group_fits = || query.marks(row.group).map(|_| Default::default());
+            let Some(marks) = title.or_else(group_fits) else {
                 continue;
             };
             choices.push(Choice {

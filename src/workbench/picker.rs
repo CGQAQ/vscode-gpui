@@ -269,33 +269,31 @@ pub(super) struct Choice {
     pub group: Option<SharedString>,
     /// Names the rows below. It cannot be chosen.
     pub header: bool,
+    /// Nobody should use this anymore.
+    pub struck: bool,
     /// The shortcut of a command.
     pub keys: String,
     pub(super) index: usize,
     pub(super) score: usize,
 }
 
-fn score(label: &str, query: &str) -> Option<usize> {
-    if query.is_empty() {
-        return Some(0);
+impl Picker {
+    /// Lists that keep their order while someone types.
+    fn keeps_order(&self) -> bool {
+        match self {
+            Self::Terminal(menu) => menu.keeps_order(),
+            Self::DocumentSymbols { .. }
+            | Self::WorkspaceSymbols { .. }
+            | Self::Editors(_)
+            | Self::CompareFile(_)
+            | Self::DebugConsoles(_)
+            | Self::Extension { .. }
+            | Self::Recent
+            | Self::Remote(_)
+            | Self::Coverage(_) => true,
+            _ => false,
+        }
     }
-    let label = label.to_lowercase();
-    if let Some(at) = label.find(query) {
-        return Some(at);
-    }
-    let mut tail = label.as_str();
-    for needle in query.chars() {
-        let index = tail.find(needle)?;
-        tail = &tail[index + needle.len_utf8()..];
-    }
-    // A query like "insertsnip" should find "Snippets: Insert Snippet"
-    // before "Insert Test Snippet", even with the category in front.
-    if label.contains(' ')
-        && let Some(at) = label.replace(' ', "").find(query)
-    {
-        return Some(512 + at);
-    }
-    Some(1024 + label.len() - tail.len())
 }
 
 impl Workbench {
@@ -450,23 +448,29 @@ impl Workbench {
             return;
         }
         let Some(picker) = &self.picker else { return };
-        let input = self.query.read(cx).value().to_lowercase();
-        let query = match picker {
+        let input = self.query.read(cx).value().to_string();
+        let typed = match picker {
             Picker::DocumentSymbols { .. } => self.quick_term(&input),
             Picker::Editors(editors) => editors.term(&input),
             Picker::Signs(_) => "",
             _ => input.as_str(),
         };
+        let lower = typed.to_lowercase();
+        let query = lower.as_str();
+        let sought = quick_input::matching::Query::new(typed);
         let mut list = vec![];
         let mut add = |i, title: &str, detail: &str| {
-            let key = score(title, query).or_else(|| score(detail, query).map(|rank| rank + 2048));
-            if let Some(score) = key {
+            let marks = sought.marks(title);
+            let detail_marks = sought.marks(detail);
+            if marks.is_some() || detail_marks.is_some() {
                 list.push(Choice {
                     index: i,
                     title: title.to_owned(),
                     detail: detail.to_owned(),
-                    score,
-                    marks: quick_access::marks(title, query).unwrap_or_default(),
+                    // Rows whose name fits come first.
+                    score: usize::from(marks.is_none()),
+                    marks: marks.unwrap_or_default(),
+                    detail_marks: detail_marks.unwrap_or_default(),
                     ..Default::default()
                 });
             }
@@ -485,7 +489,7 @@ impl Workbench {
             Picker::ReportTarget(menu) => menu.choices(add),
             Picker::Metered(menu) => menu.choices(add),
             Picker::Signs(places) => places.choices(add),
-            Picker::Editors(editors) => editors.choices(self, add),
+            Picker::Editors(editors) => list = editors.rows(self, typed),
             Picker::Transfer(review) => review.choices(&self.workspace, add),
             Picker::Versions(menu) => menu.choices(add),
             Picker::Rollback(menu) => menu.choices(add),
@@ -600,59 +604,17 @@ impl Workbench {
                 state: symbols::Search::Ready(items),
                 ..
             } => {
-                let term = query.strip_prefix('#').unwrap_or(query).trim();
+                let term = typed.strip_prefix('#').unwrap_or(typed).trim();
+                let mut finder = symbols::sought::Finder::new(term);
                 for (index, item) in items.iter().enumerate() {
-                    let title = item.symbol.name.clone();
-                    list.push(Choice {
-                        index,
-                        detail: self.symbol_detail(item),
-                        glyph: item.symbol.glyph(),
-                        marks: quick_access::marks(&title, term).unwrap_or_default(),
-                        title,
-                        ..Default::default()
-                    });
+                    list.push(self.symbol_row(index, item, &mut finder));
                 }
             }
             Picker::DocumentSymbols {
-                items: Some(items), ..
-            } => {
-                let grouped = input.starts_with("@:") || query.starts_with(':');
-                let term = query.strip_prefix(':').unwrap_or(query).trim();
-                for (index, symbol) in items.iter().enumerate() {
-                    let container = symbol.container.as_deref().unwrap_or("");
-                    let detail = [Some(container), symbol.detail.as_deref()]
-                        .into_iter()
-                        .flatten()
-                        .filter(|s| !s.is_empty())
-                        .collect::<Vec<_>>()
-                        .join(" · ");
-                    if let Some(score) = score(&symbol.name, term).or_else(|| {
-                        score(&format!("{} {container}", symbol.name), term).map(|s| s + 2048)
-                    }) {
-                        list.push(Choice {
-                            index,
-                            score,
-                            glyph: symbol.glyph(),
-                            title: symbol.name.clone(),
-                            marks: quick_access::marks(&symbol.name, term).unwrap_or_default(),
-                            detail,
-                            ..Default::default()
-                        });
-                    }
-                }
-                if grouped {
-                    let kind = |choice: &Choice| items[choice.index].kind_label();
-                    list.sort_by_key(|c| (kind(c), c.score));
-                    for ix in 0..list.len() {
-                        let label = kind(&list[ix]);
-                        if ix == 0 || kind(&list[ix - 1]) != label {
-                            list[ix].group = Some(label.into());
-                        }
-                    }
-                } else {
-                    list.sort_by_key(|c| c.score);
-                }
-            }
+                items: Some(items),
+                book,
+                ..
+            } => list = symbols::sought::rows(items, typed.trim(), book.is_none()),
             Picker::TerminalProfile(menu) => menu.choices(add),
             Picker::Terminal(menu) => {
                 menu.choices(add);
@@ -719,9 +681,21 @@ impl Workbench {
             }
             Picker::DebugConsoles(items) => {
                 for (index, (_, label, detail)) in items.iter().enumerate() {
-                    add(index, label, detail);
+                    if let Some(marks) = sought.loose(label) {
+                        list.push(Choice {
+                            index,
+                            title: label.clone(),
+                            detail: detail.clone(),
+                            marks,
+                            ..Default::default()
+                        });
+                    }
                 }
-                add(items.len(), "Start a New Debug Session", "");
+                list.push(Choice {
+                    index: items.len(),
+                    title: "Start a New Debug Session".into(),
+                    ..Default::default()
+                });
             }
             Picker::OutputChannels(items) => {
                 for (i, id) in items.iter().enumerate() {
@@ -750,13 +724,7 @@ impl Workbench {
                 }
             }
             Picker::CompareFile(_) => {
-                for (i, file) in self.quick_files.iter().enumerate() {
-                    let label = self.workspace.project.label(&file.path);
-                    add(i, &name(&file.path), &label);
-                    if query.is_empty() && i >= 199 {
-                        break;
-                    }
-                }
+                list = quick_access::files::rows(&self.quick_files, typed);
             }
             Picker::Extension {
                 items: Some(items),
@@ -816,9 +784,15 @@ impl Workbench {
             }
             _ => {}
         }
+        if !sought.is_empty() && !picker.keeps_order() {
+            let name = |row: &Choice| (row.score == 0).then(|| row.title.clone());
+            list.sort_by_cached_key(|row| sought.rank(name(row).as_deref()));
+            for (place, row) in list.iter_mut().enumerate() {
+                row.score = place;
+            }
+        }
         if let Picker::Versions(menu) = picker {
             // Version pages accumulate so filtering can still reach older results.
-            list.sort_by_key(|c| c.score);
             if menu.more() {
                 list.push(Choice {
                     index: usize::MAX,
@@ -830,20 +804,17 @@ impl Workbench {
             }
         } else if !matches!(
             picker,
-            Picker::DocumentSymbols { .. } | Picker::WorkspaceSymbols { .. } | Picker::Coverage(_)
+            Picker::DocumentSymbols { .. }
+                | Picker::WorkspaceSymbols { .. }
+                | Picker::Coverage(_)
+                | Picker::Editors(_)
+                | Picker::TaskConfig(_)
+                | Picker::LocalHistory(_)
+                | Picker::SnippetFiles(_)
+                | Picker::FolderTasks(_)
+                | Picker::Extension { .. }
         ) {
-            list.sort_by_key(|c| c.score);
-            if !matches!(
-                picker,
-                Picker::Editors(_)
-                    | Picker::TaskConfig(_)
-                    | Picker::LocalHistory(_)
-                    | Picker::SnippetFiles(_)
-                    | Picker::FolderTasks(_)
-                    | Picker::Extension { .. }
-            ) {
-                list.truncate(200);
-            }
+            list.truncate(200);
         }
         if let Picker::SnippetFiles(menu) = picker
             && query.is_empty()
@@ -1575,20 +1546,5 @@ mod tests {
                 ..
             }
         ));
-    }
-
-    #[test]
-    fn direct_match_beats_subsequence() {
-        assert!(score("RUST", "rust") < score("run set", "rust"));
-        assert_eq!(score("draft", "dft"), Some(1029));
-        assert!(score("中文", "文中").is_none());
-    }
-
-    #[test]
-    fn command_words_without_spaces_beat_scattered_letters() {
-        let query = "insertsnip";
-        let joined = score("Snippets: Insert Snippet", query).unwrap();
-        assert!(score("InsertSnippet", query).unwrap() < joined);
-        assert!(joined < score("Insert Test Snippet", query).unwrap());
     }
 }

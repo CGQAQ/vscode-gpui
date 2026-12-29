@@ -412,10 +412,11 @@ pub(super) async fn exercise(
     typed(cx, "cart.ts@tot");
     wait_until!(view, cx, |app: &Workbench, _: &App| app.quick_mode()
         == Some(Mode::Symbols)
-        && rows(app) == ["total"]);
+        && rows(app) == ["[symbols (1)] total"]);
     draw(cx, "quick-file-symbols");
     typed(cx, "cart.ts@bas");
-    wait_until!(view, cx, |app: &Workbench, _: &App| rows(app) == ["basket"]);
+    wait_until!(view, cx, |app: &Workbench, _: &App| rows(app)
+        == ["[symbols (1)] basket"]);
     key(cx, "enter");
     wait_until!(view, cx, |app: &Workbench, cx: &App| app.picker.is_none()
         && place(app, cx).1 == pos(1, 2));
@@ -445,7 +446,7 @@ pub(super) async fn exercise(
     choose(cx, "@:");
     assert_eq!(query(cx), "@:");
     wait_until!(view, cx, |app: &Workbench, _: &App| rows(app)
-        == ["[Class] Cart", "[Field] basket", "total"]);
+        == ["[classes (1)] Cart", "[fields (2)] basket", "total"]);
     typed(cx, "view rooms");
     assert_eq!(read(cx), ["[House] Rooms"]);
     typed(cx, "view dish");

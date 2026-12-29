@@ -1,6 +1,6 @@
 # Code GPUI roadmap
 
-**Current release** [0.848.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.849.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 This page says [what works and what is missing](#what-works-today), and [what nobody has seen working yet](#behavior-still-to-verify).
 
@@ -58,6 +58,7 @@ What comes first is at the top.
 
 ## Recent milestones
 
+- [x] **0.849** · Lists, [Quick Open](docs/quick-open.md) and symbols find names, order them and mark letters as VS Code does.
 - [x] **0.848** · On Linux, extensions stay signed in: their secrets are in [the keyring of the desktop](docs/accounts.md#where-secrets-are-on-linux).
 - [x] **0.847** · [All shortcuts work in pages](docs/shortcuts.md#keys-in-pages), unless the page uses the key itself.
 - [x] **0.846** · [Browser tabs on Linux](docs/browser.md#on-linux), drawn by a browser that is installed there.

@@ -98,6 +98,9 @@ impl Query {
 
     /// Where the typed text is in this one. Nothing if it doesn't fit.
     pub fn marks(&self, text: &str) -> Option<Marks> {
+        if self.is_empty() {
+            return Some(vec![]);
+        }
         if let Some(found) = self.simple.as_ref().and_then(|simple| simple.find(text)) {
             return Some(vec![found.range()]);
         }
@@ -130,6 +133,29 @@ impl Query {
             }
         }
         (!marks.is_empty()).then_some(marks)
+    }
+
+    /// The same, and the letters can be anywhere in their order.
+    pub fn loose(&self, text: &str) -> Option<Marks> {
+        self.marks(text).or_else(|| self.scattered(text))
+    }
+
+    /// The first place of each letter.
+    pub fn scattered(&self, text: &str) -> Option<Marks> {
+        let mut letters = self.text.chars().peekable();
+        let mut marks: Marks = vec![];
+        for (at, c) in text.char_indices() {
+            let Some(next) = letters.peek() else { break };
+            if c.to_lowercase().next() == Some(*next) {
+                letters.next();
+                let end = at + c.len_utf8();
+                match marks.last_mut() {
+                    Some(last) if last.end == at => last.end = end,
+                    _ => marks.push(at..end),
+                }
+            }
+        }
+        letters.peek().is_none().then_some(marks)
     }
 
     /// Sorts the rows whose names fit. The others come last and keep their
@@ -174,6 +200,18 @@ mod tests {
         assert_eq!(marked("pn", "Open File"), None);
         assert_eq!(marked("a.b", "aXb"), None);
         assert_eq!(marked("(x)", "f(x)").as_deref(), Some("(x)"));
+        assert_eq!(marked("dhc", "Dark High Contrast").as_deref(), Some("DHC"));
+        assert_eq!(marked("seti", "Inspector Icons"), None);
+        assert_eq!(marked("", "Light+").as_deref(), Some(""));
+    }
+
+    #[test]
+    fn some_lists_also_take_letters_in_the_middle() {
+        let marks = |typed, text| Query::new(typed).loose(text).unwrap_or_default();
+        assert_eq!(marks("pn", "Open File"), [1..2, 3..4]);
+        assert_eq!(marks("te*s", "Terminals").first(), Some(&(0..9)));
+        assert_eq!(marks("outl", "Outline").first(), Some(&(0..4)));
+        assert_eq!(Query::new("np").loose("Open File"), None);
     }
 
     #[test]

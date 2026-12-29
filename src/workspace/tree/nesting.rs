@@ -208,6 +208,53 @@ mod tests {
     }
 
     #[test]
+    fn files_nest_as_in_vs_code() {
+        use crate::workbench::conform;
+        type Row = (
+            Vec<(String, Vec<String>)>,
+            Vec<String>,
+            Vec<(String, Vec<String>)>,
+        );
+        conform::same(conform::examples::<Row>("nests").into_iter().map(|row| {
+            let (patterns, files, expected) = row;
+            let rules = patterns
+                .iter()
+                .map(|(parent, all)| (parent.clone(), all.join(",").into()));
+            let nests = Nesting::new(&rules.collect()).arrange(&files, "folder");
+            let mut own: Vec<(String, Vec<String>)> = vec![];
+            for (at, nest) in nests.into_iter().enumerate() {
+                let Some(nest) = nest else { continue };
+                let mut nest: Vec<_> = nest.into_iter().map(|child| files[child].clone()).collect();
+                nest.sort();
+                own.push((files[at].clone(), nest));
+            }
+            own.sort();
+            // VS Code shows a file with two parents under both.
+            let count = |name: &String| {
+                expected
+                    .iter()
+                    .filter(|(_, nest)| nest.contains(name))
+                    .count()
+            };
+            let expected = expected.iter().map(|(parent, nest)| {
+                let first = own
+                    .iter()
+                    .find(|(name, _)| name == parent)
+                    .map(|(_, nest)| nest);
+                let here = |name: &&String| {
+                    count(name) < 2 || first.is_some_and(|nest| nest.contains(name))
+                };
+                (parent.clone(), nest.iter().filter(here).cloned().collect())
+            });
+            (
+                format!("{patterns:?} for {files:?}"),
+                own.clone(),
+                expected.collect(),
+            )
+        }));
+    }
+
+    #[test]
     fn default_patterns_flatten_generated_files() {
         assert_eq!(
             nest(

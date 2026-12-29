@@ -120,6 +120,11 @@ impl Menu {
         }
     }
 
+    /// The newest commands and links stay first while someone types.
+    pub fn keeps_order(&self) -> bool {
+        matches!(self.kind, Kind::Command | Kind::Folder | Kind::Link)
+    }
+
     pub fn choices(&self, mut add: impl FnMut(usize, &str, &str)) {
         for (ix, row) in self.rows.iter().enumerate() {
             add(ix, &row.title, &row.detail);

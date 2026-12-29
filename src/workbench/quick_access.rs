@@ -3,6 +3,7 @@
 use super::*;
 use fuzzy::Marks;
 use gpui::{App, Keystroke};
+use quick_input::matching::Query;
 
 pub(super) mod commands;
 pub(super) mod files;
@@ -198,6 +199,12 @@ impl List {
             detail: detail.into(),
             ..Default::default()
         });
+        self.rows.push(row);
+    }
+
+    fn push(&mut self, row: Row, choice: Choice) {
+        let index = self.rows.len();
+        self.choices.push(Choice { index, ..choice });
         self.rows.push(row);
     }
 
@@ -419,7 +426,13 @@ impl Workbench {
         {
             return rest;
         }
-        &text[self.prefix(text).text.len()..]
+        let prefix = self.prefix(text);
+        // The list of symbols reads the colon for groups itself.
+        let taken = match prefix.mode {
+            Mode::Symbols => 1,
+            _ => prefix.text.len(),
+        };
+        &text[taken..]
     }
 
     /// Accept the selected row once this update is over.
@@ -492,13 +505,14 @@ impl Workbench {
 
     fn help_rows(&self, term: &str, list: &mut List, cx: &App) {
         let issues = self.takes_issues();
+        let query = Query::new(term);
         let hidden = |mode| mode == Mode::Help || mode == Mode::Issues && !issues;
         for prefix in PREFIXES.iter().filter(|prefix| !hidden(prefix.mode)) {
             let label = match prefix.text {
                 "" => "…",
                 text => text,
             };
-            let (named, titled) = (marks(label, term), marks(prefix.title, term));
+            let (named, titled) = (query.marks(label), query.marks(prefix.title));
             if named.is_none() && titled.is_none() {
                 continue;
             }
@@ -1049,26 +1063,6 @@ pub(super) enum Button {
     Zero,
 }
 
-/// Where the typed text is in a label: as it is, or its letters one by one.
-pub(super) fn marks(label: &str, typed: &str) -> Option<Marks> {
-    fuzzy::words(typed, label).or_else(|| {
-        let mut letters = typed.chars().flat_map(char::to_lowercase).peekable();
-        let mut marks: Marks = vec![];
-        for (at, c) in label.char_indices() {
-            let Some(next) = letters.peek() else { break };
-            if c.to_lowercase().next() == Some(*next) {
-                letters.next();
-                let end = at + c.len_utf8();
-                match marks.last_mut() {
-                    Some(last) if last.end == at => last.end = end,
-                    _ => marks.push(at..end),
-                }
-            }
-        }
-        letters.peek().is_none().then_some(marks)
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1090,14 +1084,5 @@ mod tests {
         assert_eq!(mode("view s"), Mode::Views);
         assert_eq!(find("ext install rust").text, "ext install ");
         assert_eq!(mode("?"), Mode::Help);
-    }
-
-    #[test]
-    fn letters_are_marked_together_or_apart() {
-        let file = std::iter::once(6..10).collect();
-        assert_eq!(marks("Go to File", "file"), Some(file));
-        assert_eq!(marks("draft", "dft"), Some(vec![0..1, 3..5]));
-        assert_eq!(marks("draft", "x"), None);
-        assert_eq!(marks("draft", ""), Some(vec![]));
     }
 }

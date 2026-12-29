@@ -1,6 +1,7 @@
 //! Open editor switchers use the current window's tabs, never the file history.
 //! While Control is held, navigation changes only the highlighted choice.
 use super::*;
+use quick_access::fuzzy;
 
 pub(super) const SHOW: &str = "workbench.action.showAllEditors";
 pub(super) const SHOW_MRU: &str = "workbench.action.showAllEditorsByMostRecentlyUsed";
@@ -75,7 +76,17 @@ impl Editors {
         }
     }
 
-    pub fn choices(&self, app: &Workbench, mut add: impl FnMut(usize, &str, &str)) {
+    /// The rows for a text, in each group the best one first.
+    pub fn rows(&self, app: &Workbench, typed: &str) -> Vec<picker::Choice> {
+        struct Row {
+            index: usize,
+            group: usize,
+            title: String,
+            place: String,
+            path: Option<String>,
+            notes: Vec<&'static str>,
+        }
+        let mut rows = vec![];
         for row in 0..self.items.len() {
             let Some(ix) = self.resolve(row, app) else {
                 continue;
@@ -84,20 +95,18 @@ impl Editors {
                 continue;
             };
             let tab = &app.tabs[ix];
-            let mut detail = format!("Group {}", group + 1);
-            if ix == app.front_index() {
-                detail.push_str(" · Active");
-            }
-            if app.groups.is_pinned(ix) {
-                detail.push_str(" · Pinned");
-            }
-            if app.groups.is_preview(ix) {
-                detail.push_str(" · Preview");
-            }
-            if app.has_changes(ix) {
-                detail.push_str(" · Modified");
-            }
-            let resource = match tab {
+            let notes = [
+                (ix == app.front_index(), "Active"),
+                (app.groups.is_pinned(ix), "Pinned"),
+                (app.groups.is_preview(ix), "Preview"),
+                (app.has_changes(ix), "Modified"),
+            ];
+            let notes = notes.into_iter().filter(|(shown, _)| *shown);
+            let file = match tab {
+                Tab::Virtual(_) | Tab::Diff(..) | Tab::Images(_) => None,
+                _ => tab.file(),
+            };
+            let place = match tab {
                 Tab::Virtual(doc) => doc.uri.clone(),
                 Tab::Diff(diff, _) => diff.modified.clone(),
                 Tab::Images(pair) => pair.modified.clone(),
@@ -105,23 +114,57 @@ impl Editors {
                 Tab::Web(view) => view.view_type.clone().unwrap_or_default(),
                 Tab::Browser(page) => page.url.clone(),
                 _ => {
-                    let path = tab.file();
-                    path.map(|p| {
-                        app.workspace
-                            .project
-                            .relative(p)
-                            .to_string_lossy()
-                            .into_owned()
-                    })
-                    .unwrap_or_default()
+                    let folder = file.and_then(Path::parent);
+                    folder.map_or(String::new(), |folder| app.workspace.project.label(folder))
                 }
             };
-            if !resource.is_empty() && resource != tab.title() {
-                detail.push_str(" · ");
-                detail.push_str(&resource);
-            }
-            add(row, tab.title(), &detail);
+            rows.push(Row {
+                index: row,
+                group,
+                title: tab.title().to_owned(),
+                place: if place == tab.title() {
+                    String::new()
+                } else {
+                    place
+                },
+                path: file.and_then(Path::to_str).map(str::to_owned),
+                notes: notes.map(|(_, note)| note).collect(),
+            });
         }
+        let query = fuzzy::Query::new(typed);
+        let items = rows.iter().map(|row| fuzzy::Item {
+            title: &row.title,
+            detail: &row.place,
+            path: row.path.as_deref(),
+        });
+        let found = match query.is_empty() {
+            true => (0..rows.len())
+                .map(|ix| (ix, fuzzy::Score::default()))
+                .collect(),
+            false => {
+                let mut found = fuzzy::best(items, &query, true, usize::MAX, || false);
+                found.sort_by_key(|(ix, _)| rows[*ix].group);
+                found
+            }
+        };
+        let mut last = None;
+        let rows = found.into_iter().map(|(ix, score)| {
+            let row = &rows[ix];
+            let starts = app.groups.len() > 1 && last != Some(row.group);
+            last = Some(row.group);
+            let texts = [&*row.place].into_iter().chain(row.notes.iter().copied());
+            let texts = texts.filter(|text| !text.is_empty());
+            picker::Choice {
+                index: row.index,
+                title: row.title.clone(),
+                detail: texts.collect::<Vec<_>>().join(" · "),
+                marks: score.title,
+                detail_marks: score.detail,
+                group: starts.then(|| format!("Group {}", row.group + 1).into()),
+                ..Default::default()
+            }
+        });
+        rows.collect()
     }
 }
 

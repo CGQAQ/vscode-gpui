@@ -40,14 +40,25 @@ fn separator(c: char) -> bool {
     matches!(c, '/' | '\\')
 }
 
+/// The letters that have to be in a name. Quotes, stars and blanks only say how
+/// to look for them.
+pub fn cleaned(text: &str) -> String {
+    let skipped = |c: &char| matches!(c, '*' | '…' | '"') || c.is_whitespace();
+    let own = |c: char| match separator(c) {
+        true => std::path::MAIN_SEPARATOR,
+        false => c,
+    };
+    let mut typed: String = text.chars().filter(|c| !skipped(c)).map(own).collect();
+    if typed.len() > 1 && typed.ends_with('#') {
+        typed.pop();
+    }
+    typed
+}
+
 impl Piece {
     fn new(text: &str) -> Option<Self> {
         let exact = text.len() > 1 && text.starts_with('"') && text.ends_with('"');
-        let skipped = |c: char| matches!(c, '*' | '…' | '"') || c.is_whitespace();
-        let mut typed: Vec<_> = text.chars().filter(|c| !skipped(*c)).collect();
-        if typed.len() > 1 && typed.last() == Some(&'#') {
-            typed.pop();
-        }
+        let typed: Vec<_> = cleaned(text).chars().collect();
         let lower = typed.iter().map(|c| lower(*c)).collect();
         (!typed.is_empty()).then_some(Self {
             typed,
@@ -61,8 +72,13 @@ impl Query {
     pub fn new(text: &str) -> Self {
         let own = std::path::MAIN_SEPARATOR;
         let text = text.replace(separator, &own.to_string());
+        let mut pieces: Vec<_> = text.split(' ').filter_map(Piece::new).collect();
+        if pieces.len() < 2 {
+            // Quotes can be around blanks.
+            pieces = Piece::new(&text).into_iter().collect();
+        }
         Self {
-            pieces: text.split(' ').filter_map(Piece::new).collect(),
+            pieces,
             separator: text.contains(own),
             path: text,
         }
@@ -90,6 +106,8 @@ pub struct Score {
     value: u32,
     pub title: Marks,
     pub detail: Marks,
+    /// The separator between folder and name fits too.
+    between: bool,
 }
 
 /// Bonus for a character that follows this one.
@@ -188,7 +206,7 @@ impl Matrix {
 }
 
 /// Ranges in bytes for the places of characters, which are in order.
-fn marks(text: &str, places: &[usize]) -> Marks {
+pub fn marks(text: &str, places: &[usize]) -> Marks {
     let mut marks: Marks = vec![];
     let mut places = places.iter().peekable();
     for (ix, (at, c)) in text.char_indices().enumerate() {
@@ -204,7 +222,8 @@ fn marks(text: &str, places: &[usize]) -> Marks {
     marks
 }
 
-fn joined(mut marks: Marks) -> Marks {
+/// In order, and as one where they meet.
+pub fn joined(mut marks: Marks) -> Marks {
     marks.sort_by_key(|mark| mark.start);
     marks.dedup_by(|next, mark| {
         let meets = next.start <= mark.end;
@@ -243,6 +262,7 @@ impl Scorer {
                 value: PATH,
                 title: whole(item.title),
                 detail: whole(item.detail),
+                between: false,
             });
         }
         let prefer_title = item.path.is_none() || !query.separator;
@@ -252,6 +272,7 @@ impl Scorer {
             total.value += score.value;
             total.title.extend(score.title);
             total.detail.extend(score.detail);
+            total.between |= score.between;
         }
         if query.pieces.len() > 1 {
             total.title = joined(total.title);
@@ -287,7 +308,7 @@ impl Scorer {
             return Some(Score {
                 value: base + value,
                 title: marks(title, &places),
-                detail: vec![],
+                ..Default::default()
             });
         }
         if detail.is_empty() {
@@ -305,6 +326,7 @@ impl Scorer {
             ..Default::default()
         };
         for mark in marks(&text, &places) {
+            score.between |= path.is_some() && mark.start < first && mark.end >= first;
             if mark.start < first && mark.start < detail.len() {
                 score.detail.push(mark.start..mark.end.min(detail.len()));
             }
@@ -343,17 +365,23 @@ pub fn compare((a, one): (Item, &Score), (b, other): (Item, &Score), query: &Que
     };
     let distance = |item: Item, score: &Score| {
         let title = score.title.last().map(|mark| {
-            let detail = match score.detail.is_empty() {
+            let detail = match score.detail.is_empty() && !score.between {
                 true => 0,
                 false => units(item.detail),
             };
             units(&item.title[..mark.end]) + detail
         });
         let in_detail = |at: usize| units(&item.detail[..at]);
+        let folder = units(item.detail);
         let detail = score.detail.first().map(|mark| in_detail(mark.start));
+        let detail = detail.or_else(|| score.between.then_some(folder));
         let title_start = || Some(units(&item.title[..score.title.first()?.start]));
         let first = detail.or_else(title_start);
-        let end = title.or_else(|| Some(in_detail(score.detail.last()?.end)));
+        let in_folder = || match score.between {
+            true => Some(folder + 1),
+            false => Some(in_detail(score.detail.last()?.end)),
+        };
+        let end = title.or_else(in_folder);
         end.zip(first).map(|(end, first)| end - first)
     };
     let distances = || match (distance(a, one), distance(b, other)) {

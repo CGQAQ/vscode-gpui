@@ -49,6 +49,50 @@ impl Known {
 
 type Found = Vec<(Known, fuzzy::Score)>;
 
+fn choice(file: &Known, score: &fuzzy::Score) -> Choice {
+    Choice {
+        title: file.title.clone(),
+        detail: file.detail.clone(),
+        marks: score.title.clone(),
+        detail_marks: score.detail.clone(),
+        ..Default::default()
+    }
+}
+
+/// Only files, for a list of its own. The indices are those of the files.
+pub fn rows(files: &[Known], typed: &str) -> Vec<Choice> {
+    let query = fuzzy::Query::new(typed);
+    let found = match query.is_empty() {
+        true => (0..files.len().min(200))
+            .map(|ix| (ix, Default::default()))
+            .collect(),
+        false => fuzzy::best(files.iter().map(Known::item), &query, true, LIMIT, || false),
+    };
+    let rows = found.into_iter().map(|(index, score)| Choice {
+        index,
+        ..choice(&files[index], &score)
+    });
+    rows.collect()
+}
+
+/// A file or a symbol with what it takes to compare it with the others.
+struct Hit {
+    row: Row,
+    choice: Choice,
+    path: Option<String>,
+    score: fuzzy::Score,
+}
+
+impl Hit {
+    fn item(&self) -> fuzzy::Item<'_> {
+        fuzzy::Item {
+            title: &self.choice.title,
+            detail: &self.choice.detail,
+            path: self.path.as_deref(),
+        }
+    }
+}
+
 #[derive(Default)]
 pub struct State {
     /// Results for a text. While they are missing, Enter has to wait.
@@ -273,16 +317,25 @@ impl Workbench {
             // Keep the old rows until the new ones are there.
             return;
         };
-        for (file, score) in files {
-            list.add(Row::File(file.path), file.title, file.detail);
-            let choice = list.last();
-            choice.marks = score.title;
-            choice.detail_marks = score.detail;
+        let files = files.into_iter().map(|(file, score)| Hit {
+            choice: choice(&file, &score),
+            path: file.path.to_str().map(str::to_owned),
+            row: Row::File(file.path),
+            score,
+        });
+        let mut hits: Vec<_> = files.collect();
+        let symbols = self.symbol_hits(typed, &query);
+        if !symbols.is_empty() {
+            hits.extend(symbols);
+            hits.sort_by(|a, b| fuzzy::compare((a.item(), &a.score), (b.item(), &b.score), &query));
+            hits.truncate(LIMIT);
         }
-        let symbols = self.list_symbols(typed, &query, &mut list);
-        let label = match symbols {
-            true => "file and symbol results",
-            false => "file results",
+        for hit in hits {
+            list.push(hit.row, hit.choice);
+        }
+        let label = match self.quick.files.symbols {
+            Some(_) => "file and symbol results",
+            None => "file results",
         };
         list.group(start, label);
         // Other folders and symbols can still have something.
@@ -502,7 +555,7 @@ impl Workbench {
             let _ = this.update(cx, |app, _| {
                 let current = app.quick.files.symbols.as_ref().map(|(id, _, _)| *id);
                 if current == Some(session) {
-                    app.send(json!({"type":"workspaceSymbols", "session":session, "query":term}));
+                    app.send(json!({"type":"workspaceSymbols", "session":session, "query":term, "global":true}));
                 }
             });
         })
@@ -526,38 +579,25 @@ impl Workbench {
         }
     }
 
-    fn list_symbols(&self, typed: &str, query: &fuzzy::Query, list: &mut List) -> bool {
-        let Some((_, text, symbols)) = &self.quick.files.symbols else {
-            return false;
+    /// Symbols for the same text, with how well files like them would fit.
+    fn symbol_hits(&self, typed: &str, query: &fuzzy::Query) -> Vec<Hit> {
+        let symbols = self.quick.files.symbols.as_ref();
+        let Some((_, _, symbols)) = symbols.filter(|(_, text, _)| text == typed) else {
+            return vec![];
         };
-        if text != typed {
-            return false;
-        }
-        let details: Vec<_> = (symbols.iter())
-            .map(|item| self.symbol_detail(item))
-            .collect();
-        let items = symbols
-            .iter()
-            .zip(&details)
-            .map(|(item, detail)| fuzzy::Item {
-                title: &item.symbol.name,
-                detail,
-                path: None,
-            });
-        let best = fuzzy::best(items, query, true, 50, || false);
-        for (ix, score) in &best {
-            let item = &symbols[*ix];
-            list.add(
-                Row::Symbol((*item).clone()),
-                &item.symbol.name,
-                &details[*ix],
-            );
-            let choice = list.last();
-            choice.glyph = item.symbol.glyph();
-            choice.marks = score.title.clone();
-            choice.detail_marks = score.detail.clone();
-        }
-        !best.is_empty()
+        let mut finder = symbols::sought::Finder::new(typed.trim());
+        let mut scorer = fuzzy::Scorer::default();
+        let hits = symbols.iter().map(|item| {
+            let mut hit = Hit {
+                row: Row::Symbol(item.clone()),
+                choice: self.symbol_row(0, item, &mut finder),
+                path: item.path.to_str().map(str::to_owned),
+                score: Default::default(),
+            };
+            hit.score = scorer.score(hit.item(), query, true).unwrap_or_default();
+            hit
+        });
+        hits.collect()
     }
 }
 

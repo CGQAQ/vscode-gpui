@@ -1,6 +1,8 @@
 //! Native Quick Open modes backed by extension language providers.
 use super::*;
 
+pub(super) mod sought;
+
 // Code OSS SymbolKind order and Codicon glyphs. Cache the outlines as rows
 // are recycled on every keystroke and while scrolling.
 // Outlines of notebooks add the last three.
@@ -36,6 +38,39 @@ const KINDS: [(&str, char); 29] = [
     ("Code Cell", '\u{eac4}'),
 ];
 
+/// The names of the groups in Quick Open, in the same order.
+const GROUPS: [&str; KINDS.len()] = [
+    "files",
+    "modules",
+    "namespaces",
+    "packages",
+    "classes",
+    "methods",
+    "properties",
+    "fields",
+    "constructors",
+    "enumerations",
+    "interfaces",
+    "functions",
+    "variables",
+    "constants",
+    "strings",
+    "numbers",
+    "booleans",
+    "arrays",
+    "objects",
+    "keys",
+    "properties",
+    "enumeration members",
+    "structs",
+    "events",
+    "operators",
+    "type parameters",
+    "headings",
+    "markdown cells",
+    "code cells",
+];
+
 impl host::Symbol {
     /// A row of the Outline for all symbols of one provider. The host makes it
     /// if there are several.
@@ -46,6 +81,11 @@ impl host::Symbol {
     pub(super) fn kind_label(&self) -> &'static str {
         let other = if self.is_provider() { "" } else { "Symbol" };
         KINDS.get(self.kind as usize).map_or(other, |k| k.0)
+    }
+
+    /// The name for several symbols like this one.
+    pub(super) fn kinds(&self) -> &'static str {
+        GROUPS.get(self.kind as usize).unwrap_or(&"properties")
     }
 
     pub(super) fn glyph(&self) -> Option<&'static [u8]> {
@@ -109,8 +149,30 @@ impl Workbench {
     pub(super) fn symbol_detail(&self, item: &host::WorkspaceSymbol) -> String {
         let path = self.workspace.project.label(&item.path);
         match &item.symbol.container {
-            Some(name) => format!("{name} · {path}"),
+            Some(name) => format!("{name} • {path}"),
             None => path,
+        }
+    }
+
+    pub(super) fn symbol_row(
+        &self,
+        index: usize,
+        item: &host::WorkspaceSymbol,
+        finder: &mut sought::Finder,
+    ) -> picker::Choice {
+        let symbol = &item.symbol;
+        let detail = self.symbol_detail(item);
+        let found = finder.find(&symbol.name, &detail);
+        let found = found.filter(|_| !symbol.deprecated).unwrap_or_default();
+        picker::Choice {
+            index,
+            title: symbol.name.clone(),
+            detail,
+            glyph: symbol.glyph(),
+            marks: found.name,
+            detail_marks: found.around,
+            struck: symbol.deprecated,
+            ..Default::default()
         }
     }
 

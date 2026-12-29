@@ -68,16 +68,6 @@ fn group(kind: &str) -> &'static str {
     }
 }
 
-/// The letters are together somewhere, or the first ones of words.
-fn close(row: &Choice, query: &str) -> bool {
-    let has = |text: &str| {
-        let words = text.split(|c: char| !c.is_alphanumeric());
-        let initials: String = words.filter_map(|word| word.chars().next()).collect();
-        text.to_lowercase().contains(query) || initials.to_lowercase().contains(query)
-    };
-    has(&row.title) || has(&row.detail)
-}
-
 fn named<'a>(themes: &'a [ColorTheme], id: &str) -> Option<&'a ColorTheme> {
     let find = |id: &str, by: fn(&ColorTheme) -> &str| themes.iter().find(|theme| by(theme) == id);
     let current = theme::current_id(id);
@@ -449,22 +439,19 @@ impl Workbench {
         self.themes.iter().position(|other| other.id == theme.id)
     }
 
-    /// Keep the order of the list while filtering it, name the groups, and
-    /// offer more themes at the end.
+    /// Name the groups of the whole list, and offer more themes at the end.
     pub(super) fn finish_theme_rows(&self, picker: &Picker, query: &str, rows: &mut Vec<Choice>) {
-        // Without an order by rank, scattered letters would find too much.
-        if matches!(picker, Picker::Themes | Picker::IconThemes { .. }) {
-            rows.retain(|row| close(row, query));
-        }
         match picker {
             Picker::Themes => {
-                let order: Vec<_> = self.theme_rows().into_iter().map(|(ix, _)| ix).collect();
-                rows.sort_by_key(|row| order.iter().position(|ix| *ix == row.index));
-                let mut last = "";
-                for row in rows.iter_mut() {
-                    let name = group(&self.themes[row.index].kind);
-                    row.group = (name != last).then(|| name.into());
-                    last = name;
+                if query.is_empty() {
+                    let order: Vec<_> = self.theme_rows().into_iter().map(|(ix, _)| ix).collect();
+                    rows.sort_by_key(|row| order.iter().position(|ix| *ix == row.index));
+                    let mut last = "";
+                    for row in rows.iter_mut() {
+                        let name = group(&self.themes[row.index].kind);
+                        row.group = (name != last).then(|| name.into());
+                        last = name;
+                    }
                 }
                 let all = self.color_themes.source.is_none() && !self.color_themes.usual;
                 if !self.disable_extensions && all {
@@ -476,8 +463,7 @@ impl Workbench {
                     });
                 }
             }
-            Picker::IconThemes { kind, .. } => {
-                rows.sort_by_key(|row| row.index);
+            Picker::IconThemes { kind, .. } if query.is_empty() => {
                 if let Some(row) = rows.first_mut() {
                     row.group = Some(match kind {
                         file_icons::Kind::File => "file icon themes".into(),
@@ -712,20 +698,6 @@ mod tests {
             tokens: Default::default(),
             replaced: Default::default(),
         }
-    }
-
-    #[test]
-    fn a_filter_leaves_out_scattered_letters() {
-        let row = |title: &str, detail: &str| Choice {
-            title: title.into(),
-            detail: detail.into(),
-            ..Default::default()
-        };
-        assert!(close(&row("Seti (Visual Studio Code)", "vs-seti"), "seti"));
-        assert!(!close(&row("Inspector Icons", "smoke"), "seti"));
-        assert!(close(&row("Dark High Contrast", ""), "dhc"));
-        assert!(close(&row("Light+", "Default Light+"), "default"));
-        assert!(close(&row("Light+", ""), ""));
     }
 
     #[test]

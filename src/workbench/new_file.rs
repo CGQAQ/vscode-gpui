@@ -3,6 +3,7 @@
 use super::*;
 use file_dialogs::{Ask, Kind};
 use gpui::App;
+use quick_input::matching::Query;
 use std::cmp::Ordering;
 
 pub(super) const LIST: &str = "welcome.showNewFileEntries";
@@ -69,15 +70,16 @@ impl Menu {
 
     /// The rows for a text. The first index is the file with the typed name.
     fn rows(&self, typed: &str) -> Vec<(usize, Entry, fuzzy::Marks, fuzzy::Marks)> {
+        let query = Query::new(typed);
         let mut rows = vec![];
         if !typed.is_empty() {
             let title = format!("Create New File ({typed})");
-            let marks = quick_access::marks(&title, typed).unwrap_or_default();
+            let marks = query.marks(&title).unwrap_or_default();
             rows.push((0, Entry::own(CREATE, title), marks, vec![]));
         }
         for (at, entry) in self.entries.iter().enumerate() {
-            let title = fuzzy::words(typed, &entry.title);
-            let from = fuzzy::words(typed, &entry.from);
+            let title = query.marks(&entry.title);
+            let from = query.marks(&entry.from);
             if title.is_some() || from.is_some() {
                 let (title, from) = (title.unwrap_or_default(), from.unwrap_or_default());
                 rows.push((at + 1, entry.clone(), title, from));

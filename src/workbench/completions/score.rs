@@ -146,6 +146,8 @@ pub struct Scorer {
     pub weak: bool,
     /// Try letters in another order as well.
     pub graceful: bool,
+    /// Where the name starts in each word. Places count from there.
+    pub start: usize,
 }
 
 impl Scorer {
@@ -158,6 +160,7 @@ impl Scorer {
             arrows: vec![Arrow::Diagonal; SIDE * SIDE],
             weak,
             graceful,
+            start: 0,
         }
     }
 
@@ -190,12 +193,14 @@ impl Scorer {
 
     fn plain(&mut self, typed: &Word, from: usize, word: &Word, weak: bool) -> Option<Score> {
         let count = typed.len().min(MOST);
-        let length = word.len().min(MOST);
+        let start = self.start;
+        let end = word.len().min(MOST);
+        let length = end.saturating_sub(start);
         if from >= count || length == 0 || count - from > length {
             return None;
         }
         let mut next = from;
-        for (at, low) in word.low.iter().enumerate().take(length) {
+        for (at, low) in word.low.iter().enumerate().take(end).skip(start) {
             if next < count && typed.low[next] == *low {
                 self.first[next] = at;
                 next += 1;
@@ -204,7 +209,7 @@ impl Scorer {
         if next < count {
             return None;
         }
-        for at in (0..length).rev() {
+        for at in (start..end).rev() {
             if next > from && typed.low[next - 1] == word.low[at] {
                 next -= 1;
                 self.last[next] = at;
@@ -215,18 +220,19 @@ impl Scorer {
         for letter in from..count {
             let row = letter - from + 1;
             let (first, last) = (self.first[letter], self.last[letter]);
-            let end = match letter + 1 < count {
+            let next = match letter + 1 < count {
                 true => self.last[letter + 1],
-                false => length,
+                false => end,
             };
-            for at in first..end {
-                let column = at + 1;
+            for at in first..next {
+                let column = at - start + 1;
                 let here = cell(row, column);
                 let before = cell(row - 1, column - 1);
                 let diagonal = (at <= last)
                     .then(|| {
                         let new = self.run[before] == 0;
-                        rate(typed, letter, from, word, at, length, new, &mut strong)
+                        let spot = Spot { at, start, end };
+                        rate(typed, letter, from, word, spot, new, &mut strong)
                     })
                     .flatten()
                     .map(|score| score + self.table[before]);
@@ -262,7 +268,7 @@ impl Scorer {
         let mut value = self.table[cell(row, column)];
         let mut places = vec![];
         let mut backwards = 0;
-        let mut end = 0;
+        let mut most = 0;
         while row >= 1 {
             let mut at = column;
             while at >= 1 {
@@ -274,15 +280,15 @@ impl Scorer {
             }
             // A longer match without gaps is better than an early one.
             if backwards > 1
-                && typed.low[from + row - 1] == word.low[column - 1]
-                && !word.upper(at - 1)
+                && typed.low[from + row - 1] == word.low[start + column - 1]
+                && !word.upper(start + at - 1)
                 && backwards + 1 > self.run[cell(row, at)]
             {
                 at = column;
             }
             backwards = if at == column { backwards + 1 } else { 1 };
-            if end == 0 {
-                end = at;
+            if most == 0 {
+                most = at;
             }
             row -= 1;
             column = at - 1;
@@ -293,19 +299,24 @@ impl Scorer {
             value += 2;
         }
         // Skipped letters cost one each.
-        value -= end as i32 - count as i32;
+        value -= most as i32 - count as i32;
         Some(Score { value, places })
     }
 }
 
-#[expect(clippy::too_many_arguments)]
+/// A letter of a word, and the part of the word that counts.
+struct Spot {
+    at: usize,
+    start: usize,
+    end: usize,
+}
+
 fn rate(
     typed: &Word,
     letter: usize,
     from: usize,
     word: &Word,
-    at: usize,
-    length: usize,
+    Spot { at, start, end }: Spot,
     new: bool,
     strong: &mut bool,
 ) -> Option<i32> {
@@ -333,7 +344,7 @@ fn rate(
     }
     gap |= word.upper(at) || after;
     if first {
-        if at > 0 {
+        if at > start {
             score -= if gap { 3 } else { 5 };
         }
     } else if new {
@@ -341,7 +352,7 @@ fn rate(
     } else {
         score += if gap { 0 } else { 1 };
     }
-    if at + 1 == length {
+    if at + 1 == end {
         score -= if gap { 3 } else { 5 };
     }
     Some(score)

@@ -55,7 +55,7 @@ pub(super) async fn exercise(
             let (id, keys) = if step == 1 {
                 ("Nested Scopes", ["n", "e", "s", "t", "e", "enter"])
             } else {
-                ("Light 2026", ["l", "i", "g", "h", "t", "enter"])
+                ("Light 2026", ["g", "h", "t", "space", "2", "enter"])
             };
             for ch in keys {
                 key(cx, ch);

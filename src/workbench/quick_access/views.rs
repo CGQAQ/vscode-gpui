@@ -35,10 +35,10 @@ fn view(title: impl Into<String>, group: impl Into<SharedString>, target: Target
 
 /// Views that match the text, or whose group does.
 fn matching<'a>(typed: &str, views: &'a [View]) -> Vec<(&'a View, Marks)> {
-    let typed = typed.trim();
-    let found = |view: &'a View| match marks(&view.title, typed) {
+    let query = Query::new(typed);
+    let found = |view: &'a View| match query.loose(&view.title) {
         Some(marks) => Some((view, marks)),
-        None => marks(&view.group, typed).map(|_| (view, vec![])),
+        None => query.scattered(&view.group).map(|_| (view, vec![])),
     };
     views.iter().filter_map(found).collect()
 }

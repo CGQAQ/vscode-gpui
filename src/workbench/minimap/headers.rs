@@ -436,6 +436,50 @@ mod tests {
     }
 
     #[test]
+    fn headers_are_those_of_vs_code() {
+        use crate::workbench::conform;
+        type Named = (usize, String, bool, bool);
+        type Row = (
+            String,
+            Option<String>,
+            String,
+            Option<[String; 2]>,
+            Vec<Named>,
+        );
+        conform::same(conform::examples::<Row>("headers").into_iter().map(|row| {
+            let (text, region, mark, block, expected) = row;
+            let rules = Rules {
+                region: region.clone().map(|source| (source, String::new())),
+                mark: Some(mark.clone()),
+                language: String::new(),
+                comments: Some(host::CommentSyntax {
+                    line: None,
+                    block: block.clone(),
+                    no_indent: false,
+                }),
+            };
+            let line = |at: usize| text[..at].matches('\n').count();
+            let region_rule = region
+                .as_deref()
+                .and_then(|source| Pattern::new(source, ""));
+            let mut own: Vec<Named> = region_rule.map_or_else(Vec::new, |pattern| {
+                let all = regions(&text, &pattern).into_iter();
+                all.map(|header| (line(header.at), header.text, header.has_line, false))
+                    .collect()
+            });
+            let flags = if spans_lines(&mark) { "ms" } else { "m" };
+            let marks = Pattern::new(&mark, flags).map(|pattern| rules.marks(&text, &pattern));
+            let marks = marks.into_iter().flatten().map(|(_, header)| header);
+            own.extend(marks.map(|header| (line(header.at), header.text, header.has_line, true)));
+            (
+                format!("{text}\n{region:?} {mark} {block:?}"),
+                own,
+                expected,
+            )
+        }));
+    }
+
+    #[test]
     fn regions_and_marks_have_names() {
         let script = rules("rust", r"^\s*//\s*#?region\b", Some(["/*", "*/"]));
         let text = "// #region One two \nfn a() {}\n//region --- Three\n// region\n// MARK: - Four\nlet a = \"MARK: no\";\n/* MARK: Five */\n// MARK:\nfn b() {}";

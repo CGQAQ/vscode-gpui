@@ -23,6 +23,8 @@ mod color_themes;
 mod colors;
 mod comparing;
 pub(crate) mod completions;
+#[cfg(test)]
+pub(crate) mod conform;
 mod control_letters;
 mod coverage;
 mod crumbs;

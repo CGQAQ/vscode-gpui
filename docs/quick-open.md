@@ -22,7 +22,7 @@ Press **Ctrl+P** to go to a file and **Ctrl+Shift+P** to run a command. Both ope
 
 ## Go to a file
 
-Files that you opened recently come first, also after a restart. Type letters of the name in order, such as `qo` for `quick_open.rs`. A match in the name counts more than one in the folder. Add a folder or a second word to narrow the list. Put text in quotes to find it without gaps.
+Files that you opened recently come first, also after a restart. Type letters of the name in order, such as `qo` for `quick_open.rs`. A match in the name counts more than one in the folder. Add a folder or a second word to narrow the list. Put text in quotes to find it without gaps, also with blanks in it.
 
 Add a place after the name:
 
@@ -64,6 +64,8 @@ The list has up to 30 files with ten matches each. Choose **See More Files** or 
 
 The editor scrolls along while you type `:` and a number or choose a symbol. A negative number counts from the end. Enter a column after a comma or another colon, such as `:12:3`.
 
+Symbols that fit best come first. After a space, type a part of the class or, for the workspace, of the path: `@open Editor` finds `open` in `Editor`, and `#open src/file` the one in that folder. `@:` puts the symbols of a file into groups such as **functions (2)**.
+
 `::` counts characters from one. The button in the row switches to counting from zero.
 
 ## Change the list
@@ -78,7 +80,7 @@ You can give the keys inside the list another shortcut in Keyboard Shortcuts. Se
 | --- | --- |
 | `search.quickOpen.includeHistory` | Set to `false` to leave recent files out of the results |
 | `search.quickOpen.history.filterSortOrder` | Sort recent files by how well they match or by `recency` |
-| `search.quickOpen.includeSymbols` | List symbols of the workspace below the files |
+| `search.quickOpen.includeSymbols` | List symbols of the workspace among the files. The best match is on top |
 | `workbench.editor.enablePreviewFromQuickOpen` | Open files in a preview tab |
 | `workbench.commandPalette.history` | Remember this many commands. Zero turns the history off |
 | `workbench.commandPalette.experimental.suggestCommands` | Set to `true` to list commands that many people need below the ones that you used |

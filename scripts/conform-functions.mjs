@@ -11,7 +11,7 @@ import { join, resolve } from 'node:path';
 
 const root = resolve(import.meta.dirname, '..'), host = join(root, 'host');
 const groups = { names: 'src/workspace/conform/names.json', terminal: 'src/terminal/conform/terminal.json', shortcuts: 'src/workbench/menus/user/shortcuts/conform/shortcuts.json',
-  settings: 'src/workbench/settings/conform/settings.json' };
+  settings: 'src/workbench/settings/conform/settings.json', matching: 'src/workbench/conform/matching.json' };
 const notice = 'Results of functions of Code - OSS, Copyright (c) Microsoft Corporation, MIT License. See host/CODE-OSS-LICENSE.txt.';
 const require = createRequire(import.meta.url);
 const [first, ...rest] = process.argv.slice(2);
@@ -71,7 +71,7 @@ try {
     process.exitCode = status;
   } else if (first === 'many') {
     const [group, count, seed, out] = rest, { code, many } = await load(group);
-    write(resolve(out), many(code, +count, numbers(+seed)));
+    write(resolve(out), await many(code, +count, numbers(+seed)));
   } else for (const group of first ? [first, ...rest] : Object.keys(groups)) {
     const { systems = [undefined] } = require(`./conform/${group}.cjs`), sections = {}, own = process.platform;
     for (const system of systems) {

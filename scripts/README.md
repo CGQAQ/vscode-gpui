@@ -150,6 +150,7 @@ CODE_GPUI_CONFORM_CASES=target/words.json CODE_GPUI_CONFORM_PROBE=1 target/debug
 | `terminal` | Links and words of a line in a terminal with the places that they open, and the order of suggestions, on Windows and elsewhere ([terminal.json](../src/terminal/conform/terminal.json)) |
 | `shortcuts` | `keybindings.json` with mistakes, changes in such files and their layout, names of keys, and what the search in Keyboard Shortcuts finds ([shortcuts.json](../src/workbench/menus/user/shortcuts/conform/shortcuts.json)) |
 | `settings` | Settings of several files together, and what the search in Settings finds, in its order ([settings.json](../src/workbench/settings/conform/settings.json)) |
+| `matching` | What lists, Quick Open and the symbols of files and folders find for a text, in which order and with which letters marked, and how folding, nested files and the headers in the minimap come from a text ([matching.json](../src/workbench/conform/matching.json)) |
 
 ```sh
 node scripts/conform-functions.mjs names

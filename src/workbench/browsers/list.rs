@@ -3,6 +3,7 @@ use super::*;
 use crate::webview::{Right, origin};
 use crate::workbench::view::{icon, roles::Spoken as _, tool_button};
 use gpui::{Div, Role, div, img, px, rgb};
+use quick_input::matching::Query;
 use suggest::Icon;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -296,14 +297,16 @@ impl Workbench {
             }
             Kind::Agent => vec![],
         };
-        let query = self.query.read(cx).value().to_lowercase();
+        let query = Query::new(&self.query.read(cx).value());
+        // The tabs and the permissions keep their order while someone types.
+        let sorted = matches!(kind, Kind::History | Kind::Devices) && !query.is_empty();
         let mut group = String::new();
         let mut choices = vec![];
         for (index, row) in rows.iter().enumerate() {
             let (title, detail) = (&row.title, &row.detail);
-            let marks = quick_access::marks(title, &query);
-            let detail_marks = quick_access::marks(detail, &query);
-            if !query.is_empty() && marks.is_none() && detail_marks.is_none() {
+            let marks = query.marks(title);
+            let detail_marks = query.marks(detail).filter(|_| kind != Kind::Rights);
+            if marks.is_none() && detail_marks.is_none() {
                 continue;
             }
             let starts = row.group != group;
@@ -312,11 +315,16 @@ impl Workbench {
                 index,
                 title: title.clone(),
                 detail: detail.clone(),
+                score: usize::from(marks.is_none()),
                 marks: marks.unwrap_or_default(),
                 detail_marks: detail_marks.unwrap_or_default(),
-                group: (starts && !group.is_empty()).then(|| group.clone().into()),
+                group: (starts && !group.is_empty() && !sorted).then(|| group.clone().into()),
                 ..Default::default()
             });
+        }
+        if sorted {
+            let name = |row: &Choice| (row.score == 0).then(|| row.title.clone());
+            choices.sort_by_cached_key(|row| query.rank(name(row).as_deref()));
         }
         if kind == Kind::Tabs {
             // This row stays whatever is typed.

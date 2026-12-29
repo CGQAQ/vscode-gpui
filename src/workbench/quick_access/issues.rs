@@ -36,9 +36,10 @@ impl Workbench {
 
     pub(super) fn list_issues(&mut self, text: &str, cx: &mut Context<Self>) {
         let term = self.quick_term(text).trim().to_owned();
+        let query = Query::new(&term);
         let mut list = List::default();
         let mut add = |id: Option<&str>, name: &str| {
-            let Some(found) = marks(name, &term) else {
+            let Some(found) = query.loose(name) else {
                 return false;
             };
             list.add(Row::Issue(id.map(str::to_owned)), name, "");

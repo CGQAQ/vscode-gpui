@@ -1,5 +1,17 @@
 # Milestones
 
+## 0.849.0
+
+Lists find names as VS Code does.
+
+- **Go to Symbol in Editor** and **Go to Symbol in Workspace** find the same names as VS Code, in the same order and with the same letters marked. Matches are best first. With `@:` each kind is a group with its number, such as **functions (2)**.
+- After a space, [type a part of the class or the path](docs/quick-open.md#go-to-a-line-character-or-symbol). For a symbol of the workspace, the path counts from its folder on.
+- With `search.quickOpen.includeSymbols`, Quick Open mixes files and symbols, so the best match is on top.
+- The lists of open editors also find the folder of a file. Each group of editors has a heading.
+- While you type, lists of themes, browser tabs, new files and many others show the best name first. A list no longer shows a row only because letters of the text are scattered over it. Lists of commands, views and issues still take letters with gaps.
+- Quotes in Quick Open can be around several words.
+- Thousands of made-up names, files and texts gave the same result as the code of VS Code.
+
 ## 0.848.0
 
 On Linux, extensions stay signed in.

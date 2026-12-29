@@ -347,7 +347,7 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
     ext, docs: texts, active: () => editorKey(active), activate, providers, edit, options, send, request, configuration,
     extensions, update: updateSetting, confirm, setFormatters, languageStatus: languageStatus.service,
   });
-  const workspaceSymbols = createWorkspaceSymbols({ ext, activate, send });
+  const workspaceSymbols = createWorkspaceSymbols({ ext, activate, send, folders });
   // Providers can also be asked about files that no editor shows.
   const readable = { ...texts, get: key => texts.get(key) ?? quiet.get(key), has: key => !!readable.get(key),
     at: uri => uri?.scheme && readable.get(keyOf(URI.revive(uri))) };
