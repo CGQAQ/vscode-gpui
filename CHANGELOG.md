@@ -1,5 +1,13 @@
 # Milestones
 
+## 0.872.0
+
+On macOS, pages of extensions can show other pages inside of them.
+
+- **Simple Browser** showed an empty page there, and so did extensions that preview your site, such as Live Preview. The app refused every address that was not its own, also in the frames of a page.
+- A frame can still not show a file of your computer by its address. Extensions have to allow their folders for that.
+- We could not try this on a Mac yet.
+
 ## 0.871.0
 
 With a [language pack](docs/display-language.md), hardly any text of VS Code is left in English.

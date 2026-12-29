@@ -352,7 +352,8 @@ impl Panel {
         let weak_browser = Rc::new(OnceCell::<Weak<View>>::new());
         let executor = cx.background_executor().clone();
         // The files of offline pages are pages too. WebKit also asks about
-        // their frames.
+        // frames. What an extension puts there is its own choice, as long as
+        // it is no file of this computer.
         let is_offline = offline.is_some();
         let files = is_offline && shown::shows_files();
         let followed = offline.clone().filter(|_| files && !enable_scripts);
@@ -375,6 +376,9 @@ impl Panel {
         let goes = {
             let page = page.clone();
             move |url: String| {
+                if !is_offline && shown::in_frame() {
+                    return !url.starts_with("file:");
+                }
                 let stays =
                     page.borrow().url == document_of(&url) || files && url.starts_with(PAGE_ORIGIN);
                 if let Some(links) = followed.as_ref().filter(|_| !stays) {

@@ -26,6 +26,15 @@ pub fn shows_files() -> bool {
     cfg!(not(windows))
 }
 
+/// Whether the question where to go is about a frame inside of a page. Only
+/// WebKit asks about frames, too.
+pub(super) fn in_frame() -> bool {
+    #[cfg(target_os = "macos")]
+    return guard::in_frame();
+    #[cfg(not(target_os = "macos"))]
+    false
+}
+
 pub(super) enum View {
     #[cfg(native_pages)]
     Native(Native),
