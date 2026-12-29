@@ -230,14 +230,13 @@ test('adapter launch failure rolls back peers and permits a fresh run', async t 
   ], '../examples/counter-debug');
   writeFileSync(join(p.root, 'demo.counter'), 'add 1\n');
   await choose();
-  const error = await h.next('error');
-  assert.match(error.text, /Unsupported request: attach/);
+  await h.refused(/Unsupported request: attach/);
   await until('state', u => u.status === 'idle');
   action('start', { wanted: { name: 'Front', folder: fileUri(p.root) } });
   await until('stack');
   h.command('counter.inspect');
   assert.equal((await h.message()).name, 'Front');
-  await h.stop('Error: ' + error.text);
+  await h.stop();
 });
 
 test('a named extension request can resolve unique cross-folder members after approval', async t => {
@@ -300,11 +299,10 @@ test('stopping one launching member preserves its peer and a later peer failure 
   await until('state', u => u.name === 'Back' && u.status === 'starting');
   assert.deepEqual((await inspect()).map(s => s.name), ['Back']);
   h.command('inline.failLaunch');
-  const error = await h.next('error');
-  assert.match(error.text, /Late rejection/);
+  await h.refused(/Late rejection/);
   writeFileSync(join(p.root, '.vscode/launch.json'), JSON.stringify({ configurations: [config('Retry')] }));
   action('start');
   await until('state', u => u.name === 'Retry' && u.status === 'running');
   assert.deepEqual((await inspect()).map(s => s.name), ['Retry']);
-  await h.stop('Error: ' + error.text);
+  await h.stop();
 });

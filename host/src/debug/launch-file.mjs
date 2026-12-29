@@ -76,12 +76,12 @@ export function launchFiles({ workspace, computer, files, contributions, isOn, p
   }
 
   /** Show the file. Without it, write one first. */
-  async function show(folder, name) {
+  async function show(folder, name, { type, preserveFocus } = {}) {
     const path = launchPath(folder);
     const known = await files.read(path), exists = known !== undefined;
-    const text = known ?? await create(path, folder);
+    const text = known ?? await create(path, folder, type);
     if (text === undefined) return {};
-    const id = await docs.showTextDocument(fileUri(path), { selection: placeOf(text, name), pinned: exists ? undefined : true });
+    const id = await docs.showTextDocument(fileUri(path), { selection: placeOf(text, name), pinned: exists ? undefined : true, preserveFocus });
     return { id, exists };
   }
 
@@ -134,8 +134,8 @@ export function launchFiles({ workspace, computer, files, contributions, isOn, p
     return items[chosen]?.item;
   }
 
-  async function create(path, folder) {
-    const chosen = await chooseDebugger();
+  async function create(path, folder, type) {
+    const chosen = type ? contributions.find(item => item.type === type && isOn(item)) : await chooseDebugger();
     if (!chosen) return;
     const configurations = Array.isArray(chosen.initialConfigurations) ? [...chosen.initialConfigurations] : [];
     for (const [handle, provider] of providers) {
@@ -164,6 +164,8 @@ export function launchFiles({ workspace, computer, files, contributions, isOn, p
 
   return {
     open,
+    /** Show it beside the work of the user, because its configuration needs a change. A new one has what the debugger `type` suggests. */
+    async correct(folder, name, type) { await show(folder, name, { type, preserveFocus: true }); },
     /** A new file has the configurations that a debugger suggests. */
     async add(folderUri) {
       const { id, exists } = await open(folderUri) ?? {};

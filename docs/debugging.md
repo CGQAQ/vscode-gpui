@@ -264,6 +264,16 @@ A configuration or a compound can have `presentation`. It changes the lists, not
 
 **Debug: Install Additional Debuggers…** looks for extensions with a debugger.
 
+### When a program doesn't start
+
+A dialog says why, for example that a variable of the configuration has no value or what the debugger complains about. Its buttons help further:
+
+- **Open 'launch.json'** shows the configuration.
+- **Install … Extension** looks for a debugger if you have none for this kind of program.
+- **More Info** opens a help page. A debugger can give this button another name.
+
+Some debuggers write more into the Debug Console. It opens if they did. A debugger can also ask to look at `launch.json` instead of starting, and then the file opens.
+
 ### Start with a shortcut
 
 A shortcut can start a program with other values than `launch.json` has. `config` changes the configuration that Run and Debug shows, or stands alone if there is none:

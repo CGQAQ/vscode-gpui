@@ -1,0 +1,11 @@
+{
+  "name": "picky", "publisher": "test", "version": "1.0.0", "engines": { "vscode": "^1.90.0" }, "main": "./extension.cjs",
+  "activationEvents": ["onDebug", "onDebugInitialConfigurations"],
+  "contributes": {
+    "commands": [{ "command": "picky.start", "title": "Start" }, { "command": "picky.help", "title": "Help" }],
+    "debuggers": [{
+      "type": "picky", "label": "Picky", "languages": ["plaintext"],
+      "initialConfigurations": [{ "name": "Suggested", "type": "picky", "request": "launch" }]
+    }]
+  }
+}

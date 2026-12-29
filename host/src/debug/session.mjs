@@ -13,6 +13,7 @@ import { hoverMarkdown } from './hover.mjs';
 import { describe, isReadOnly, resolveLazy, visibleValues } from './values.mjs';
 import { sourceInfo, sourceName, sourcePath } from './source.mjs';
 import { cursorLocation, RunToCursor } from './cursor.mjs';
+import { failureOf } from './refusals.mjs';
 import { pickDebugTarget } from './step-target.mjs';
 
 const PAGE_SIZE = 50;
@@ -106,7 +107,7 @@ export class Session {
   /** The epoch from which on the console evaluates at the same place. */
   #place = 0;
 
-  constructor({ api, send, computer, menus, visualizers, terminals, generated, handle, config, folderUri, scope, publish, focused, claim, setInlineFrame, startChild, showsLazy, configure, syncSource, changing, breakpointEvent, pointHit, revealSource, registerModes, createLoadedSources, createExceptions, ended }) {
+  constructor({ api, send, computer, menus, visualizers, terminals, generated, handle, config, folderUri, scope, publish, focused, claim, setInlineFrame, startChild, complain, showsLazy, configure, syncSource, changing, breakpointEvent, pointHit, revealSource, registerModes, createLoadedSources, createExceptions, ended }) {
     this.api = api;
     // The one that the program runs on.
     this.computer = computer;
@@ -121,6 +122,7 @@ export class Session {
     this.claim = claim;
     this.setInlineFrame = setInlineFrame;
     this.startChild = startChild;
+    this.complain = complain;
     this.configure = configure;
     this.cursor = new RunToCursor(syncSource);
     this.changing = changing;
@@ -305,8 +307,10 @@ export class Session {
 
   async receive(message) {
     if (message.type === 'response') {
-      this.#pending.get(message.request_seq)?.(
-        message.success ? null : new Error(message.message || message.command + ' failed'), message.body);
+      const failure = message.success ? null : failureOf(message);
+      // Nobody waits for the answers to some requests. The start has a dialog of its own.
+      if (failure?.showUser && !['initialize', 'launch', 'attach'].includes(message.command)) this.complain(failure);
+      this.#pending.get(message.request_seq)?.(failure, message.body);
       return;
     }
     if (this.#stopping) return;

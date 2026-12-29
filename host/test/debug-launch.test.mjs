@@ -72,13 +72,13 @@ test('mistakes in launch.json lose only what is around them, and names stay apar
   const picker = await h.next('pick');
   assert.deepEqual(picker.items.slice(0, 5).map(item => item.label), ['One', 'Two', 'One (1)', 'Odd', 'Twice']);
   h.result(picker, 3);
-  assert.equal((await h.next('error')).text, "Missing property 'type' for the chosen launch configuration.");
+  assert.deepEqual(await h.refused("Missing property 'type' for the chosen launch configuration."), ["Open 'launch.json'"]);
   action('start', { browses: true });
   h.result(await h.next('pick'), 4);
   const { sessions } = await until('sessions', u => u.sessions.length === 2);
   assert.ok(sessions.every(session => session.name.startsWith('One (1)')));
   await isRunning();
-  await h.stop("Error: Missing property 'type' for the chosen launch configuration.");
+  await h.stop();
 });
 
 for (const [wrong, text] of [
@@ -89,8 +89,9 @@ for (const [wrong, text] of [
   test('a configuration that cannot start says why: ' + text, async t => {
     const { h, folder, action } = await setup(t, { configurations: [config('Wrong', wrong)] });
     action('start', { wanted: { name: 'Wrong', folder } });
-    assert.equal((await h.next('error')).text, text);
-    await h.stop('Error: ' + text);
+    const buttons = await h.refused(text);
+    assert.deepEqual(buttons, [...wrong.type ? ['Install other Extension'] : [], "Open 'launch.json'"]);
+    await h.stop();
   });
 }
 
@@ -340,10 +341,10 @@ test('a hidden debugger runs, and one that is off says so', async t => {
   const own = type => ({ name: type, type, request: 'launch' });
   const { h, folder, action, isRunning, until } = await setup(t, { configurations: [own('hidden'), own('disabled')] }, { fixture: 'chosen-debuggers-fixture' });
   action('start', { wanted: { name: 'disabled', folder } });
-  assert.match((await h.next('error')).text, /'disabled' is installed but not supported in this environment/);
+  assert.deepEqual(await h.refused("Configured debug type 'disabled' is installed but not supported in this environment."), ["Open 'launch.json'"]);
   action('start', { wanted: { name: 'hidden', folder } });
   const { sessions: [session] } = await until('sessions', update => update.sessions.length);
   assert.equal(session.name, 'hidden');
   await isRunning();
-  await h.stop("Error: Configured debug type 'disabled' is installed but not supported in this environment.");
+  await h.stop();
 });

@@ -22,6 +22,7 @@ import { Session } from './session.mjs';
 import { GeneratedSource, generatedSources } from './generated.mjs';
 import { debugSources, fileSource } from './source.mjs';
 import { debugVisualizers } from './visualizers.mjs';
+import { Refusal, refusals } from './refusals.mjs';
 
 /** Whether an extension of another computer brings a program that debugs. That computer chooses the one for its system. */
 const bringsProgram = (extensions, type) => extensions.some(({ contributes }) => contributes?.debuggers?.some(item =>
@@ -30,7 +31,7 @@ const bringsProgram = (extensions, type) => extensions.some(({ contributes }) =>
 export const startDebugging = 'workbench.action.debug.start';
 
 /** `computer` is the one with the folder of the window. Its programs and files count for everything here. */
-export function createDebug({ ext, extensions, configuration, docs, computer = here, activeFile = docs.activeFile, request, resolveInputs, resolveVariables, send, report, workspace, activate, dispatch, runDebugTask, menus, places, saveAll, saveDraft, execute, testRuns }) {
+export function createDebug({ ext, extensions, configuration, docs, computer = here, activeFile = docs.activeFile, request, resolveInputs, resolveVariables, send, report, workspace, activate, dispatch, runDebugTask, menus, places, saveAll, saveDraft, execute, testRuns, ask, openLink }) {
   const api = ext.ExtHostDebugService;
   const terminals = debugTerminals({ api, request, workspace, computer });
   const texts = taskFiles(() => docs.files);
@@ -55,7 +56,7 @@ export function createDebug({ ext, extensions, configuration, docs, computer = h
   function adapterFor(type) {
     for (const [handle, registered] of factories) if (registered === type) return handle;
     if (!(computer.far ? bringsProgram(extensions, type) : ExecutableDebugAdapter.platformAdapterExecutable(extensions, type))) {
-      throw new Error('No debug adapter is registered for ' + type);
+      throw new Refusal('No debug adapter is registered for ' + type);
     }
   }
   const publish = update => {
@@ -74,7 +75,8 @@ export function createDebug({ ext, extensions, configuration, docs, computer = h
     if (number === shown) publish({ kind: 'launch', launch });
   }
   const pick = launchPicker({ language: () => docs.activeDocument()?.languageId, workspace, computer, contributions, types, isOn, adapterFor, request, resolveInputs, resolveVariables, activate, api, providers, sessions,
-    choices, chosen: showLaunch });
+    choices, chosen: showLaunch, correct: (...file) => dispatch(launchFile.correct(...file)) });
+  const orRefuse = refusals({ ask, execute, openLink });
   const modes = breakpointModes(publish);
   const scripts = loadedScripts(sessions, publish);
   const stopping = extensions.flatMap(item => item.contributes?.breakpoints || []);
@@ -364,6 +366,7 @@ export function createDebug({ ext, extensions, configuration, docs, computer = h
     if (update.kind === 'state' || rowMenus.changes(session)) notifySessions();
     if (update.kind === 'threads' && session === active) updateContext();
     if (update.kind === 'output') {
+      session.hasOutput = true;
       if (sessions.has(session.id)) publish({ ...update, session: session.id, console: consoleOwner(session) });
     } else if (session === active) {
       publish(update);
@@ -511,7 +514,7 @@ export function createDebug({ ext, extensions, configuration, docs, computer = h
     const session = sessions.get(id);
     const run = session && groups.get(manager(session))?.testRun;
     if (run) return testRuns.again(run);
-    if (session) return restarting.restart(manager(session));
+    if (session) return orRefuse(() => restarting.restart(manager(session)));
     if (!sessions.size && !restarting.rows().length) return start({ ...event, startedByUser: true });
   }
 
@@ -585,7 +588,7 @@ export function createDebug({ ext, extensions, configuration, docs, computer = h
   }
 
   function start(event, destination) {
-    return reviews.start(event, (group, launches) => begin(event, group, launches, { destination }));
+    return orRefuse(() => reviews.start(event, (group, launches) => begin(event, group, launches, { destination })));
   }
 
   async function begin(event, group, launches, { destination, replaces } = {}) {
@@ -605,6 +608,7 @@ export function createDebug({ ext, extensions, configuration, docs, computer = h
           requested: childConfiguration(session.dto, args, computer.platform), folderUri: session.dto.folderUri,
           options: { parentSessionID: session.id }, file: activeFile(),
         }),
+        complain: report,
         publish: update => updateSession(session, update),
         breakpointEvent: body => breakpointEvent(session, body),
         registerModes: list => modes.register(session.dto.type, list),
@@ -657,7 +661,9 @@ export function createDebug({ ext, extensions, configuration, docs, computer = h
           return true;
         } catch (error) {
           if (session.stopping) return false;
-          throw error;
+          // Its last lines may say more.
+          if (session.hasOutput) publish({ kind: 'revealConsole' });
+          throw replaces ? error : new Refusal(error.message, { link: error.link, isTold: error.showUser === false });
         }
       }));
       return results.every(Boolean);

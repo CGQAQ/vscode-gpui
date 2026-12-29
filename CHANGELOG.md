@@ -1,5 +1,15 @@
 # Milestones
 
+## 0.860.0
+
+A dialog says why [a program doesn't start](docs/debugging.md#when-a-program-doesnt-start), with buttons that help.
+
+- **Open 'launch.json'** shows the configuration, and **Install … Extension** looks for a debugger if you have none for this kind of program. Until now there was only a message.
+- The text of a debugger can have a button for its help page. Until now you saw only a short text without the details.
+- If the debugger wrote something before it gave up, the Debug Console opens.
+- A debugger can ask to look at `launch.json` first. Then the file opens, and it is written if there is none. Until now nothing happened.
+- Extensions that start a program hear `false` if it can't start, as in VS Code.
+
 ## 0.859.0
 
 Tasks run in your usual shell.

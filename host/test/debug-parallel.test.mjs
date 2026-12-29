@@ -141,12 +141,11 @@ test('a disposed adapter factory cancels a pending duplicate launch and preserve
   h.command('inline.dropFactory');
   assert.deepEqual(await h.message(), { disposed: true });
   h.result(duplicate, 0);
-  const error = await h.next('error');
-  assert.match(error.text, /No debug adapter is registered for inline/);
+  await h.refused('No debug adapter is registered for inline');
   assert.deepEqual((await inspect()).map(s => s.id), [selected]);
   action('stopAll');
   await idle();
-  await h.stop('Error: ' + error.text);
+  await h.stop();
 });
 
 test('duplicate warnings precede task review, can be cancelled and honor config and extension starts', async t => {
@@ -362,10 +361,9 @@ test('late failure of a background launch keeps the current debugger and group a
   await start('Server');
   const { selected } = await until('sessions', u => u.sessions[1]?.status === 'running');
   command('inline.failLaunch', pending);
-  const error = await h.next('error');
-  assert.match(error.text, /Late rejection/);
+  await h.refused(/Late rejection/);
   assert.equal((await running(1, 'Server')).selected, selected);
-  await h.stop('Error: ' + error.text);
+  await h.stop();
 });
 
 test('a child that waits for its task never starts after its parent has ended', async t => {

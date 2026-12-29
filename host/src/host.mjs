@@ -479,7 +479,8 @@ const debug = createDebug({
   ext, extensions: gate.isOpen('MainThreadDebugService') ? init.extensions.allExtensions : [], configuration, docs, request, send, report, workspace: programWorkspace,
   computer: tasks.computer, activeFile, activate, dispatch, menus, places: rowPlaces,
   resolveInputs: inputs.resolve, resolveVariables: tasks.resolveVariables, runDebugTask: tasks.runDebugTask, execute,
-  testRuns: testing.debugged,
+  testRuns: testing.debugged, ask: (...dialog) => ui.modalMessage(...dialog),
+  openLink: url => openWelcomeLink(url, execute, (uri, text) => openers.open(uri, text, { allowContributedOpeners: true })),
   saveAll: () => saves.$saveAll(false),
   async saveDraft() {
     const tab = tabs.active(), doc = docs.activeDocument();

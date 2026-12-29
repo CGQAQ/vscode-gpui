@@ -317,6 +317,25 @@ pub(super) async fn exercise(
     command(cx, "debug.view");
     draw(cx, "launcher-none");
 
+    // Without its debugger a program can't start. A dialog says so and helps.
+    write(
+        cx,
+        r#"{"configurations":[{"name":"Unknown","type":"else","request":"launch"}]}"#,
+    );
+    wait_for!(|app: &Workbench, _: &App| shown(app) == Some("Unknown"));
+    cx.update(answers::install_all);
+    let problem = "Configured debug type 'else' is not supported.";
+    for button in ["Open 'launch.json'", "Install else Extension"] {
+        cx.update(|cx| answers::expect(cx, problem, button));
+        command(cx, "debug.view");
+        key(cx, "f5");
+        wait_for!(|_: &Workbench, cx: &App| answers::done(cx));
+    }
+    wait_for!(|app: &Workbench, cx: &App| {
+        app.sidebar == Sidebar::Extensions && app.gallery.term(cx) == "@category:debuggers else"
+    });
+    draw(cx, "launcher-debugger-missing");
+
     command(cx, "debug.installAdditionalDebuggers");
     view.read_with(cx, |app, cx| {
         assert_eq!(app.sidebar, Sidebar::Extensions);

@@ -190,7 +190,7 @@ test('failed launch tears down the session, another launch works and EOF closes 
     { name: 'Invalid request', type: 'counter', request: 'attach', program: path },
   ] }));
   action('start');
-  assert.equal((await h.next('error')).text, 'Unsupported request: attach');
+  await h.refused('Unsupported request: attach');
   await until('output', u => u.text.includes('Counter ended'));
   await until('state', u => u.status === 'idle');
   copyFileSync(join(extension, '.vscode/launch.json'), launchFile);

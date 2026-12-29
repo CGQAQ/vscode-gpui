@@ -116,16 +116,16 @@ test('initial configuration providers receive each folder, preserving the active
 test('unknown named variables cannot silently fall back to the primary folder', async t => {
   const { h, pick } = await setup(t, [[{ ...config, program: '${workspaceFolder:Missing}/test.js' }]]);
   h.result(await pick(), 0);
-  assert.match((await h.next('error')).text, /Unknown workspace folder: Missing/);
-  await h.stop('Error: Unknown workspace folder: Missing');
+  assert.deepEqual(await h.refused('Unknown workspace folder: Missing'), ["Open 'launch.json'"]);
+  await h.stop();
 });
 
 test('unscoped workspace launch requires an explicit workspace folder variable', async t => {
   const { h, pick } = await setup(t, [], [config]);
   h.result(await pick(), 0);
   const text = "Variable workspaceFolder can not be resolved in a multi folder workspace. Scope this variable using ':' and a workspace folder name.";
-  assert.ok((await h.next('error')).text.includes(text));
-  await h.stop('Error: ' + text);
+  await h.refused(text);
+  await h.stop();
 });
 
 test('selected root and active file root stay distinct during launch', async t => {

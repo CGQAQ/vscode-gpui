@@ -1,12 +1,14 @@
 import { collectInputs } from '../configuration-inputs.mjs';
 import { homedir } from 'node:os';
 import { dirname } from 'node:path';
+import { isCancellationError } from 'vs/base/common/errors.js';
 import { URI } from 'vs/base/common/uri.js';
 import { firstFolder, namedFolder } from '../workspace.mjs';
 import { folderAround } from '../tasks/computer.mjs';
 import { programPaths, unresolved } from '../tasks/configuration.mjs';
 import { hostTokens } from '../tasks/inputs.mjs';
 import { isSame, platformOptions, targetOf, visible } from './choices.mjs';
+import { Refusal } from './refusals.mjs';
 
 // DAP startDebugging reuses the requesting adapter. Apply platform overrides
 // first so they cannot silently switch the reviewed request or debugger type.
@@ -111,7 +113,7 @@ function problemOf({ type, request }, types) {
   if (!types.has(type)) return `Configured debug type '${type}' is not supported.`;
 }
 
-export function launchPicker({ workspace, computer, contributions, types, isOn, adapterFor, request, resolveInputs, resolveVariables, activate, api, providers, sessions, choices, chosen, language }) {
+export function launchPicker({ workspace, computer, contributions, types, isOn, adapterFor, request, resolveInputs, resolveVariables, activate, api, providers, sessions, choices, chosen, language, correct }) {
   const { scopeLabel, options: optionsOf } = choices;
 
   /** The debugger for the open file that can start without a configuration. With several of them the user chooses, and `null` means none. */
@@ -182,7 +184,7 @@ export function launchPicker({ workspace, computer, contributions, types, isOn, 
     // Other extension hosts may still be starting.
     if (selected.some(({ config }) => !types.has(config.type))) await activate('onDebug');
     for (const { config } of guessed ? [] : selected) {
-      if (!config.type || typeof config.type !== 'string') throw new Error(problemOf({ ...config, type: undefined }, types));
+      if (!config.type || typeof config.type !== 'string') throw new Refusal(problemOf({ ...config, type: undefined }, types));
     }
     const launches = [];
     // Providers and interactive input prompts share a picker. Finish them
@@ -230,6 +232,12 @@ export function launchPicker({ workspace, computer, contributions, types, isOn, 
     async function resolveLaunch({ config, folder, inputs, isDynamic, isUser, guessed }) {
       let { type = guessed } = config;
       const { name } = config, original = JSON.stringify(config);
+      const isListed = !!name && !isDynamic && typeof requested !== 'object';
+      // An extension that gives `null` wants the user to look at the file. One
+      // that gives nothing has said everything itself.
+      const fix = answer => {
+        if (answer === null && folder && !isUser && !token.isCancellationRequested) correct(folder, name, type);
+      };
       // Configuration providers see Run Without Debugging before they
       // substitute variables, as does the final DAP launch or attach.
       if (noDebug === true) config.noDebug = true;
@@ -243,7 +251,7 @@ export function launchPicker({ workspace, computer, contributions, types, isOn, 
           for (const [handle, provider] of providers) {
             if (!provider.resolve || provider.type !== wanted) continue;
             config = await api.$resolveDebugConfiguration(handle, folder?.uri, config, token);
-            if (!config) return;
+            if (!config) return type && fix(config);
           }
         }
         if (!config.type) return;
@@ -258,22 +266,10 @@ export function launchPicker({ workspace, computer, contributions, types, isOn, 
       if (inputs == null && folder && JSON.stringify(config).includes('${input:')) {
         ({ inputs } = await choices.again({ folder }));
       }
-      const values = new Map(), prompts = [];
-      collectInputs(config, {
-        kind: 'debug', definitions: inputs, values, prompts,
-        aliases: contributions.find(item => item.type === type && item.variables)?.variables,
-        review: () => ({
-          name: config.name || type, cwd: base ?? '', source: [scopeLabel(folder, isUser), 'Debug configuration'].filter(Boolean).join(' · '),
-        }),
+      config = await fill(config).catch(error => {
+        if (!isCancellationError(error)) throw new Refusal(error.message, { isListed });
       });
-      // A picker can take the focus, so the selection counts from before.
-      const tokens = asked(config, computer.far);
-      if (tokens.length) {
-        const found = await resolveVariables(folder?.uri ?? firstFolder(workspace), tokens);
-        for (const [key, value] of found) values.set(key, value);
-      }
-      if (!await resolveInputs(prompts, token)) return;
-      config = substitute(config, workspace, folder, file, values, computer);
+      if (!config) return;
       // A launch such as ${workspaceFolder}/app.js must match native breakpoint paths.
       if (computer.platform === 'win32' && typeof config.program === 'string' && /^[a-z]:[\\/]/i.test(config.program)) {
         config.program = config.program.replaceAll('/', '\\');
@@ -285,15 +281,17 @@ export function launchPicker({ workspace, computer, contributions, types, isOn, 
       for (const wanted of [type, '*']) {
         for (const [handle, provider] of providers) {
           if (!provider.substituted || provider.type !== wanted) continue;
-          config = await api.$resolveDebugConfigurationWithSubstitutedVariables(handle, folder?.uri, config, token);
-          if (!config) return;
+          config = await api.$resolveDebugConfigurationWithSubstitutedVariables(handle, folder?.uri, config, token).catch(error => {
+            if (!isCancellationError(error)) throw new Refusal(error.message, { after: () => fix(null) });
+          });
+          if (!config) return fix(config);
         }
       }
       type = config.type;
       const problem = problemOf({ type, request: asks }, types);
-      if (problem) throw new Error(problem);
+      if (problem) throw new Refusal(problem, { missing: type && !types.has(type) ? type : undefined });
       const known = contributions.find(item => item.type === type);
-      if (known && !isOn(known)) throw new Error(`Configured debug type '${type}' is installed but not supported in this environment.`);
+      if (known && !isOn(known)) throw new Refusal(`Configured debug type '${type}' is installed but not supported in this environment.`);
       if (config.debugServer) {
         throw new Error('debugServer is unavailable in this workbench.');
       }
@@ -310,10 +308,29 @@ export function launchPicker({ workspace, computer, contributions, types, isOn, 
         },
         validateAdapter() {
           if (!types.has(type) || adapterFor(type) !== factory) {
-            throw new Error('Debug adapter changed during launch for ' + type + '. Start debugging again.');
+            throw new Refusal('Debug adapter changed during launch for ' + type + '. Start debugging again.');
           }
         },
       };
+
+      /** Give the variables their values. The user can cancel that. */
+      async function fill(config) {
+        const values = new Map(), prompts = [];
+        collectInputs(config, {
+          kind: 'debug', definitions: inputs, values, prompts,
+          aliases: contributions.find(item => item.type === type && item.variables)?.variables,
+          review: () => ({
+            name: config.name || type, cwd: base ?? '', source: [scopeLabel(folder, isUser), 'Debug configuration'].filter(Boolean).join(' · '),
+          }),
+        });
+        // A picker can take the focus, so the selection counts from before.
+        const tokens = asked(config, computer.far);
+        if (tokens.length) {
+          const found = await resolveVariables(folder?.uri ?? firstFolder(workspace), tokens);
+          for (const [key, value] of found) values.set(key, value);
+        }
+        if (await resolveInputs(prompts, token)) return substitute(config, workspace, folder, file, values, computer);
+      }
     }
   };
 }

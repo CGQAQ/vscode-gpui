@@ -170,8 +170,20 @@ export async function launch(t, { dir, root, hosts, env, preload, handle, matche
     if (event.requestId) result(event, null, false);
     return event;
   }
+  // Debugging can't start, and a dialog says why. Chooses one of its buttons or closes it.
+  async function refused(why, choice) {
+    const dialog = await next('modalMessage');
+    assert.equal(dialog.level, 'error');
+    if (typeof why === 'string') assert.equal(dialog.text, why);
+    else assert.match(dialog.text, why);
+    const names = dialog.buttons.map(({ label }) => label.replace('&', ''));
+    const button = dialog.buttons[names.indexOf(choice)];
+    assert.ok(button || !choice, choice + ' is not in ' + JSON.stringify(names));
+    result(dialog, button?.handle, !!button);
+    return names;
+  }
   return {
-    send, next, ready, result, told, take, rows,
+    send, next, ready, result, told, refused, take, rows,
     pendingTypes: () => queue.map(event => event.type),
     command: id => send({ type: 'command', id, args: [] }),
     /** The code and the signal that the process ends with. */

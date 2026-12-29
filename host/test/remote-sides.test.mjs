@@ -125,7 +125,8 @@ test('extensions of both sides work together', async t => {
   // Both can ask for a debugger, but nobody knows this one.
   for (const side of ['near', 'far']) {
     h.command(`test.${side}.debug`);
-    assert.equal(await h.message(), "Configured debug type 'x' is not supported.");
+    assert.deepEqual(await h.refused("Configured debug type 'x' is not supported."), ['Install x Extension', "Open 'launch.json'"]);
+    assert.equal(await h.message(), false);
   }
   assert.deepEqual(await ask('test.far.models'), [[], 0]);
 
