@@ -1,6 +1,7 @@
 //! The lists of open browser tabs and of the pages that were open.
 use super::*;
 use crate::webview::{Right, origin};
+use crate::workbench::locale::say;
 use crate::workbench::view::{icon, roles::Spoken as _, tool_button};
 use gpui::{Div, Role, div, img, px, rgb};
 use quick_input::matching::Query;
@@ -57,7 +58,7 @@ impl Menu {
                 Kind::Tabs => "Browser Tabs".into(),
                 Kind::Devices => "Emulate Device".into(),
                 Kind::Agent => "Emulate User Agent".into(),
-                _ => "Browser History".into(),
+                _ => say("Browser History").into(),
             },
         }
     }

@@ -10,6 +10,7 @@ mod rows;
 mod transcript;
 mod trees;
 use super::*;
+use crate::workbench::locale::Hint;
 pub(super) use commands::{FILTER, FIND, Part, handles};
 use consoles::Consoles;
 use filter::Filter;
@@ -125,7 +126,7 @@ impl Repl {
         let input = cx.new(|cx| {
             TextareaState::new(window, cx)
                 .auto_grow(1, 4)
-                .placeholder("Evaluate expression")
+                .hint("Evaluate expression", window, cx)
         });
         cx.subscribe_here(
             &input,
@@ -178,7 +179,7 @@ impl Repl {
         window: &mut Window,
         cx: &mut Context<Workbench>,
     ) -> Entity<InputState> {
-        let field = cx.new(|cx| InputState::new(window, cx).placeholder(hint));
+        let field = cx.new(|cx| InputState::new(window, cx).hint(hint, window, cx));
         cx.subscribe(&field, |app, field, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
                 app.repl.read_fields(cx);

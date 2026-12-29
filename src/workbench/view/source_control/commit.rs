@@ -136,10 +136,10 @@ impl Workbench {
         let goes_on = self.git.progress.waits();
         let guard = self.branch_guard();
         let title = if goes_on {
-            "Continue"
+            say("Continue")
         } else {
             match self.usual_after() {
-                After::Nothing => "Commit",
+                After::Nothing => say("Commit"),
                 After::Push => "Commit & Push",
                 After::Sync => "Commit & Sync",
             }

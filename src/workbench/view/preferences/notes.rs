@@ -38,13 +38,13 @@ impl Render for Elsewhere {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = theme::palette(cx);
         let start = match self.here {
-            true => "The setting has also been modified in the following scopes:",
-            false => "The setting has been modified in the following scopes:",
+            true => say("The setting has also been modified in the following scopes:"),
+            false => say("The setting has been modified in the following scopes:"),
         };
         let parts = [
             (start, &self.places),
             (
-                "The following languages have default overrides:",
+                say("The following languages have default overrides:"),
                 &self.languages,
             ),
         ];
@@ -186,13 +186,13 @@ pub(super) fn render(
         parts.push(tip(line, say(UNTRUSTED).to_owned()).into_any_element());
     }
     if notes.shared && !notes.managed {
-        let line = note("setting-shared", index, "Applies to all profiles");
+        let line = note("setting-shared", index, say("Applies to all profiles"));
         parts.push(tip(line, say(SHARED).to_owned()).into_any_element());
     } else if let Some(start) = notes.elsewhere() {
         parts.push(elsewhere(notes, start, key, index, cx));
     }
     if let Some(source) = notes.source() {
-        let line = note("setting-source", index, "Default value changed");
+        let line = note("setting-source", index, say("Default value changed"));
         parts.push(tip(line, source).into_any_element());
     }
     if badges.is_empty() && parts.is_empty() {

@@ -1,4 +1,5 @@
 use super::*;
+use crate::workbench::locale::say;
 use crate::workbench::view::{
     control_layer, cursor_layer, decoration_layer, file_drop, fold_tips, guide_layer, hover_card,
     lines, notebook_button, pointer, roles::Spoken, selection_layer,
@@ -58,7 +59,7 @@ impl Notebook {
         let status = if self.disconnected {
             "Extension host disconnected".to_string()
         } else if self.saving.is_some() {
-            "Saving…".to_string()
+            say("Saving…").to_string()
         } else if selected.len() > 1 {
             format!("{} of {} selected", selected.len(), self.cells.len())
         } else {

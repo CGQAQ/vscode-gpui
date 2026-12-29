@@ -9,6 +9,7 @@ use super::{
     suited::{self, Suited},
     *,
 };
+use crate::workbench::locale::say;
 use crate::workbench::{
     menus::items::{Fact, flag},
     tasks::{Source, Target},
@@ -104,7 +105,7 @@ impl Places {
 
     pub(in crate::workbench) fn choices(&self) -> impl Iterator<Item = (&str, &'static str)> {
         self.items.iter().map(|(folder, name)| {
-            let detail = folder.map_or("", |_| "Workspace Folder");
+            let detail = folder.map_or("", |_| say("Workspace Folder"));
             (name.as_str(), detail)
         })
     }

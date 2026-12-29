@@ -97,7 +97,7 @@ fn button(
                 colors.hover
             }))
         })
-        .child(title)
+        .child(say(title))
         .on_click(on_command(key, id, cx))
 }
 
@@ -118,7 +118,7 @@ impl MergeEditor {
                     .min_w_0()
                     .truncate()
                     .font_weight(FontWeight::MEDIUM)
-                    .child(title.to_owned()),
+                    .child(say(title).to_owned()),
             )
             .child(
                 div()
@@ -372,7 +372,10 @@ impl Workbench {
 
     fn merge_base(&self, merge: &MergeEditor, cx: &mut Context<Self>) -> Div {
         let detail = match merge.panes.last.get() {
-            side if side < RESULT => format!("Comparing with {}", merge.titles[side]),
+            side if side < RESULT => {
+                let text = format!("Comparing with {}", say(&merge.titles[side]));
+                phrase(&text).into_owned()
+            }
             _ => String::new(),
         };
         col()

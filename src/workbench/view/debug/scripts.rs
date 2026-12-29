@@ -79,7 +79,7 @@ impl Workbench {
             })
             .when(rows.is_empty() && !searches, |s| {
                 s.child(note(match self.debug.scripts.sessions.is_empty() {
-                    true => "Loading…".into(),
+                    true => say("Loading…").into(),
                     false => "No scripts are loaded.".into(),
                 }))
             })

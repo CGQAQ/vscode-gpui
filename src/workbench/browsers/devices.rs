@@ -1,5 +1,6 @@
 //! Pages as other devices show them: a size, a scale, touch and a name.
 use super::*;
+use crate::workbench::locale::Hint;
 use crate::workbench::locale::{Input, NativeMenu, phrase, say};
 use crate::{
     theme::Marks as _,
@@ -184,7 +185,7 @@ impl Emulated {
         w: &mut Window,
         cx: &mut Context<Workbench>,
     ) -> Self {
-        let mut field = || cx.new(|cx| InputState::new(w, cx).placeholder("auto"));
+        let mut field = || cx.new(|cx| InputState::new(w, cx).hint("auto", w, cx));
         let (width, height, ratio) = (field(), field(), field());
         let mut watch = |field: &Entity<InputState>| {
             let id = id.to_owned();

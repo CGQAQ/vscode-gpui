@@ -1,6 +1,7 @@
 //! What the profile keeps of walkthroughs: finished steps, hidden ones, and
 //! which are new.
 use super::*;
+use crate::workbench::locale::say;
 use anyhow::Result;
 use std::{
     fs,
@@ -39,8 +40,8 @@ pub(in crate::workbench) enum News {
 impl News {
     pub fn label(self) -> &'static str {
         match self {
-            Self::New => "New",
-            Self::Updated => "Updated",
+            Self::New => say("New"),
+            Self::Updated => say("Updated"),
         }
     }
 }

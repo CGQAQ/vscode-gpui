@@ -367,12 +367,12 @@ impl Workbench {
         let replaces = context.get("suggestionInsertMode") == Some("replace");
         let mut left = vec![];
         if menu.selected.is_none() {
-            left.push(action("focusSuggestion", "Select", cx));
+            left.push(action("focusSuggestion", say("Select"), cx));
         } else {
             let names = if replaces {
-                ["Replace", "Insert"]
+                [say("Replace"), say("Insert")]
             } else {
-                ["Insert", "Replace"]
+                [say("Insert"), say("Replace")]
             };
             left.push(action("acceptSelectedSuggestion", names[0], cx));
             if is("suggestionHasInsertAndReplaceRange") {
@@ -380,9 +380,9 @@ impl Workbench {
             }
         }
         let more = if is("suggestWidgetDetailsVisible") {
-            "Show Less"
+            say("Show Less")
         } else {
-            "Show More"
+            say("Show More")
         };
         let right = is("suggestionCanResolve").then(|| action("toggleSuggestionDetails", more, cx));
         let metrics = self.suggestion_metrics();
@@ -442,8 +442,8 @@ impl Workbench {
                 }),
             );
         let message = match menu.state {
-            State::Loading => Some("Loading..."),
-            State::Empty => Some("No suggestions."),
+            State::Loading => Some(say("Loading...")),
+            State::Empty => Some(say("No suggestions.")),
             _ => None,
         };
         if let Some(message) = message {

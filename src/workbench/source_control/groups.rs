@@ -1,5 +1,6 @@
 //! Which group shows a change, and which changes count.
 use super::*;
+use crate::workbench::locale::say;
 
 pub(in crate::workbench) const STAGED: usize = 0;
 pub(in crate::workbench) const CHANGES: usize = 1;
@@ -14,7 +15,7 @@ pub(super) fn title(group: usize) -> &'static str {
         STAGED => "Staged Changes",
         MERGE => "Merge Changes",
         UNTRACKED => "Untracked Changes",
-        _ => "Changes",
+        _ => say("Changes"),
     }
 }
 

@@ -264,7 +264,7 @@ impl Workbench {
             key.map_or(title.to_owned(), |key| format!("{title} ({key})"))
         };
         let view = (!quiet).then(|| {
-            action("hover-view", "View Problem".to_owned())
+            action("hover-view", say("View Problem").to_owned())
                 .on_click(cx.listener(|app, _, w, cx| app.view_hovered(w, cx)))
                 .into_any_element()
         });
@@ -272,8 +272,8 @@ impl Workbench {
         let fix = match card.fixes {
             _ if !self.hover_writable(&card.editor, cx) => None,
             Fixes::Asked => note(" "),
-            Fixes::Slow => note("Checking for quick fixes..."),
-            Fixes::None => note("No quick fixes available"),
+            Fixes::Slow => note(say("Checking for quick fixes...")),
+            Fixes::None => note(say("No quick fixes available")),
             Fixes::Some => {
                 let title = title("Quick Fix...", "codeAction", code_actions::FIX_KEY);
                 let action = action("hover-fix", title)
@@ -329,7 +329,7 @@ impl Workbench {
                     line(self.color_picker(picker, None, look, cx)).into_any_element()
                 }
                 Says::Loading => {
-                    line(div().px(px(8.)).py(px(4.)).child("Loading...")).into_any_element()
+                    line(div().px(px(8.)).py(px(4.)).child(say("Loading..."))).into_any_element()
                 }
                 Says::Texts {
                     hover:

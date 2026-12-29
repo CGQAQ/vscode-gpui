@@ -138,7 +138,7 @@ impl Workbench {
                 .gap(px(10.))
                 .child(self.widget_list(widget, Part::Triggers, cx).w(px(300.)))
                 .child(
-                    self.widget_part(widget, Part::Ok, "OK".into(), cx)
+                    self.widget_part(widget, Part::Ok, say("OK").into(), cx)
                         .flex_shrink_0()
                         .px(px(8.))
                         .h(px(22.))

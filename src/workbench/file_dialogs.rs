@@ -65,7 +65,7 @@ impl Ask {
     }
 
     pub fn title(mut self, title: &str) -> Self {
-        self.title = Some(title.to_owned());
+        self.title = Some(say(title).to_owned());
         self
     }
 

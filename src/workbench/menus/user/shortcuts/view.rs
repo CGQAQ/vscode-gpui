@@ -125,7 +125,7 @@ fn entry(item: &Row, wide: bool, field: Option<AnyElement>, cx: &App) -> Div {
         command,
         keycaps(&item.strokes, cx),
         item.when.clone(),
-        item.source.clone(),
+        item.shown_source().to_owned(),
         wide,
     )
 }
@@ -232,7 +232,7 @@ impl Workbench {
                 .rounded(px(2.))
                 .text_size(px(11.))
                 .badged(p)
-                .child("Recording Keys")
+                .child(say("Recording Keys"))
         });
         let field = Input::new(&page.query).field(p).cleanable(true);
         let field = match badge {
@@ -308,7 +308,12 @@ impl Workbench {
                                 entry(item, wide, field, cx)
                                     .id(("shortcut", i))
                                     .role(Role::TreeItem)
-                                    .says(words([&*item.title, &keys, &item.when, &item.source]))
+                                    .says(words([
+                                        &*item.title,
+                                        &keys,
+                                        &item.when,
+                                        item.shown_source(),
+                                    ]))
                                     .aria_position_in_set(i)
                                     .aria_selected(selected)
                                     .when(selected, |s| s.aria_active_descendant())

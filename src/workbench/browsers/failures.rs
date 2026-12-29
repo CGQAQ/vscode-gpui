@@ -1,5 +1,6 @@
 //! Pages that did not load, and certificates that are not valid.
 use super::*;
+use crate::workbench::locale::say;
 use crate::workbench::view::roles::Spoken as _;
 use crate::{
     theme::Marks as _,
@@ -78,11 +79,11 @@ fn day(seconds: i64) -> String {
 fn details(certificate: &Certificate) -> [(&'static str, String); 5] {
     let days = format!("{} – {}", day(certificate.from), day(certificate.until));
     [
-        ("Error", certificate.error.clone()),
-        ("Issuer", certificate.issuer.clone()),
-        ("Subject", certificate.subject.clone()),
-        ("Valid", days),
-        ("Fingerprint", certificate.fingerprint.clone()),
+        (say("Error"), certificate.error.clone()),
+        (say("Issuer"), certificate.issuer.clone()),
+        (say("Subject"), certificate.subject.clone()),
+        (say("Valid"), days),
+        (say("Fingerprint"), certificate.fingerprint.clone()),
     ]
 }
 
@@ -124,7 +125,7 @@ impl Workbench {
             false => (button.border_1().border_color(rgb(colors.input_border)))
                 .hover(|s| s.hovered(colors)),
         }
-        .child(text)
+        .child(say(text))
     }
 
     fn certificate_view(
@@ -144,7 +145,7 @@ impl Workbench {
             .child(
                 div()
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child("Certificate Details"),
+                    .child(say("Certificate Details")),
             );
         for (name, value) in details(certificate) {
             table = table.child(
@@ -207,13 +208,15 @@ impl Workbench {
         };
         let glyph = self.product_icons.get(name, icons::drawn(glyph));
         let title = match bad {
-            Some(_) => "Certificate Error",
-            None => "Failed to Load Page",
+            Some(_) => say("Certificate Error"),
+            None => say("Failed to Load Page"),
         };
         let text = match bad {
             Some(_) => col()
                 .items_center()
-                .child("This site's security certificate could not be verified.")
+                .child(say(
+                    "This site's security certificate could not be verified.",
+                ))
                 .child(
                     div()
                         .font_weight(FontWeight::BOLD)
@@ -237,7 +240,7 @@ impl Workbench {
                     .max_w_full()
                     .gap(px(6.))
                     .text_color(rgb(colors.dim))
-                    .child(div().font_weight(FontWeight::BOLD).child("URL:"))
+                    .child(div().font_weight(FontWeight::BOLD).child(say("URL:")))
                     .child(div().min_w_0().truncate().child(failure.url.clone())),
             )
             .children(bad.map(|certificate| self.certificate_view(page, certificate, cx)));
@@ -335,7 +338,7 @@ impl Workbench {
                 .text_color(rgb(red))
                 .hover(|s| s.hovered(colors))
                 .child(icon(glyph, 14., red))
-                .child("Not Secure")
+                .child(say("Not Secure"))
                 .on_mouse_down(gpui::MouseButton::Left, |_, w, cx| {
                     w.prevent_default();
                     cx.stop_propagation();
@@ -382,9 +385,9 @@ impl Workbench {
             .child(
                 div()
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child("Certificate Not Trusted"),
+                    .child(say("Certificate Not Trusted")),
             )
-            .child("Your connection to this site is not secure.");
+            .child(say("Your connection to this site is not secure."));
         if accepted {
             note = note
                 .child(format!(
@@ -397,7 +400,7 @@ impl Workbench {
                         .cursor_pointer()
                         .text_color(rgb(colors.link))
                         .link("Revoke and Close", cx)
-                        .child("Revoke and Close")
+                        .child(say("Revoke and Close"))
                         .on_click(cx.listener(move |app, _, w, cx| {
                             app.revoke_certificate(&other, w, cx);
                         })),

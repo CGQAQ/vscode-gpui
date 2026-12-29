@@ -1,6 +1,7 @@
 //! Snippet files of the user and of the folders in the workspace: the list
 //! that opens or creates one. The extension host reads what is in them.
 use super::*;
+use crate::workbench::locale::say;
 use crate::{disk, jsonc, remote};
 use anyhow::{Context as _, Result, ensure};
 use std::{collections::HashSet, fs};
@@ -254,9 +255,10 @@ impl Menu {
             return Some("Invalid file name".into());
         }
         if workspace::operations::validate_name(name).is_err() {
-            return Some(format!("'{name}' is not a valid file name"));
+            return Some(phrase(&format!("'{name}' is not a valid file name")).into_owned());
         }
-        is_taken(&target(folder, name)).then(|| format!("'{name}' already exists"))
+        is_taken(&target(folder, name))
+            .then(|| phrase(&format!("'{name}' already exists")).into_owned())
     }
 
     pub fn shown_mistake(&self, name: &str) -> Option<String> {
@@ -398,7 +400,7 @@ impl Workbench {
         };
         let folders = self.shared_snippets().into_iter().map(read).chain(there);
         let shared: Vec<_> = (own.into_iter().map(read))
-            .map(|file| (file, "Global User Snippet"))
+            .map(|file| (file, say("Global User Snippet")))
             .chain(folders.map(|file| (file, "Workspace Snippet")))
             .collect();
         let twice = |path: &Path| {

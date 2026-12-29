@@ -76,7 +76,7 @@ impl Workbench {
                 Some("There are more matches. Type more letters to narrow them down.")
             }
             Some(_) if find.note().is_some() => find.note(),
-            Some(found) if found.is_empty() => Some("No results found."),
+            Some(found) if found.is_empty() => Some(say("No results found.")),
             _ => None,
         };
         let (filter, fuzzy) = (self.filters_files(), self.files_fuzzy());
@@ -92,7 +92,7 @@ impl Workbench {
     ) -> Option<Div> {
         let input = (self.field_of(list)).filter(|_| self.is_searching(list))?;
         let (filter, fuzzy) = self.search_modes(list);
-        let note = self.finds_nothing(list).then_some("No results found.");
+        let note = self.finds_nothing(list).then_some(say("No results found."));
         let field = self.find_row(list, input, filter, fuzzy, cx).pt(px(3.));
         Some(with_note(field, note, cx))
     }

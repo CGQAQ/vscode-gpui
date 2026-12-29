@@ -74,7 +74,7 @@ fn external_link(label: &'static str, url: String, cx: &gpui::App) -> Stateful<D
         .text_color(rgb(colors.link))
         .cursor_pointer()
         .link(label, cx)
-        .child(label)
+        .child(say(label))
         .tooltip(move |w, cx| Tooltip::new(tooltip.clone()).build(w, cx))
         .tooltip_show_delay(tip_delay::delay())
         .on_click(move |_, w, cx| sites::follow(&url, sites::From::Elsewhere, w, cx))
@@ -94,7 +94,7 @@ fn action(label: impl Into<SharedString>, cx: &gpui::App) -> Stateful<Div> {
         .filled(colors)
         .cursor_pointer()
         .hover(|s| s.bg(rgb(colors.button_hover)))
-        .child(label)
+        .child(translated(label))
 }
 
 pub(super) fn extension_logo(page: &ExtensionPage, size: f32, tint: u32) -> gpui::AnyElement {
@@ -179,7 +179,7 @@ impl Workbench {
             } else {
                 "Disable"
             };
-            let state = self.disabled_reason(&id).unwrap_or("Built-in".into());
+            let state = self.disabled_reason(&id).unwrap_or(say("Built-in").into());
             return row()
                 .gap(px(8.))
                 .child(
@@ -193,11 +193,11 @@ impl Workbench {
         if self.is_loaded(&listing.id) || page.local {
             let far = self.local_info(&listing.id).and_then(|ext| ext.far);
             let label = if self.is_builtin(&listing.id) || far.is_some_and(|far| far.builtin) {
-                "Built-in"
+                say("Built-in")
             } else if self.is_loaded(&listing.id) {
                 "Loaded for this session"
             } else {
-                "Uninstalled"
+                say("Uninstalled")
             };
             return div()
                 .text_color(rgb(colors.dim))
@@ -207,7 +207,7 @@ impl Workbench {
         if self.gallery.installing.as_deref() == Some(&listing.id) {
             return div()
                 .text_color(rgb(colors.link))
-                .child("Installing…")
+                .child(say("Installing…"))
                 .into_any_element();
         }
         if self.refusal(&listing.id).is_some() {
@@ -472,12 +472,13 @@ impl Workbench {
         let off = named("inactiveForeground", colors.dim);
         let under = theme::line(cx, "panelTitle.activeBorder");
         for (section, label) in [
-            tab(Section::Details, "Details"),
+            tab(Section::Details, say("Details")),
             tab(Section::Info, "Extension Info"),
-            tab(Section::Features, "Features"),
-            tab(Section::Changelog, "Changelog"),
-            tab(Section::Dependencies, "Dependencies").filter(|_| has(|own| &own.dependencies)),
-            tab(Section::Pack, "Extension Pack").filter(|_| has(|own| &own.members)),
+            tab(Section::Features, say("Features")),
+            tab(Section::Changelog, say("Changelog")),
+            tab(Section::Dependencies, say("Dependencies"))
+                .filter(|_| has(|own| &own.dependencies)),
+            tab(Section::Pack, say("Extension Pack")).filter(|_| has(|own| &own.members)),
         ]
         .into_iter()
         .flatten()
@@ -629,9 +630,9 @@ impl Workbench {
             );
         }
         for (key, value) in [
-            ("Identifier", Some(item.id.clone())),
-            ("Version", Some(item.version.clone())),
-            ("Source", Some(source.to_owned())),
+            (say("Identifier"), Some(item.id.clone())),
+            (say("Version"), Some(item.version.clone())),
+            (say("Source"), Some(source.to_owned())),
             (
                 "Runtime",
                 runtime.map(|r| r.status.clone()).or_else(|| {
@@ -646,7 +647,7 @@ impl Workbench {
                     .filter(|s| !s.is_empty()),
             ),
             (
-                "Activation time",
+                say("Activation time"),
                 runtime.and_then(|r| r.total).map(|ms| format!("{ms} ms")),
             ),
             (
@@ -666,10 +667,10 @@ impl Workbench {
                 "Downloads",
                 (!page.local).then(|| item.downloads.to_string()),
             ),
-            ("License", metadata.license.clone()),
+            (say("License"), metadata.license.clone()),
             ("VS Code engine", metadata.engines.clone()),
             (
-                "Categories",
+                say("Categories"),
                 (!metadata.categories.is_empty()).then(|| metadata.categories.join(", ")),
             ),
         ] {

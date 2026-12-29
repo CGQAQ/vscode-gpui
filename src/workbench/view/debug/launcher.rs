@@ -13,7 +13,7 @@ impl Workbench {
         let (name, title) = match launch {
             Some(launch) => (launch.name.clone(), launch.title()),
             None => (
-                "No Configurations".to_owned(),
+                say("No Configurations").to_owned(),
                 "Debug Launch Configurations".to_owned(),
             ),
         };

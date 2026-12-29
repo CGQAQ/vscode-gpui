@@ -1,5 +1,6 @@
 //! Independent query state for the Search sidebar and each Search Editor.
 use super::*;
+use crate::workbench::locale::Hint;
 use crate::workspace::search::{self, Buffers, Match, Query};
 
 pub(super) mod closed;
@@ -79,10 +80,10 @@ impl Search {
     }
 
     pub fn from_query(settings: Query, window: &mut Window, cx: &mut Context<Workbench>) -> Self {
-        let mut field = |placeholder, value: String| {
+        let mut field = |hint, value: String| {
             cx.new(|cx| {
                 InputState::new(window, cx)
-                    .placeholder(placeholder)
+                    .hint(hint, window, cx)
                     .default_value(value)
             })
         };

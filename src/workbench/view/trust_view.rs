@@ -26,7 +26,7 @@ impl Workbench {
         let trusted = self.is_trusted();
         let title = match trusted {
             true => format!("You trust this {}", self.trust_scope().name()),
-            false => "You are in Restricted Mode".into(),
+            false => say("You are in Restricted Mode").into(),
         };
         let about = match trusted {
             true if self.is_virtual() => "Some features can't be used in a virtual folder yet.",
@@ -97,7 +97,7 @@ impl Workbench {
                 Line::Text(text) => div().child(say(text)).into_any_element(),
                 Line::Extensions(count) => {
                     let name = match count {
-                        0 => "Extensions".to_owned(),
+                        0 => say("Extensions").to_owned(),
                         _ => roles::counted(*count, "extension"),
                     };
                     let what = match count {

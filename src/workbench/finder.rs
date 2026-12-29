@@ -6,6 +6,7 @@ use super::{
     view::find_widget,
     *,
 };
+use crate::workbench::locale::Hint;
 use document::{Ranges, Tracked};
 use gpui::{
     App, EntityId, FocusHandle, Global, OperatingSystem, Subscription, WeakEntity, px, rgba,
@@ -381,7 +382,7 @@ impl Finder {
         let field = |label: &'static str, w: &mut Window, cx: &mut Context<Self>| {
             cx.new(|cx| {
                 TextareaState::new(w, cx)
-                    .placeholder(label)
+                    .hint(label, w, cx)
                     .soft_wrap(false)
             })
         };

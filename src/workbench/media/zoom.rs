@@ -1,4 +1,5 @@
 //! Where a picture lies in its viewer: its size, and what is scrolled away.
+use crate::workbench::locale::say;
 use serde::{Deserialize, Serialize};
 
 const LEVELS: [f32; 18] = [
@@ -31,7 +32,7 @@ pub enum Scale {
 impl Scale {
     pub fn label(self) -> String {
         match self {
-            Self::Fit => "Whole Image".into(),
+            Self::Fit => say("Whole Image").into(),
             Self::Times(times) => format!("{}%", (times * 100.).round()),
         }
     }

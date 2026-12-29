@@ -231,6 +231,11 @@ impl Tree {
             .count()
     }
 
+    /// What empty fields say.
+    pub(super) fn hints(&self) -> impl Iterator<Item = &str> {
+        self.all().filter_map(|node| node["placeholder"].as_str())
+    }
+
     /// The list with the keyboard, and the row in it that is read.
     pub(super) fn row(&self) -> (&str, &str) {
         (name_of(self.at("gpui_focus")), name_of(self.cursor()))

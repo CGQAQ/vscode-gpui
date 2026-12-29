@@ -570,7 +570,7 @@ impl Workbench {
                 .collect();
             let none = parts.is_empty().then(|| {
                 let note = div().text_size(px(12.)).text_color(rgb(colors.dim));
-                note.child("Cell has no output")
+                note.child(say("Cell has no output"))
             });
             div()
                 .id(("compared-outputs", side))

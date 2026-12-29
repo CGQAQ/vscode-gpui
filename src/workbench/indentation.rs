@@ -1,5 +1,6 @@
 //! The status bar and extension API share the same per-document options.
 use super::*;
+use crate::workbench::locale::say;
 use document::indentation::{Defaults, Indent};
 
 const TABS: &str = "editor.action.indentUsingTabs";
@@ -123,8 +124,8 @@ impl Menu {
             for n in 1..=32 {
                 let hint = match (n == self.current, n == self.default) {
                     (true, true) => "Configured Tab Size",
-                    (true, false) => "Current Tab Size",
-                    (false, true) => "Default Tab Size",
+                    (true, false) => say("Current Tab Size"),
+                    (false, true) => say("Default Tab Size"),
                     _ => "",
                 };
                 add(n, &n.to_string(), hint);

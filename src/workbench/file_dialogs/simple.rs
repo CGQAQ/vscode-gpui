@@ -5,6 +5,7 @@ use super::{
     computer::{Computer, parent},
 };
 use crate::disk;
+use crate::workbench::locale::{phrase, say};
 use std::{
     ops::Range,
     path::{Path, PathBuf},
@@ -237,8 +238,9 @@ impl Dialog {
             if let Some(folder) = folder.filter(|folder| is_dir(folder)) {
                 self.list(folder);
             } else if name.is_empty() && !text.is_empty() {
-                self.error =
-                    Some("The path does not exist. Use ~ to go to your home directory.".into());
+                self.error = Some(
+                    say("The path does not exist. Use ~ to go to your home directory.").into(),
+                );
                 self.bad = Some(text.to_owned());
                 return None;
             }
@@ -324,7 +326,7 @@ impl Dialog {
                 self.error = Some("The folder already exists. Please use a new file name.".into());
             } else if exists(&path) {
                 let text = format!("{name} already exists. Are you sure you want to overwrite it?");
-                self.question = ask(&path, text);
+                self.question = ask(&path, phrase(&text).into_owned());
             } else if !valid {
                 self.error = Some("Please enter a valid file name.".into());
             } else if !exists(&parent) {

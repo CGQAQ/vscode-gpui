@@ -33,7 +33,7 @@ impl Phase {
     }
 
     fn label(&self) -> String {
-        match self {
+        let text = match self {
             Self::Review(..) => "Awaiting review",
             Self::Resolving(_) => "Waiting for command…",
             Self::Starting => "Starting…",
@@ -42,10 +42,12 @@ impl Phase {
             Self::Stopping => "Stopping…",
             Self::Cancelled => "Cancelled",
             Self::Failed(message) => message,
-            Self::Exited(Some(code)) => return format!("Exited with code {code}"),
+            Self::Exited(Some(code)) => {
+                return phrase(&format!("Exited with code {code}")).into_owned();
+            }
             Self::Exited(None) => "Stopped",
-        }
-        .to_string()
+        };
+        say(text).to_owned()
     }
 }
 

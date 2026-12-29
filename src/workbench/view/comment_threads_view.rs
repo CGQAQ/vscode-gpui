@@ -36,7 +36,7 @@ fn thread_words(t: &Thread) -> String {
     let title = title_of(t);
     let count = roles::counted(t.comments.len(), "comment");
     let resolved = if t.resolved { "Resolved" } else { "" };
-    let outdated = if t.outdated { "Outdated" } else { "" };
+    let outdated = if t.outdated { say("Outdated") } else { "" };
     roles::words([title, &*count, resolved, outdated])
 }
 
@@ -262,7 +262,7 @@ impl Workbench {
                 s.child(div().text_color(rgb(done)).child("Resolved"))
             })
             .when(t.outdated, |s| {
-                s.child(div().text_color(rgb(colors.dim)).child("Outdated"))
+                s.child(div().text_color(rgb(colors.dim)).child(say("Outdated")))
             })
             .children(target.titles(&t.actions, &self.product_icons, cx));
         if t.draft {

@@ -8,6 +8,7 @@ mod settings;
 mod store;
 mod there;
 use super::*;
+use crate::workbench::locale::say;
 use anyhow::{Context as _, Result, ensure};
 pub(super) use menu::{HistoryCommand, Menu, handles};
 pub(super) use open::{Shown, With, bar, is_entry, plain, uri};
@@ -51,14 +52,14 @@ impl Entry {
         }
         match self.event {
             Event::BeforeSave => "Before Save",
-            Event::Saved => "File Saved",
-            Event::Replaced => "Search and Replace",
+            Event::Saved => say("File Saved"),
+            Event::Replaced => say("Search and Replace"),
             Event::Deleted => "Before Deletion",
             Event::BeforeRestore => "Before Restore",
             Event::Created => "Local History Entry",
-            Event::Restored => "File Restored",
-            Event::Moved => "File Moved",
-            Event::Renamed => "File Renamed",
+            Event::Restored => say("File Restored"),
+            Event::Moved => say("File Moved"),
+            Event::Renamed => say("File Renamed"),
         }
     }
 

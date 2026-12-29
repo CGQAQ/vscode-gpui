@@ -146,7 +146,7 @@ impl Workbench {
                     .gap(px(3.))
                     .cursor_pointer()
                     .child(icon(arrow, 16., colors.sidebar_text))
-                    .child(label(cards::heading("Test Coverage")));
+                    .child(label(cards::heading(say("Test Coverage"))));
                 let shape = parts::Heading {
                     id: "coverage-heading".into(),
                     side: self.view_locations.builtin_side(Builtin::Testing),
@@ -491,8 +491,8 @@ impl Workbench {
             press(id, button, missing, cx)
         };
         let inline = match self.coverage.inline {
-            true => "Hide Inline",
-            false => "Show Inline",
+            true => say("Hide Inline"),
+            false => say("Show Inline"),
         };
         let tests = match self.coverage.filtered_test() {
             Some(test) => Some(format!("Showing \"{}\"", test.label)),

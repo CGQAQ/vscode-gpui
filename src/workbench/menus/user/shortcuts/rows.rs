@@ -248,11 +248,20 @@ pub(super) struct Row {
 
 const NATIVE: &str = "System";
 const BUILT_IN: &str = "Built-in";
+const EXTENSION: &str = "Extension";
 
 impl Row {
     /// Whether this is neither from the user nor from an extension.
     pub(super) fn is_native(&self) -> bool {
         matches!(&*self.source, NATIVE | BUILT_IN)
+    }
+
+    /// The name of an extension stays as it is.
+    pub(super) fn shown_source(&self) -> &str {
+        match self.is_native() || self.source == EXTENSION {
+            true => say(&self.source),
+            false => &self.source,
+        }
     }
 
     pub(super) fn conflict(&self, keys: &[KeybindingKeystroke]) -> Option<&'static str> {
@@ -339,7 +348,7 @@ pub(super) fn catalog(app: &Workbench, profile: Option<&Profile>, os: OperatingS
         let (title, owner) = titles
             .get(b.id.as_str())
             .copied()
-            .unwrap_or((&b.id, "Extension"));
+            .unwrap_or((&b.id, EXTENSION));
         rows.push(Row {
             title: title.into(),
             source: b.owner.as_deref().unwrap_or(owner).into(),

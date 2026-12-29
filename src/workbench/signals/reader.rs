@@ -116,6 +116,7 @@ impl Workbench {
         let text = format!(
             "Screen reader usage detected. Do you want to enable {SETTING} to optimize the editor for screen reader usage?"
         );
+        let text = phrase(&text).into_owned();
         let button = |label: &str, answer| Button {
             label: label.into(),
             act: Act::Reader(answer),

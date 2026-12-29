@@ -6,6 +6,7 @@ pub(super) mod list;
 mod places;
 mod ranges;
 use super::*;
+use crate::workbench::locale::Hint;
 use gpui::{App, EntityId, Keystroke, ScrollHandle};
 use gpui_kit::component::input::{RopeExt, TextareaState};
 use host::review_comments::{Command, Controller, Key, Range, Snapshot, Thread};
@@ -63,7 +64,7 @@ pub(super) enum Action {
 
 impl State {
     pub fn new(w: &mut Window, cx: &mut Context<Workbench>) -> Self {
-        let query = cx.new(|cx| InputState::new(w, cx).placeholder("Filter (e.g. text, author)"));
+        let query = cx.new(|cx| InputState::new(w, cx).hint("Filter (e.g. text, author)", w, cx));
         cx.subscribe_here(&query, w, |app, field, event: &InputEvent, _, cx| {
             if matches!(event, InputEvent::Change) {
                 let text = field.read(cx).value().to_string();
@@ -381,7 +382,7 @@ impl Workbench {
                 let placeholder = thread
                     .placeholder
                     .clone()
-                    .unwrap_or_else(|| "Reply…".into());
+                    .unwrap_or_else(|| say("Reply...").into());
                 let input = cx.new(|cx| {
                     TextareaState::new(window, cx)
                         .auto_grow(1, 4)

@@ -1,6 +1,7 @@
 //! Other editors for a comparison: as text, as pictures or in the pages of an
 //! extension.
 use super::*;
+use crate::workbench::locale::say;
 use crate::workbench::{
     custom::compared::Compared,
     diff::kept::{Kept, Raw},
@@ -88,9 +89,9 @@ impl Menu {
             match self.row(index) {
                 Some(Row::Editor(id)) => {
                     let detail = match (id == self.choice.current, id == default) {
-                        (true, true) => "Active and Default",
-                        (true, false) => "Active",
-                        (false, true) => "Default",
+                        (true, true) => say("Active and Default"),
+                        (true, false) => say("Active"),
+                        (false, true) => say("Default"),
                         _ => "",
                     };
                     add(index, &self.choice.editors[index].1, detail);

@@ -264,7 +264,7 @@ impl Workbench {
             .gap(px(8.))
             .text_color(rgb(colors.dim))
             .child(gpui::text!(if file {
-                "No tests were found in this file."
+                say("No tests were found in this file.")
             } else {
                 "No tests match the filter."
             }))

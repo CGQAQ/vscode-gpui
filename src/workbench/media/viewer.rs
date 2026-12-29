@@ -12,7 +12,7 @@ use crate::{
     theme,
     workbench::{
         clipboard,
-        locale::NativeMenu,
+        locale::{NativeMenu, say},
         view::roles::{Spoken as _, said, words},
     },
 };
@@ -785,7 +785,7 @@ pub fn message_page(
                 .text_color(rgb(colors.link))
                 .cursor_pointer()
                 .link("Open in Text Editor", cx)
-                .child("Open in Text Editor")
+                .child(say("Open in Text Editor"))
                 .on_click(open),
         )
 }

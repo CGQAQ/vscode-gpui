@@ -1,5 +1,15 @@
 # Milestones
 
+## 0.871.0
+
+With a [language pack](docs/display-language.md), hardly any text of VS Code is left in English.
+
+- Hints in text fields, headings of pages, names of tabs, notes about lines and files, states of tests, tasks and cells, and buttons in all views are translated now.
+- So are short sentences with a name or a number in them, such as **Showing 3 of 12** or **Last reply from Ada**.
+- The names of columns, of groups in lists, and what a list says when it is empty follow your language too.
+- Titles of the dialogs for files are translated. The rest of these dialogs is in the language of your system.
+- The hint in the field of **Settings** is **Search settings** now, as in VS Code.
+
 ## 0.870.0
 
 With a [language pack](docs/display-language.md), **Settings** explains itself in your language.

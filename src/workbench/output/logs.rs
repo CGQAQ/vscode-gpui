@@ -3,6 +3,7 @@
 use super::*;
 use crate::host::{PickItem, Placement};
 use crate::workbench::file_dialogs::{Ask, Kind};
+use crate::workbench::locale::say;
 use anyhow::{Result, ensure};
 use std::{
     collections::{BTreeSet, HashSet},
@@ -134,7 +135,7 @@ impl Channels {
         match self.find(id) {
             Some(channel) if channel.user => "Added by you",
             Some(channel) if !channel.extension.is_empty() => &channel.extension,
-            _ => "Workbench",
+            _ => say("Workbench"),
         }
     }
 
@@ -191,7 +192,7 @@ impl Channels {
                 rows
             }
             Menu::Sessions(sessions) => (sessions.iter().enumerate())
-                .map(|(ix, session)| path(ix, session, if ix == 0 { "Current" } else { "" }))
+                .map(|(ix, session)| path(ix, session, if ix == 0 { say("Current") } else { "" }))
                 .collect(),
             Menu::Files(session, files) => (files.iter().enumerate())
                 .map(|(ix, file)| {

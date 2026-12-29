@@ -84,8 +84,8 @@ pub(in crate::workbench) enum Menu {
 impl Menu {
     pub fn title(&self) -> Option<&'static str> {
         match self {
-            Self::Create { .. } => Some("Create Local History Entry"),
-            Self::Rename(_) => Some("Rename Local History Entry"),
+            Self::Create { .. } => Some(say("Create Local History Entry")),
+            Self::Rename(_) => Some(say("Rename Local History Entry")),
             _ => None,
         }
     }

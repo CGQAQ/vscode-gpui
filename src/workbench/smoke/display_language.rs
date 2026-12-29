@@ -150,6 +150,9 @@ pub(super) async fn exercise(
         _ => false,
     });
     draw(cx, "language-settings");
+    let hint = "Rechercher dans les paramètres";
+    let found = screen_reader_probe::read(view, cx, &draw).await;
+    assert!(found.hints().any(|text| text == hint), "the search field");
     run(cx, "close");
 
     // The page of a pack takes its language back, or uses it.
@@ -163,6 +166,8 @@ pub(super) async fn exercise(
         .unwrap();
     wait_for!(|app: &Workbench, _: &App| offered(app) == [false, true]);
     draw(cx, "language-page");
+    let name = view.read_with(cx, |app, _| app.tab_name(app.active));
+    assert!(name.starts_with("Extension : "), "{name}");
     run(cx, "close");
 
     // The palette finds commands by both names.
@@ -217,6 +222,8 @@ pub(super) async fn exercise(
         })
         .unwrap();
     wait_for!(|app: &Workbench, _: &App| app.tabs[app.active].dirty());
+    let found = screen_reader_probe::read(view, cx, &draw).await;
+    found.find("Button", "Espaces : 4");
     let question = "Voulez-vous enregistrer les modifications que vous avez apportées à Text ?";
     expect(cx, question, "Ne pas enregistrer");
     run(cx, "close");

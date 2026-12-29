@@ -1,6 +1,7 @@
 //! The commands of Keyboard Shortcuts, by their names in VS Code. The buttons
 //! and the menus of the page do the same.
 use super::*;
+use crate::workbench::locale::Hint;
 use crate::workbench::{locale::NativeMenu, menu_key, page_keys::Entry};
 use gpui::Pixels;
 use serde::Serialize;
@@ -291,10 +292,10 @@ impl Workbench {
                 page.draft.clear();
                 page.mode = Mode::Listen;
                 query.update(cx, |field, cx| {
-                    field.set_placeholder("Recording Keys. Press Escape to exit", w, cx);
+                    field.change_hint("Recording Keys. Press Escape to exit", w, cx);
                 });
                 w.focus(&query.focus_handle(cx), cx);
-                self.announce("Recording Keys. Press Escape to exit", cx);
+                self.announce(say("Recording Keys. Press Escape to exit"), cx);
             }
             Action::Search(text) => {
                 search(text.into(), w, cx);
@@ -358,7 +359,7 @@ impl Workbench {
         page.mode = Mode::Browse;
         page.draft.clear();
         let query = page.query.clone();
-        query.update(cx, |field, cx| field.set_placeholder(HINT, w, cx));
+        query.update(cx, |field, cx| field.change_hint(HINT, w, cx));
         cx.notify();
     }
 

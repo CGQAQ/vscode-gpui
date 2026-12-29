@@ -1,6 +1,7 @@
 //! The editor always contains LF. EOL conversions only affect serialization,
 //! the extension model and dirty state. Never rewrite a rope to toggle EOL.
 use super::*;
+use crate::workbench::locale::say;
 
 pub(super) const COMMAND: &str = "workbench.action.editor.changeEOL";
 
@@ -31,7 +32,15 @@ impl Menu {
 
     pub fn choices(&self, mut add: impl FnMut(usize, &str, &str)) {
         for (i, name) in ["LF", "CRLF"].iter().enumerate() {
-            add(i, name, if i == self.current() { "Current" } else { "" });
+            add(
+                i,
+                name,
+                if i == self.current() {
+                    say("Current")
+                } else {
+                    ""
+                },
+            );
         }
     }
 

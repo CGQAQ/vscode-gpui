@@ -390,7 +390,7 @@ impl Workbench {
                 if let Some(error) = &gallery.error {
                     notes.push(self.registry_error(error, cx));
                 } else if gallery.searching && count == 0 {
-                    notes.push(note("Searching…".to_owned()));
+                    notes.push(note(say("Searching…").to_owned()));
                 } else if count == 0 {
                     let text = "No matching extensions. Try a different search.";
                     notes.push(note(text.to_owned()));
@@ -411,7 +411,7 @@ impl Workbench {
                 } else if !updates.checked {
                     vec![self.update_check(shelf, cx).into_any_element()]
                 } else if shelf == Shelf::Outdated {
-                    empty("All extensions are up to date.")
+                    empty(say("All extensions are up to date."))
                 } else {
                     empty("Open VSX calls none of the installed extensions deprecated.")
                 }
@@ -499,7 +499,7 @@ impl Workbench {
                 .text_color(rgb(colors.link))
                 .cursor_pointer()
                 .hover(|s| s.hovered(colors))
-                .child("Show More")
+                .child(say("Show More"))
                 .on_click(cx.listener(move |app, _, w, cx| match shelf {
                     Shelf::Popular => app.command(&Cmd(commands::POPULAR), w, cx),
                     _ => app.more_results(cx),
@@ -540,5 +540,5 @@ fn shelf_link(id: &'static str, title: &'static str, cx: &gpui::App) -> Stateful
         .cursor_pointer()
         .text_color(rgb(theme::palette(cx).link))
         .link(title, cx)
-        .child(title)
+        .child(say(title))
 }

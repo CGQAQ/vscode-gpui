@@ -1,5 +1,6 @@
 //! A breakpoint for a part of the memory. The user types where it is.
 use super::*;
+use crate::workbench::locale::say;
 use list::Row;
 
 pub(in crate::workbench) const ADD: &str =
@@ -45,9 +46,10 @@ fn parse(text: &str) -> Result<Span, String> {
     };
     let (start, end) = (read(first)?, read(last)?);
     let bytes = match sign {
-        "-" => end
-            .checked_sub(start)
-            .ok_or_else(|| format!("End ({last}) should be greater than Start ({first})"))?,
+        "-" => end.checked_sub(start).ok_or_else(|| {
+            let text = format!("End ({last}) should be greater than Start ({first})");
+            phrase(&text).into_owned()
+        })?,
         _ => end,
     };
     Ok(Span {
@@ -84,7 +86,7 @@ impl Workbench {
             Some(format!("{address} + {}", point.bytes.unwrap_or(1)))
         });
         let texts = [
-            "Enter a memory range in which to break",
+            say("Enter a memory range in which to break"),
             "Absolute range (0x1234 - 0x1300) or range of bytes after an address (0x1234 + 0xff)",
         ];
         let done = move |app: &mut Self, text: &str, cx: &mut Context<Self>| match parse(text) {

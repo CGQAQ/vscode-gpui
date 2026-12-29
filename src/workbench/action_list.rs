@@ -1,6 +1,7 @@
 //! The list of code actions at the cursor. Its groups open and close, and a
 //! filter appears with the first letter that is typed.
 use super::*;
+use crate::workbench::locale::Hint;
 use gpui::{App, FocusHandle, Keystroke, OperatingSystem, ScrollHandle, Subscription};
 use gpui_kit::component::input::RopeExt;
 use host::{ActionGroup, ActionItem};
@@ -323,7 +324,7 @@ impl Workbench {
         let Some(editor) = shown.and_then(Tab::text_editor).cloned() else {
             return self.reply(list.request_id, false, Value::Null);
         };
-        let query = cx.new(|cx| InputState::new(w, cx).placeholder(say("Search...")));
+        let query = cx.new(|cx| InputState::new(w, cx).hint("Search...", w, cx));
         let typed = cx.subscribe_here(&query, w, |app, _, event: &InputEvent, w, cx| {
             if matches!(event, InputEvent::Change) {
                 app.actions_typed(w, cx);

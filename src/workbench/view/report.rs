@@ -22,7 +22,13 @@ fn field(name: &'static str, content: impl IntoElement) -> Div {
         .w_full()
         .items_start()
         .gap(px(10.))
-        .child(div().w(px(LABEL)).flex_shrink_0().pt(px(5.)).child(name))
+        .child(
+            div()
+                .w(px(LABEL))
+                .flex_shrink_0()
+                .pt(px(5.))
+                .child(say(name)),
+        )
         .child(div().flex_1().min_w_0().child(content))
 }
 
@@ -51,7 +57,7 @@ pub(super) fn choice(text: &'static str, on: bool, colors: theme::Palette) -> St
                     s.child(icon(&icons::CHECK, 12., colors.editor_text))
                 }),
         )
-        .child(text)
+        .child(say(text))
 }
 
 impl Workbench {

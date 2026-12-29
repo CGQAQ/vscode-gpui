@@ -76,7 +76,7 @@ impl Workbench {
         }
         let Some(known) = known else {
             return Some(Content {
-                detail: Some("Loading...".to_owned()),
+                detail: Some(say("Loading...").to_owned()),
                 body: None,
                 known: None,
             });

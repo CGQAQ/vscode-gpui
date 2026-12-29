@@ -26,7 +26,7 @@ pub(super) fn link(id: &'static str, text: &'static str, cx: &gpui::App) -> Stat
         .text_size(px(12.))
         .text_color(rgb(colors.link))
         .hover(move |s| s.bg(rgb(colors.hover)))
-        .child(text)
+        .child(say(text))
 }
 
 pub(super) fn error(cx: &gpui::App) -> u32 {
@@ -188,7 +188,7 @@ impl Workbench {
         let ext = state.list.get(ix)?;
         let page = self.tool_page(Kind::Running)?;
         let selected = page.selected == ext.id;
-        let line = |text: String| div().truncate().text_size(px(12.)).child(text);
+        let line = |text: String| div().truncate().text_size(px(12.)).child(translated(text));
         let origin = match ext.builtin {
             true => format!("{} · Built-in", ext.id),
             false => ext.id.clone(),

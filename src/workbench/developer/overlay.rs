@@ -180,7 +180,7 @@ impl Workbench {
         let rule = || div().h(px(1.)).w_full().my(px(6.)).bg(rgb(border));
         let content = card.content(cx);
         let body = match content {
-            None => div().child("Loading..."),
+            None => div().child(say("Loading...")),
             Some((_, _, parts)) if parts.is_empty() => {
                 div().child("No grammar or semantic tokens available.")
             }

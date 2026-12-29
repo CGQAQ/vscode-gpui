@@ -111,7 +111,10 @@ impl Debugger {
         label: impl FnOnce(&Path) -> String,
     ) -> String {
         match self.spot(path) {
-            Some(spot) => format!("{} • Cell {}", label(&spot.file), spot.number),
+            Some(spot) => {
+                let text = format!("{} • Cell {}", label(&spot.file), spot.number);
+                phrase(&text).into_owned()
+            }
             None => label(path),
         }
     }

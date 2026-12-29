@@ -29,14 +29,14 @@ fn rows(mac: bool, right: bool, cards: bool) -> Vec<Row> {
     };
     let shows = |id, title, icon| Row {
         id,
-        title,
+        title: say(title),
         icon,
         group: "Visibility",
         toggles: true,
     };
     let places = |group, id, title, icon| Row {
         id,
-        title,
+        title: say(title),
         icon,
         group,
         toggles: false,

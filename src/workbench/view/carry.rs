@@ -303,7 +303,7 @@ impl Workbench {
             .p(px(14.))
             .text_color(rgb(theme::palette(cx).dim))
             .text_size(px(12.))
-            .child("Drag a view here to display.")
+            .child(say("Drag a view here to display."))
             .relative()
             .children(self.noted(format!("part-{side:?}")))
             .drag_over::<Carry>(move |s, _, _, _| s.bg(back))

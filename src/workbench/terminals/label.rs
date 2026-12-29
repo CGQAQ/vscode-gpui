@@ -1,6 +1,7 @@
 //! What a terminal is called, and the picture in front of its name. Two
 //! settings with variables make the names, unless someone chose one.
 use super::*;
+use crate::workbench::locale::say;
 use crate::{
     remote,
     terminal::About,
@@ -86,8 +87,8 @@ impl Facts<'_> {
             "workspaceFolderName" => self.folder.map_or("", |(name, _)| name).to_owned(),
             "process" => self.about.program.clone(),
             "sequence" => self.about.title.clone(),
-            "task" if self.task => "Task".into(),
-            "local" if self.local => "Local".into(),
+            "task" if self.task => say("Task").into(),
+            "local" if self.local => say("Local").into(),
             "shellType" => self.about.shell.into(),
             "shellCommand" => self.about.command.clone(),
             _ => String::new(),

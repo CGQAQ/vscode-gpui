@@ -2,6 +2,7 @@
 //! does at the moment.
 use super::*;
 use crate::workbench::file_dialogs::{Ask, Kind};
+use crate::workbench::locale::say;
 use crate::workbench::menus::{items::Row, rows::RowMenu};
 use gpui::Task;
 use host::Running as Extension;
@@ -112,7 +113,7 @@ impl Extension {
         match (self.busy(), self.startup) {
             (Some(ms), Some(true)) => format!("Startup Activation: {ms}ms"),
             (Some(ms), _) => format!("Activation: {ms}ms"),
-            _ if self.status == "Activating" => "Activating…".into(),
+            _ if self.status == "Activating" => say("Activating…").into(),
             _ => self.status.clone(),
         }
     }

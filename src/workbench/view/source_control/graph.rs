@@ -320,7 +320,7 @@ impl Workbench {
         }
         if state.rows.is_empty() {
             return body.child(note(if state.loading() {
-                "Loading…".into()
+                say("Loading…").into()
             } else {
                 "There are no commits yet.".into()
             }));
@@ -408,7 +408,7 @@ impl Workbench {
                         .text_color(rgb(colors.text))
                         .tooltip(move |w, cx| Tooltip::new(tip).build(w, cx))
                         .tooltip_show_delay(tip_delay::delay())
-                        .child("Outdated"),
+                        .child(say("Outdated")),
                 )
             });
         let shape = parts::Heading {
@@ -547,7 +547,9 @@ impl Workbench {
                     .pl(px(START + WIDTH * (node.below.len() + 1) as f32))
                     .child(Drawing::passing(&node.below, None, cx).element())
                     .map(|s| match waits {
-                        true => s.child("Loading…").text_color(rgb(theme::palette(cx).dim)),
+                        true => s
+                            .child(say("Loading…"))
+                            .text_color(rgb(theme::palette(cx).dim)),
                         false => s.child(icon(glyph, 14., color)).child("Load More..."),
                     })
             }

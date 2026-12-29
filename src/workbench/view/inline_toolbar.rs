@@ -213,7 +213,7 @@ impl Workbench {
                 })
                 .w(px(58.))
                 .flex_shrink_1()
-                .child("Accept"),
+                .child(say("Accept")),
             )
             .child(
                 control(

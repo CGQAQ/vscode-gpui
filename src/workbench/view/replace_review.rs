@@ -82,7 +82,7 @@ impl Workbench {
             .child(
                 div()
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child("Replace in Files"),
+                    .child(say("Replace in Files")),
             )
             .child(
                 div()
@@ -105,7 +105,7 @@ impl Workbench {
                     .rounded(px(2.))
                     .cursor_pointer()
                     .hover(|s| s.hovered(colors))
-                    .child("Cancel")
+                    .child(say("Cancel"))
                     .on_click(
                         cx.listener(|app, _, w, cx| app.replacement_action(Action::Cancel, w, cx)),
                     ),

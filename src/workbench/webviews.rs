@@ -2,6 +2,7 @@
 //! that is a page.
 use super::*;
 use crate::webview::{FileAsk, PageEvent, Panel, Search};
+use crate::workbench::locale::Hint;
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use gpui::{App, OperatingSystem, point, px};
 use gpui_kit::component::input::{InputEvent, InputState};
@@ -40,7 +41,7 @@ pub(super) struct Find {
 
 impl Find {
     fn new(id: String, window: &mut Window, cx: &mut Context<Workbench>) -> Self {
-        let query = cx.new(|cx| InputState::new(window, cx).placeholder("Find"));
+        let query = cx.new(|cx| InputState::new(window, cx).hint("Find", window, cx));
         let _changes = cx.subscribe(&query, move |app, query, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change)
                 && let Some(ix) = app.panel_index(&id)

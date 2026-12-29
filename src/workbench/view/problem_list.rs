@@ -167,14 +167,14 @@ impl Workbench {
         let colors = theme::palette(cx);
         let panel = &self.problem_view;
         let message = if self.problems.is_empty() {
-            "No problems have been detected in the workspace."
+            say("No problems have been detected in the workspace.")
         } else if panel.filter.active_only
             && panel.rows.counts == [0; 3]
             && panel.filter.text.trim().is_empty()
         {
-            "No problems have been detected in the current file."
+            say("No problems have been detected in the current file.")
         } else {
-            "No results found with provided filter criteria."
+            say("No results found with provided filter criteria.")
         };
         row()
             .px(px(18.))
@@ -189,7 +189,7 @@ impl Workbench {
                         .text_color(rgb(colors.link))
                         .cursor_pointer()
                         .link("Clear Filters", cx)
-                        .child("Clear Filters")
+                        .child(say("Clear Filters"))
                         .on_click(
                             cx.listener(|app, _, w, cx| {
                                 app.problem_command(problems::RESET, w, cx)
@@ -567,7 +567,7 @@ impl Workbench {
                 .cursor_pointer()
                 .hover(|s| s.hovered(colors))
                 .font_weight(FontWeight::SEMIBOLD)
-                .children((!column.title().is_empty()).then(|| column.title()))
+                .children((!column.title().is_empty()).then(|| say(column.title())))
                 .children(arrow)
                 .tooltip(move |w, cx| Tooltip::new(tip).build(w, cx))
                 .tooltip_show_delay(tip_delay::delay())

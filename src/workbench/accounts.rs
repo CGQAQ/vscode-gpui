@@ -2,6 +2,7 @@
 //! title bar while the icons are in the side bars.
 use super::*;
 use crate::host::accounts::Accounts;
+use crate::workbench::locale::say;
 use gpui::{Bounds, Pixels, point, px};
 use std::{cell::Cell, rc::Rc};
 
@@ -155,7 +156,7 @@ fn manage_menu(
         ),
         run("Snippets", snippet_files::OPEN),
         run("Tasks", tasks::USER),
-        Entry::Group("Themes".into(), themes),
+        Entry::Group(say("Themes").into(), themes),
     ];
     if !densities.is_empty() {
         let check = |(name, id, on): (&str, _, _)| Entry::Check(name.into(), on, Step::Run(id));

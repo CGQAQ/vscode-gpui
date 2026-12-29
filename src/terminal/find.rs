@@ -1,6 +1,7 @@
 //! Per-pane terminal search. Keep the input outside the PTY's input handlers:
 //! pasting into Find or typing a query must never send bytes to a shell.
 use super::*;
+use crate::workbench::locale::Hint;
 use crate::{
     theme::Marks as _,
     workbench::locale::{Input, Tooltip, translated},
@@ -25,7 +26,7 @@ pub(super) struct Find {
 
 impl Find {
     fn new(window: &mut Window, cx: &mut Context<Terminal>) -> Self {
-        let query = cx.new(|cx| InputState::new(window, cx).placeholder(translated("Find")));
+        let query = cx.new(|cx| InputState::new(window, cx).hint("Find", window, cx));
         cx.subscribe(&query, |terminal, _, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
                 terminal.refresh_find(true, cx);

@@ -1,5 +1,6 @@
 //! Where repositories come from: made in a folder, or cloned.
 use super::*;
+use crate::workbench::locale::say;
 use crate::{
     remote,
     workbench::{
@@ -187,7 +188,7 @@ impl Flow {
         let url = match url {
             Some(url) => url,
             None => {
-                let prompt = "Clone from URL";
+                let prompt = say("Clone from URL");
                 self.input(prompt, "Provide repository URL".into()).await?
             }
         };

@@ -1,6 +1,7 @@
 //! What the address bar offers while someone types: the address itself, a
 //! search, pages from the history, favorites and other tabs.
 use super::*;
+use crate::workbench::locale::say;
 use address::{Engine, Kind};
 
 const ENGINE: &str = "workbench.browser.searchEngine";
@@ -187,9 +188,9 @@ impl Workbench {
             }
         });
         let name = if typed.is_empty() {
-            "Recents"
+            say("Recents")
         } else {
-            "History"
+            say("History")
         };
         add(name, visits.collect());
         let place = self.favorites_place();
@@ -203,7 +204,7 @@ impl Workbench {
             act: Act::Go(url.clone()),
             extra: Some(Extra::Unstar(url.clone())),
         });
-        add("Favorites", favorites.collect());
+        add(say("Favorites"), favorites.collect());
         // An empty tab gives way to another one.
         if page.is_new() {
             let others = self.tabs.iter().filter_map(|tab| match tab {
@@ -219,7 +220,7 @@ impl Workbench {
                 act: Act::Tab(other.id.clone()),
                 extra: None,
             });
-            add("Open Tabs", others.collect());
+            add(say("Open Tabs"), others.collect());
         }
         rows
     }

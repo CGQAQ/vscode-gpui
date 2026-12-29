@@ -376,11 +376,11 @@ impl Workbench {
             .justify_center()
             .gap(px(8.))
             .child(self.drawn(("globe", '\u{eb01}'), 48., colors.dim))
-            .child(div().text_size(px(20.)).child("Browser"))
+            .child(div().text_size(px(20.)).child(say("Browser")))
             .child(
                 div()
                     .text_color(rgb(colors.dim))
-                    .child("Enter a URL above to get started."),
+                    .child(say("Enter a URL above to get started.")),
             )
     }
 

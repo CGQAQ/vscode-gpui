@@ -1,6 +1,7 @@
 //! What is staged or changed but in no commit yet, and what the menu of a
 //! row of Git does.
 use super::{compare::Version, *};
+use crate::workbench::locale::say;
 use gpui::ClipboardItem;
 use source_control::Change;
 
@@ -17,7 +18,7 @@ impl Open {
     pub fn title(&self) -> &'static str {
         match self.change.staged {
             true => "Staged Changes",
-            false => "Uncommitted Changes",
+            false => say("Uncommitted Changes"),
         }
     }
 }

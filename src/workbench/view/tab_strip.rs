@@ -741,7 +741,7 @@ impl Workbench {
             let button = (tool(id, &[], "Commit", cx).w_auto())
                 .px(px(6.))
                 .text_size(px(12.))
-                .child("Commit");
+                .child(say("Commit"));
             tools = tools.children(self.on_bar(&bar, id, "Commit", button, cx));
         }
         let customize = self.customize_button(cx);

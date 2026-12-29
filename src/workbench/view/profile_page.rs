@@ -56,13 +56,13 @@ fn field(title: &'static str, about: Option<&'static str>, colors: theme::Palett
             div()
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(rgb(colors.bright))
-                .child(title),
+                .child(say(title)),
         )
         .children(about.map(|about| {
             div()
                 .text_size(px(12.))
                 .text_color(rgb(colors.dim))
-                .child(about)
+                .child(say(about))
         }))
 }
 
@@ -171,7 +171,7 @@ impl Workbench {
                         .flex_shrink_0()
                         .text_size(px(11.))
                         .child(icon(icons::drawn('\u{eab2}'), 13., tint))
-                        .child("Active"),
+                        .child(say("Active")),
                 )
             })
             .on_click(
@@ -213,7 +213,7 @@ impl Workbench {
                 row().px(px(12.)).pb(px(12.)).child(
                     choice(
                         ("import-profile", 0),
-                        "Import Profile…",
+                        say("Import Profile…"),
                         Act::Import,
                         false,
                         cx,
@@ -354,27 +354,27 @@ impl Workbench {
         let used = self.profiles.id() == profile.id;
         let mut parts = vec![self.profile_heading(
             profile.name.clone(),
-            profile.is_default().then_some("Built-in"),
+            profile.is_default().then_some(say("Built-in")),
             cx,
         )];
         let mut actions = choices()
             .child(choice(
                 ("profile-window", 0),
-                "Open New Window with this Profile",
+                say("Open New Window with this Profile"),
                 Act::Window,
                 false,
                 cx,
             ))
             .child(choice(
                 ("profile-duplicate", 0),
-                "Duplicate…",
+                say("Duplicate…"),
                 Act::Duplicate,
                 false,
                 cx,
             ))
             .child(choice(
                 ("profile-export", 0),
-                "Export…",
+                say("Export…"),
                 Act::Export,
                 false,
                 cx,
@@ -382,7 +382,7 @@ impl Workbench {
         if !profile.is_default() {
             actions = actions.child(choice(
                 ("profile-delete", 0),
-                "Delete",
+                say("Delete"),
                 Act::Delete,
                 false,
                 cx,
@@ -414,7 +414,7 @@ impl Workbench {
             let mut sources = choices();
             if !profile.is_default() {
                 for (at, source, name) in [
-                    (0, Source::Default, "Default"),
+                    (0, Source::Default, say("Default")),
                     (1, Source::Own, &profile.name),
                 ] {
                     let hint = if at == 0 {
@@ -482,7 +482,7 @@ impl Workbench {
         parts.push(contents);
         let problem = self.export_problem(page, cx);
         let mut buttons = choices().child(
-            choice(("profile-save", 0), "Export…", Act::Save, true, cx)
+            choice(("profile-save", 0), say("Export…"), Act::Save, true, cx)
                 .when(problem.is_some(), |s| s.opacity(0.5)),
         );
         if self.profiles.id() == profile.id {
@@ -503,7 +503,13 @@ impl Workbench {
             col()
                 .gap(px(6.))
                 .children(problem.map(|problem| small(problem, p)))
-                .child(buttons.child(choice(("profile-back", 0), "Cancel", Act::Back, false, cx))),
+                .child(buttons.child(choice(
+                    ("profile-back", 0),
+                    say("Cancel"),
+                    Act::Back,
+                    false,
+                    cx,
+                ))),
         );
         parts
     }
@@ -513,7 +519,7 @@ impl Workbench {
         row()
             .flex_wrap()
             .gap(px(8.))
-            .child(div().w(px(150.)).text_color(rgb(p.text)).child(title))
+            .child(div().w(px(150.)).text_color(rgb(p.text)).child(say(title)))
             .child(sources)
     }
 
@@ -617,7 +623,7 @@ impl Workbench {
             .child(small(about, p))
             .child(buttons.child(choice(
                 ("profile-forget", 0),
-                "Forget",
+                say("Forget"),
                 Act::ForgetWanted,
                 false,
                 cx,
@@ -684,7 +690,7 @@ impl Workbench {
         }
         area.child(choices().child(choice(
             ("profile-add-folder", 0),
-            "Add Folder",
+            say("Add Folder"),
             Act::AddFolder,
             false,
             cx,
@@ -710,7 +716,7 @@ impl Workbench {
                 (Origin::Profile(a), Origin::Profile(b)) => a.id == b.id,
                 (a, b) => std::mem::discriminant(a) == std::mem::discriminant(b),
             };
-            let name = from.name().unwrap_or("None").to_owned();
+            let name = from.name().unwrap_or(say("None")).to_owned();
             let button = choice(("profile-from", ix), name, Act::From(from.clone()), on, cx);
             origins = origins.child(match from {
                 Origin::File(_) => hinted(button, "The file that you chose".into()),
@@ -741,10 +747,14 @@ impl Workbench {
             let rest = [
                 (
                     Source::Default,
-                    "Default".to_owned(),
+                    say("Default").to_owned(),
                     format!("Use {title} from the Default profile"),
                 ),
-                (Source::Own, "None".into(), format!("Create empty {title}")),
+                (
+                    Source::Own,
+                    say("None").into(),
+                    format!("Create empty {title}"),
+                ),
             ];
             for (at, (source, name, hint)) in copy.into_iter().chain(rest).enumerate() {
                 sources = sources.child(hinted(
@@ -770,7 +780,7 @@ impl Workbench {
                 let title = Piece::Look.title();
                 let hint = "All profiles share it, so this changes every window";
                 let mut sources = choices();
-                for (at, on, name) in [(0, true, &*file.name), (1, false, "None")] {
+                for (at, on, name) in [(0, true, &*file.name), (1, false, say("None"))] {
                     let act = Act::Look(on);
                     let button = choice((title, at), name.to_owned(), act, draft.look == on, cx);
                     sources = sources.child(button);
@@ -787,8 +797,8 @@ impl Workbench {
         let taken = draft.from.is_file() && all.iter().any(|old| old.name == draft.name.trim());
         let create = match (draft.is_busy(), taken) {
             (true, _) => "Copying Extensions…",
-            (_, true) => "Replace",
-            _ => "Create",
+            (_, true) => say("Replace"),
+            _ => say("Create"),
         };
         parts.push(
             choices()
@@ -798,7 +808,7 @@ impl Workbench {
                 )
                 .child(choice(
                     ("profile-cancel", 0),
-                    "Cancel",
+                    say("Cancel"),
                     Act::Cancel,
                     false,
                     cx,

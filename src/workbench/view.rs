@@ -2270,7 +2270,12 @@ impl Workbench {
                 |s| s.on_mouse_down_out(cx.listener(|this, _, w, cx| this.click_beside(w, cx))),
             );
         if let Picker::Debug(input) = picker {
-            picker_view = picker_view.child(div().pb(px(6.)).truncate().child(input.title()));
+            picker_view = picker_view.child(
+                div()
+                    .pb(px(6.))
+                    .truncate()
+                    .child(translated(input.title().to_string())),
+            );
         }
         if matches!(picker, Picker::Layout(_)) {
             picker_view = picker_view.child(self.customize_header(cx));
@@ -2285,7 +2290,7 @@ impl Workbench {
             picker_view = picker_view.child(div().pb(px(6.)).truncate().child(title));
         }
         if let Picker::NewFile(_) = picker {
-            picker_view = picker_view.child(div().pb(px(6.)).child("New File..."));
+            picker_view = picker_view.child(div().pb(px(6.)).child(say("New File...")));
         }
         if let Picker::Browser(menu) = picker {
             picker_view = picker_view.child(self.pages_header(menu, cx));
@@ -2367,7 +2372,7 @@ impl Workbench {
         {
             let mistake = menu.shown_mistake(&self.query.read(cx).value());
             picker_view = picker_view
-                .child((div().pt(px(5.)).text_size(px(12.))).child(note.to_owned()))
+                .child((div().pt(px(5.)).text_size(px(12.))).child(translated(note.to_owned())))
                 .children(mistake.map(|mistake| remark("error", mistake, cx)));
         }
         if let Picker::TerminalProfile(menu) = picker
@@ -2542,14 +2547,14 @@ impl Workbench {
                     items: Some(items), ..
                 } if items.is_empty() => "No symbols found in this editor",
                 Picker::Pdf(menu) => menu.message(cx),
-                Picker::Text if self.quick.text.searching => "Searching…",
+                Picker::Text if self.quick.text.searching => say("Searching…"),
                 Picker::Text if self.quick.text.asked.is_empty() => {
                     "Type text to search for in all files"
                 }
                 Picker::Files if self.query.read(cx).value().is_empty() => {
                     "No recently opened editors"
                 }
-                _ => "No matching results",
+                _ => say("No matching results"),
             };
             let problem = self
                 .quick_problem()
@@ -2640,7 +2645,7 @@ impl Workbench {
                         "Workbench Debugging Running"
                     }
                     Some(_) => "Workbench Debugging",
-                    None => "Workbench",
+                    None => say("Workbench"),
                 };
                 let mut context = gpui::KeyContext::parse(debug).unwrap_or_default();
                 if self.active_multi_diff().is_some() {

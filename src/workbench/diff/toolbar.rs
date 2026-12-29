@@ -2,6 +2,7 @@
 //! notices, and the controls in the list.
 use super::{commands as ids, *};
 use crate::theme::Marks as _;
+use crate::workbench::locale::say;
 use crate::workbench::locale::{NativeMenu, phrase};
 use crate::workbench::parts::{ByKey, tool_row_in};
 use crate::workbench::view::roles::{Spoken, counted};
@@ -93,7 +94,7 @@ fn control(
 impl DiffEditor {
     fn left_label(&self) -> &str {
         if crate::workbench::local_history::is_entry(&self.original) {
-            "Local History"
+            say("Local History")
         } else if let Some((left, _)) = &self.merge_labels {
             left
         } else if self.original.starts_with("code-gpui-ours:") {
@@ -101,7 +102,7 @@ impl DiffEditor {
         } else if let Some((_, staged)) = &self.git {
             if *staged { "HEAD" } else { "Index" }
         } else {
-            "Original"
+            say("Original")
         }
     }
 
@@ -109,9 +110,11 @@ impl DiffEditor {
         match &self.git {
             Some((_, true)) => "Index",
             Some((_, false)) => "Working Tree",
-            None if crate::workbench::local_history::is_entry(&self.modified) => "Local History",
+            None if crate::workbench::local_history::is_entry(&self.modified) => {
+                say("Local History")
+            }
             None if self.history.is_some() => "Current File",
-            None => (self.merge_labels.as_ref()).map_or("Modified", |(_, right)| right),
+            None => (self.merge_labels.as_ref()).map_or(say("Modified"), |(_, right)| right),
         }
     }
 
@@ -391,10 +394,9 @@ impl DiffEditor {
         } else if model.simplified {
             "Simplified comparison for highly repetitive content.".to_owned()
         } else if model.timed_out {
-            format!(
-                "The diff algorithm was stopped early (after {} ms.)",
-                model.rules.time
-            )
+            let time = model.rules.time;
+            let text = format!("The diff algorithm was stopped early (after {time} ms.)");
+            phrase(&text).into_owned()
         } else {
             return None;
         };

@@ -1,5 +1,6 @@
 //! Rows of the Search view. All matches stay in one list, in the order in which
 //! they are shown, so that every row stands for a range of them.
+use crate::workbench::locale::say;
 use crate::workspace::{
     Project,
     search::{Match, cells::Spot},
@@ -211,7 +212,7 @@ impl Results {
             .collect();
         // Open files that belong to no folder of the workspace.
         roots.push(Folder {
-            name: "Other files".into(),
+            name: say("Other files").into(),
             root: true,
             ..Default::default()
         });

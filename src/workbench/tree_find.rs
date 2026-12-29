@@ -2,6 +2,7 @@
 //! matches, or shows nothing else. Explorer and Outline have their own search,
 //! all others share one.
 use super::*;
+use crate::workbench::locale::Hint;
 use debug::values::Pane;
 use explorer::sections::Section;
 use gpui::App;
@@ -106,7 +107,7 @@ impl Workbench {
                 true => "Type to filter",
                 false => "Type to search",
             };
-            field.update(cx, |field, cx| field.set_placeholder(hint, w, cx));
+            field.update(cx, |field, cx| field.change_hint(hint, w, cx));
         }
     }
 }

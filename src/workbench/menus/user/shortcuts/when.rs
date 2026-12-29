@@ -1,5 +1,6 @@
 //! The field for the condition of a shortcut, in its row.
 use super::*;
+use crate::workbench::locale::Hint;
 use crate::workbench::{
     locale::Input,
     offers::{Offers, Press},
@@ -26,7 +27,7 @@ fn word(text: &str, cursor: usize) -> Option<(std::ops::Range<usize>, &str)> {
 impl When {
     fn new(text: &str, names: Vec<String>, w: &mut Window, cx: &mut Context<Workbench>) -> Self {
         let input = cx.new(|cx| {
-            let mut input = InputState::new(w, cx).placeholder("Type when context");
+            let mut input = InputState::new(w, cx).hint("Type when context", w, cx);
             input.set_value(text.to_owned(), w, cx);
             input.select_all(w, cx);
             input

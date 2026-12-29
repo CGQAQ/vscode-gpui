@@ -78,7 +78,7 @@ impl Workbench {
         let line = line
             .children(more.unwrap_or_default())
             .when(pane.parts.is_empty(), |s| {
-                s.child(div().ml(px(14.)).child("no elements"))
+                s.child(div().ml(px(14.)).child(say("no elements")))
             })
             .child(
                 div()

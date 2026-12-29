@@ -2,6 +2,7 @@
 //! if `scm.repositories.explorer` is on.
 mod actions;
 use super::*;
+use crate::workbench::locale::say;
 use crate::{
     remote,
     workspace::tree::{NameKey, name_key},
@@ -37,10 +38,10 @@ impl Group {
 
     pub fn title(self) -> &'static str {
         match self {
-            Self::Branches => "Branches",
+            Self::Branches => say("Branches"),
             Self::Stashes => "Stashes",
-            Self::Tags => "Tags",
-            Self::Worktrees => "Worktrees",
+            Self::Tags => say("Tags"),
+            Self::Worktrees => say("Worktrees"),
         }
     }
 

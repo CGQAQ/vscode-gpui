@@ -34,7 +34,7 @@ impl Breakpoint {
     /// What the debugger says about it.
     pub(super) fn note(&self) -> Option<&str> {
         match self.verified {
-            Some(_) if self.is_stale => Some(STALE),
+            Some(_) if self.is_stale => Some(say(STALE)),
             _ => self.message.as_deref(),
         }
     }

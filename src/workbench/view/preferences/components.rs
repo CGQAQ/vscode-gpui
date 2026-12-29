@@ -32,7 +32,7 @@ pub(super) fn render(
                 match spec.kind.as_str() {
                     "integer" => "Whole number",
                     "number" => "Number",
-                    _ => "Text",
+                    _ => say("Text"),
                 }
                 .to_string()
             };
@@ -153,7 +153,7 @@ pub(super) fn render(
             let value = match &entry.value {
                 Some(Value::String(text)) => format!("{text:?}"),
                 Some(v) => label(v),
-                None => "Not set".into(),
+                None => say("Not set").into(),
             };
             let mut name = entry.name.clone();
             if schema.required.contains(&name) {

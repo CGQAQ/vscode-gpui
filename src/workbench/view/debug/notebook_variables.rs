@@ -18,10 +18,10 @@ impl Workbench {
         let title = if state.is_repl {
             "REPL Variables"
         } else {
-            "Notebook Variables"
+            say("Notebook Variables")
         };
         let header = heading(
-            cards::heading(title),
+            cards::heading(say(title)),
             state.is_closed,
             self.debug_side(),
             cx,

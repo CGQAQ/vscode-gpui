@@ -215,7 +215,7 @@ impl Workbench {
             .cursor_pointer()
             .text_color(rgb(colors.link))
             .link("Check for Updates", cx)
-            .child("Check for Updates")
+            .child(say("Check for Updates"))
             .tooltip(|w, cx| {
                 Tooltip::new("Send the IDs of installed extensions to Open VSX").build(w, cx)
             })

@@ -1,6 +1,7 @@
 //! Look for text in a PDF file. The list below the input is for the next and
 //! the previous match, and stays open.
 use super::{Kind, Player};
+use crate::workbench::locale::say;
 use crate::workbench::*;
 use gpui::WeakEntity;
 
@@ -31,7 +32,7 @@ impl Menu {
         let found = player.is_some_and(|player| player.read(cx).found().is_some());
         match (self.asked.is_empty(), found) {
             (true, _) => "Type text to find it in the PDF file",
-            (_, true) => "No results",
+            (_, true) => say("No results"),
             _ => "Searching…",
         }
     }

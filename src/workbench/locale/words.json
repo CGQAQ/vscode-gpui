@@ -3516,6 +3516,7 @@
 "Search for Test Extension":[[982,"testing.searchForTestExtension"]],
 "Search for Text":[[846,"textSearchPickerHelp"]],
 "Search or enter URL":[[367,"browser.urlOrSearchPlaceholder"]],
+"Search settings":[[802,"SearchSettings.AriaLabel"]],
 "Search workspace":[[963,"searchWorkspace"]],
 "Search {0}":[[799,"FullTextSearchPlaceholder"]],
 "Search...":[[108,"actionList.filter.placeholder"]],

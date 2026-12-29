@@ -194,7 +194,7 @@ impl Workbench {
                     .flex_1()
                     .min_w_0()
                     .truncate()
-                    .child("Customize Layout"),
+                    .child(say("Customize Layout")),
             )
             .child(
                 tool_button("restore-layout", "Restore Defaults", cx)

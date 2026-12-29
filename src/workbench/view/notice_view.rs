@@ -226,8 +226,8 @@ impl Workbench {
         let items = self.notices.list.items();
         let border = theme::line(cx, "notificationCenter.border");
         let title = match items {
-            [] => "NO NEW NOTIFICATIONS",
-            _ => "NOTIFICATIONS",
+            [] => say("NO NEW NOTIFICATIONS"),
+            _ => say("NOTIFICATIONS"),
         };
         type Press = fn(&mut Workbench, &mut Window, &mut Context<Workbench>);
         let tool = |id: &'static str, icon_name, title, press: Press, cx: &mut Context<Self>| {
@@ -551,7 +551,10 @@ impl Workbench {
             })
             .collect();
         let source = notice.source.as_ref();
-        let source = source.map(|source| format!("Source: {}", source.label));
+        let source = source.map(|source| {
+            let text = format!("Source: {}", source.label);
+            phrase(&text).into_owned()
+        });
         Some(
             row()
                 .pl(px(5.))

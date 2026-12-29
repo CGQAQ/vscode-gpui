@@ -1,4 +1,5 @@
 use super::*;
+use crate::workbench::locale::say;
 use crate::workbench::{parts::ByKey, view::roles::Spoken};
 use gpui::{
     ClipboardItem, Div, ListHorizontalSizingBehavior, Role, Stateful, div, px, rgb, uniform_list,
@@ -33,7 +34,7 @@ fn button(
                 colors.hover
             }))
         })
-        .child(label)
+        .child(say(label))
 }
 
 impl Workbench {
@@ -150,7 +151,7 @@ impl Workbench {
                 .child(div().child(format!(
                     "{}    {:?}",
                     if review.input_command {
-                        "Workspace"
+                        say("Workspace")
                     } else {
                         "Directory"
                     },

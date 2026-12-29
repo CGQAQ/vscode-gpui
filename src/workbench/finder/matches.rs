@@ -1,6 +1,7 @@
 //! Looks for a text or a regular expression in a document. Which matches there
 //! are and which one comes next is the same as in Code OSS.
 use crate::pattern::Pattern;
+use crate::workbench::locale::say;
 use serde::{Deserialize, Serialize};
 use std::{
     ops::Range,
@@ -444,7 +445,7 @@ impl Steps<'_> {
 pub fn label(number: usize, count: usize) -> String {
     let more = if count >= MOST { "+" } else { "" };
     match (number, count) {
-        (_, 0) => "No results".to_owned(),
+        (_, 0) => say("No results").to_owned(),
         (0, _) => format!("? of {count}{more}"),
         _ => format!("{number} of {count}{more}"),
     }

@@ -2,6 +2,7 @@
 //! line of an untitled document, or the name of the file.
 use super::*;
 use crate::glob::Glob;
+use crate::workbench::locale::phrase;
 use cursor_motion::words::DEFAULT_SEPARATORS;
 use settings::Settings;
 use unicode_segmentation::UnicodeSegmentation as _;
@@ -218,7 +219,21 @@ impl Workbench {
         {
             return name;
         }
-        tab.title().to_owned()
+        self.own_title(tab)
+    }
+
+    /// The name without a pattern of the user. Only names that this app gives
+    /// follow the display language.
+    pub(super) fn own_title(&self, tab: &Tab) -> String {
+        let is_ours = match tab {
+            Tab::Extension(_) | Tab::Tool(_) | Tab::Search(_) | Tab::Carousel(_) => true,
+            Tab::Doc(doc) => self.merge_for(doc).is_some(),
+            _ => false,
+        };
+        match is_ours {
+            true => phrase(tab.title()).into_owned(),
+            false => tab.title().to_owned(),
+        }
     }
 
     /// What Save As offers for a document without a file.

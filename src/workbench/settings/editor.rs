@@ -1,4 +1,5 @@
 use super::*;
+use crate::workbench::locale::Hint;
 use crate::workbench::{offers::Offers, page_searches::Field};
 use filters::matches;
 use gpui::{App, Keystroke, Modifiers, Subscription};
@@ -147,11 +148,7 @@ fn is_wanted(item: &Preference, query: &str) -> bool {
 
 impl Page {
     pub(super) fn new(w: &mut Window, cx: &mut Context<Workbench>) -> Self {
-        let filter = cx.new(|cx| {
-            InputState::new(w, cx).placeholder(
-                "Search settings   @lang:rust   @lang:[rust][go]   @modified   @ext:publisher.name",
-            )
-        });
+        let filter = cx.new(|cx| InputState::new(w, cx).hint("Search settings", w, cx));
         let input = cx.new(|cx| InputState::new(w, cx));
         let lines = cx.new(|cx| TextareaState::new(w, cx).auto_grow(3, 12));
         // Provider suggestions and filter buttons set the value programmatically.

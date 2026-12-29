@@ -2,6 +2,7 @@
 //! VS Code.
 use super::*;
 use crate::workbench::locale::Tooltip;
+use crate::workbench::locale::say;
 use gpui::{Div, div, px, rgb};
 use options::Options;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -85,7 +86,7 @@ pub(super) fn view(cell: &Cell, options: &Options, cx: &App) -> Option<impl Into
         Phase::Done => (CHECK, status("Success"), "Success"),
         Phase::Failed => (ERROR, status("Error"), "Failed"),
         Phase::Pending => (CLOCK, colors.dim, "Pending"),
-        Phase::Running => (SYNC, status("Running"), "Executing"),
+        Phase::Running => (SYNC, status(say("Running")), say("Executing")),
     };
     let icon = gpui::svg()
         .data(icons::drawn(glyph))

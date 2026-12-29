@@ -2,6 +2,7 @@
 //! and their commands. A viewer or a player does the rest.
 use super::*;
 use crate::glob::Glob;
+use crate::workbench::locale::say;
 use pair::Pair;
 use player::Player;
 use serde::{Deserialize, Serialize};
@@ -80,9 +81,9 @@ impl Kind {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Picture => "Image Preview",
-            Self::Audio => "Audio Preview",
-            Self::Video => "Video Preview",
+            Self::Picture => say("Image Preview"),
+            Self::Audio => say("Audio Preview"),
+            Self::Video => say("Video Preview"),
             Self::Pdf => "PDF Preview",
         }
     }

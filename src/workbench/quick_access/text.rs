@@ -1,5 +1,6 @@
 //! `%` searches the text of all files and lists the first matches.
 use super::*;
+use crate::workbench::locale::say;
 #[cfg(test)]
 use crate::workspace::search;
 use crate::workspace::search::{Match, Query, cells::Goal};
@@ -59,7 +60,7 @@ impl Workbench {
         if let Some(error) = &state.error {
             list.add(Row::Note, error, "");
         } else if state.hits.is_empty() && !term.is_empty() {
-            list.add(Row::Note, "No matching results", "");
+            list.add(Row::Note, say("No matching results"), "");
         }
         let origin = self.editor_file();
         let files = by_file(&state.hits, origin.as_deref());
@@ -74,7 +75,7 @@ impl Workbench {
             file.header(&mut list);
             for (ix, hit) in group.iter().enumerate() {
                 if ix == PER_FILE {
-                    list.add(Row::More(Some(path.clone())), "More", "");
+                    list.add(Row::More(Some(path.clone())), say("More"), "");
                     list.last().glyph = Some(icons::SEARCH);
                     break;
                 }

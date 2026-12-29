@@ -6,6 +6,8 @@ mod levels;
 mod logs;
 mod quiet;
 use super::*;
+use crate::workbench::locale::Hint;
+use crate::workbench::locale::say;
 use gpui::{App, HighlightStyle, rgba};
 use gpui_kit::component::input::{TextDecoration, TextDecorationCollection};
 use host::OutputChannel;
@@ -140,7 +142,7 @@ pub(super) struct Channels {
 impl Channels {
     pub fn new(w: &mut Window, cx: &mut Context<Workbench>) -> Self {
         let query = cx.new(|cx| {
-            InputState::new(w, cx).placeholder("Filter (e.g. text, !excludeText, text1,text2)")
+            InputState::new(w, cx).hint("Filter (e.g. text, !excludeText, text1,text2)", w, cx)
         });
         cx.subscribe_here(&query, w, |app, field, event: &InputEvent, _, cx| {
             if matches!(event, InputEvent::Change) {
@@ -353,7 +355,7 @@ pub(super) fn letters(cx: &App) -> (fonts::Letters, gpui::Pixels) {
 /// What a screen reader says about the lines that a filter leaves.
 fn left(lines: usize) -> String {
     match lines {
-        0 => "No results".into(),
+        0 => say("No results").into(),
         1 => "1 line".into(),
         _ => format!("{lines} lines"),
     }

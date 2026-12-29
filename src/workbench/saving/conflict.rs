@@ -90,7 +90,7 @@ impl Cause {
             Self::Denied => format!("Insufficient permissions. Select 'Retry as {who}' to retry as {long}."),
             Self::Other(why) => why.clone(),
         };
-        format!("Failed to save '{name}': {why}")
+        phrase(&format!("Failed to save '{name}': {why}")).into_owned()
     }
 
     fn fixes(&self, raw: bool) -> Vec<(String, Fix)> {
@@ -182,7 +182,8 @@ impl Workbench {
         if doc.draft.is_none() {
             fixes.push(("Revert".into(), Fix::Revert));
         }
-        let text = Text::plain(format!("Failed to save '{}': {error}", doc.title));
+        let text = format!("Failed to save '{}': {error}", doc.title);
+        let text = Text::plain(phrase(&text));
         let notice = Notice::new(Level::Error, text).with_buttons(buttons(fixes));
         let (editor, dirty) = (key(&doc.editor), doc.dirty());
         self.tell_failed(notice, editor, dirty, cx);
@@ -211,7 +212,8 @@ impl Workbench {
             ),
         };
         fixes.push(("Revert".into(), Fix::Revert));
-        let text = Text::plain(format!("Failed to save '{}': {why}", book.title));
+        let text = format!("Failed to save '{}': {why}", book.title);
+        let text = Text::plain(phrase(&text));
         let notice = Notice::new(Level::Error, text).with_buttons(buttons(fixes));
         let (number, dirty) = (book.number(), book.dirty);
         self.tell_failed(notice, number, dirty, cx);
@@ -256,7 +258,7 @@ impl Workbench {
         if self.is_hidden_for_good(HELP_ID) {
             return;
         }
-        let mut notice = Notice::new(level, Text::plain(HELP))
+        let mut notice = Notice::new(level, Text::plain(say(HELP)))
             .with_buttons(buttons(vec![("Learn More".into(), Fix::LearnMore)]));
         notice.more = buttons(vec![("Don't Show Again".into(), Fix::HideHelp)]);
         self.saves.failed.insert(editor, true);

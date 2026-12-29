@@ -1,4 +1,5 @@
 use super::*;
+use crate::workbench::locale::say;
 use crate::{
     installed::{self, plan::Plan},
     registry,
@@ -380,7 +381,7 @@ impl Workbench {
         }
         let what = match updates {
             true => "Updating",
-            false => "Installing",
+            false => say("Installing"),
         };
         let text = match label.contains(' ') {
             true => format!("{what} {label} started."),

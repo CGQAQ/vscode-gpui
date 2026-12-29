@@ -153,7 +153,7 @@ impl Workbench {
         let mut output = view::row().justify_center();
         for (i, key) in define.keys.iter().enumerate() {
             if i > 0 {
-                output = output.child("chord to");
+                output = output.child(say("chord to"));
             }
             output = output.child(view::keycaps(std::slice::from_ref(key), cx));
         }
@@ -179,7 +179,7 @@ impl Workbench {
                     .text_color(rgb(p.text))
                     .text_size(px(13.))
                     .text_center()
-                    .child("Press desired key combination and then press ENTER.")
+                    .child(say("Press desired key combination and then press ENTER."))
                     .child(
                         div()
                             .h(px(26.))

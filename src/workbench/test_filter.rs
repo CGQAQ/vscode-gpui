@@ -1,6 +1,7 @@
 //! The filter above the tests. The extension host has the tests and finds
 //! those that match. What was written is kept with the window.
 use super::*;
+use crate::workbench::locale::Hint;
 use gpui::App;
 
 pub(super) const FOCUS: &str = "testing.explorer.filter";
@@ -43,7 +44,7 @@ fn toggled(text: &str, term: &str) -> String {
 impl Filter {
     pub fn new(w: &mut Window, cx: &mut Context<Workbench>) -> Self {
         let query =
-            cx.new(|cx| InputState::new(w, cx).placeholder("Filter (e.g. text, !exclude, @tag)"));
+            cx.new(|cx| InputState::new(w, cx).hint("Filter (e.g. text, !exclude, @tag)", w, cx));
         cx.subscribe_here(&query, w, |app, field, event: &InputEvent, _, cx| {
             if !matches!(event, InputEvent::Change) {
                 return;

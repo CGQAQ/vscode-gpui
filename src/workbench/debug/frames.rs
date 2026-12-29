@@ -1,6 +1,7 @@
 //! What a row says about a frame, and the frames that do not matter. Several
 //! of those next to each other stand behind one row, as in Code - OSS.
 use super::*;
+use crate::workbench::locale::say;
 
 #[derive(Debug, PartialEq)]
 pub(in crate::workbench) enum Part {
@@ -100,7 +101,7 @@ impl Debugger {
             return String::new();
         }
         let Some(name) = frame.source() else {
-            return "Unknown Source".into();
+            return say("Unknown Source").into();
         };
         let name = match &frame.path {
             Some(path) if texts::is_cell(path) => self.source_name(path),

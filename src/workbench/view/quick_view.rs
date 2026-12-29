@@ -96,7 +96,7 @@ impl Workbench {
         let left: Vec<_> = left.iter().filter_map(|b| show(b, cx)).collect();
         let right: Vec<_> = right.iter().filter_map(|b| show(b, cx)).collect();
         let names = options.rename_session.map(|session| {
-            let title = if busy { "Stop" } else { "Suggest Names" };
+            let title = if busy { say("Stop") } else { "Suggest Names" };
             button_base("rename-suggestions", title, cx)
                 .tooltip(move |w, cx| {
                     Tooltip::new(if busy {
@@ -116,7 +116,7 @@ impl Workbench {
             div()
                 .text_size(px(11.))
                 .text_color(rgb(colors.dim))
-                .child("Working…")
+                .child(say("Working…"))
         });
         let title = div()
             .flex_1()

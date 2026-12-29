@@ -64,47 +64,49 @@ struct Words {
 }
 
 fn words(state: &State, mode: Mode) -> Words {
-    let say = |title: &str, sign, text: &str| Words {
-        title: title.into(),
+    let told = |title: &str, sign, text: &str| Words {
+        title: say(title).to_owned(),
         sign,
-        text: (!text.is_empty()).then(|| text.into()),
+        text: (!text.is_empty()).then(|| phrase(text).into_owned()),
         button: None,
     };
     let act = |title: &str, label, id| Words {
-        button: Some((label, id)),
-        ..say(title, None, "")
+        button: Some((say(label), id)),
+        ..told(title, None, "")
     };
     match state {
-        State::Off(Why::Chosen) => say(
+        State::Off(Why::Chosen) => told(
             "Updates Disabled",
             Some("warn"),
             "Updates are manually disabled. Change the \"update.mode\" setting to enable.",
         ),
-        State::Off(Why::Started) => say(
+        State::Off(Why::Started) => told(
             "Updates Disabled",
             Some("warn"),
             "The app was started with --disable-updates.",
         ),
-        State::Off(Why::Organization) => say(
+        State::Off(Why::Organization) => told(
             "Updates Disabled",
             Some("info"),
             "Updates are disabled by your organization.",
         ),
-        State::Off(Why::Administrator) => say(
+        State::Off(Why::Administrator) => told(
             "Updates Disabled",
             Some("warn"),
             "Updates are not available when running a user install of Code GPUI as administrator.",
         ),
         State::Idle(Some(Err(problem @ Problem::NoReleases))) => {
-            say("No Release Found", Some("info"), &problem.to_string())
+            told("No Release Found", Some("info"), &problem.to_string())
         }
-        State::Idle(Some(Err(problem))) => say("Update Error", Some("error"), &problem.to_string()),
-        State::Idle(Some(Ok(()))) => say(
+        State::Idle(Some(Err(problem))) => {
+            told("Update Error", Some("error"), &problem.to_string())
+        }
+        State::Idle(Some(Ok(()))) => told(
             "No Update Available",
             Some("info"),
             "There are no updates currently available.",
         ),
-        State::Idle(None) => say(
+        State::Idle(None) => told(
             "Up to Date",
             None,
             match mode {
@@ -114,30 +116,30 @@ fn words(state: &State, mode: Mode) -> Words {
                 Mode::Always => "Automatic updates are enabled. Happy Coding!",
             },
         ),
-        State::Checking => say(
+        State::Checking => told(
             "Checking for Updates",
             None,
             "Checking for updates, please wait...",
         ),
         State::Available(_) => act("Update Available", "Download", updates::DOWNLOAD_NOW),
-        State::Downloading { .. } => say("Downloading Update", None, ""),
+        State::Downloading { .. } => told("Downloading Update", None, ""),
         State::Downloaded(..) => act(
             "Update is Ready to Install",
             "Install",
             updates::INSTALL_NOW,
         ),
-        State::Installing(_) => say(
+        State::Installing(_) => told(
             "Installing Update",
             None,
             "Installing update, please wait...",
         ),
         State::Ready(..) => act("Restart to Update", "Restart", updates::RESTART_NOW),
-        State::Restarting(..) => say(
+        State::Restarting(..) => told(
             "Restarting Code GPUI",
             None,
             "Restarting to update, please wait...",
         ),
-        State::Cancelling => say(
+        State::Cancelling => told(
             "Cancelling Update",
             None,
             "Cancelling update, please wait...",

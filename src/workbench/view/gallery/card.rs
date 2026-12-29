@@ -74,7 +74,7 @@ impl Workbench {
             }
         }
         if self.is_builtin(id) {
-            card.facts.push((None, "Built-in".to_owned()));
+            card.facts.push((None, say("Built-in").to_owned()));
         } else if self.is_installed(id) {
             let scope = self.extension_scope(id);
             card.facts.push((None, format!("Installed for {scope}")));
@@ -164,7 +164,7 @@ fn draw(card: &Card, colors: theme::Palette) -> Div {
                 })
                 .when(card.pre_release, |s| {
                     s.child(
-                        label("Pre-Release")
+                        label(say("Pre-Release"))
                             .px(px(4.))
                             .rounded(px(3.))
                             .badged(colors),

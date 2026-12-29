@@ -1,6 +1,7 @@
 //! Texts that change while the keyboard stays where it is: how many matches a
 //! search has, whether there are suggestions, and what goes into a call.
 use super::*;
+use crate::workbench::locale::say;
 use crate::workbench::{
     completions::State as Suggestions, finder::matches, list_commands::List, view::hints,
 };
@@ -28,7 +29,7 @@ fn found(count: &str, term: &str) -> String {
 /// The number of matches in a tree.
 fn results(count: usize, more: bool) -> String {
     match (count, more) {
-        (0, _) => "No results".into(),
+        (0, _) => say("No results").into(),
         (1, false) => "1 result".into(),
         (_, more) => format!("{count}{} results", if more { "+" } else { "" }),
     }
@@ -52,7 +53,7 @@ impl Workbench {
         }
         let found = self.search_count(w, cx);
         let suggestions = self.completion.menu().and_then(|menu| match menu.state {
-            Suggestions::Loading => Some((menu.number, "Loading...")),
+            Suggestions::Loading => Some((menu.number, say("Loading..."))),
             Suggestions::Empty => Some((menu.number, "No suggestions.")),
             _ => None,
         });

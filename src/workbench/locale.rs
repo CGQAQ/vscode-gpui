@@ -9,11 +9,13 @@ use notices::{
 };
 use std::sync::Mutex;
 
+mod hints;
 mod packs;
 mod parts;
 mod settings;
 mod words;
 
+pub(crate) use hints::Hint;
 pub(crate) use parts::{Ask, Input, NativeMenu, Textarea, Tooltip, text_menu, translated};
 pub(super) use settings::describe;
 pub(super) use words::command;
@@ -121,6 +123,7 @@ fn speak(locale: &str, packs: &[packs::Pack], cx: &mut App) -> anyhow::Result<()
     let spoken = pack.map(|pack| (pack.locale.clone(), pack.file()));
     *CURRENT.lock().unwrap_or_else(|error| error.into_inner()) = spoken;
     main_menu::publish(cx);
+    hints::refresh(cx);
     Ok(())
 }
 

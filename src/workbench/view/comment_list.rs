@@ -28,8 +28,8 @@ fn dim(text: impl Into<SharedString>, colors: theme::Palette) -> Div {
 fn replies(thread: &Thread) -> String {
     match thread.comments.len() {
         0 | 1 => String::new(),
-        2 => "1 reply".into(),
-        count => format!("{} replies", count - 1),
+        2 => say("1 reply").into(),
+        count => phrase(&format!("{} replies", count - 1)).into_owned(),
     }
 }
 
@@ -59,7 +59,9 @@ impl Workbench {
                 .items_center()
                 .justify_center()
                 .text_color(rgb(colors.dim))
-                .child(gpui::text!("There are no comments in this workspace yet."));
+                .child(gpui::text!(say(
+                    "There are no comments in this workspace yet."
+                )));
         }
         body = body.child(self.comment_filters(cx));
         if count == 0 {
@@ -69,14 +71,14 @@ impl Workbench {
                     .gap(px(8.))
                     .text_size(px(12.))
                     .text_color(rgb(colors.dim))
-                    .child(gpui::text!("No comments match the filter."))
+                    .child(gpui::text!(say("No comments match the filter.")))
                     .child(
                         div()
                             .id("clear-comment-filters")
                             .text_color(rgb(colors.link))
                             .cursor_pointer()
                             .link("Clear Filters", cx)
-                            .child("Clear Filters")
+                            .child(say("Clear Filters"))
                             .on_click(
                                 cx.listener(|app, _, w, cx| app.clear_comment_filters(w, cx)),
                             ),
@@ -116,7 +118,7 @@ impl Workbench {
             )
             .when(list.shown < list.total, |s| {
                 s.child(dim(
-                    format!("Showing {} of {}", list.shown, list.total),
+                    phrase(&format!("Showing {} of {}", list.shown, list.total)).into_owned(),
                     colors,
                 ))
             })
@@ -173,6 +175,7 @@ impl Workbench {
                 let last = thread.comments.last()?;
                 let count = replies(thread);
                 let last_one = format!("Last reply from {}", last.author);
+                let last_one = phrase(&last_one).into_owned();
                 let time = self.comment_time(last.timestamp.as_deref());
                 let when = time.as_deref().unwrap_or_default();
                 row.pl(px(30. + self.indent_of(2)))
@@ -279,7 +282,7 @@ impl Workbench {
             place.as_deref().unwrap_or_default(),
             time.as_deref().unwrap_or_default(),
             state,
-            if thread.outdated { "Outdated" } else { "" },
+            if thread.outdated { say("Outdated") } else { "" },
             &*replies(thread),
         ]);
         let start: String = note.body.chars().take(500).collect();

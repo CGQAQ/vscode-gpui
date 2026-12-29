@@ -34,14 +34,14 @@ impl Workbench {
         let rows = self.process_rows(cx);
         let depths = rows.iter().map(|row| row.depth).collect();
         let at = (rows.iter()).position(|row| row.id.to_string() == page.selected);
-        let titles = ["CPU (%)", "Memory (MB)", "PID"].map(str::to_owned);
+        let titles = ["CPU (%)", "Memory (MB)", "PID"].map(|title| say(title).to_owned());
         let mut view = col()
             .flex_1()
             .min_h_0()
             .text_color(rgb(colors.editor_text))
             .text_size(px(13.))
             .child(
-                line("Process Name", titles)
+                line(say("Process Name"), titles)
                     .flex_shrink_0()
                     .my(px(6.))
                     .font_weight(FontWeight::SEMIBOLD),

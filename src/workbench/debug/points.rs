@@ -1,5 +1,6 @@
 //! How a breakpoint looks, and the source that it belongs to.
 use super::*;
+use crate::workbench::locale::say;
 use host::debug::InstructionBreakpoint;
 
 pub(super) const LOG: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path d="M8 0L16 8 8 16 0 8Z"/></svg>"#;
@@ -201,9 +202,9 @@ impl Words<'_> {
     /// The tip, as in Code - OSS. One without anything special has its place.
     pub fn tip(&self, is_inactive: bool, place: &str) -> String {
         let name = if self.log.is_some() {
-            "Logpoint"
+            say("Logpoint")
         } else {
-            "Breakpoint"
+            say("Breakpoint")
         };
         if !self.enabled || is_inactive {
             return format!("Disabled {name}");
@@ -215,8 +216,8 @@ impl Words<'_> {
         }
         let first = match self.kind {
             Kind::Source => None,
-            Kind::Function => Some("Function Breakpoint".to_owned()),
-            Kind::Data => Some("Data Breakpoint".to_owned()),
+            Kind::Function => Some(say("Function Breakpoint").to_owned()),
+            Kind::Data => Some(say("Data Breakpoint").to_owned()),
             Kind::Instruction(address) => {
                 Some(format!("Instruction breakpoint at address {address}"))
             }

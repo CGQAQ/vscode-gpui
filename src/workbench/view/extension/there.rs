@@ -26,7 +26,7 @@ impl Workbench {
         if let Some(own) = &self.gallery.installing {
             let text = match own.eq_ignore_ascii_case(&id) {
                 true => "Checking package…",
-                false => "Installed",
+                false => say("Installed"),
             };
             let dim = theme::palette(cx).dim;
             return div().text_color(rgb(dim)).child(text).into_any_element();

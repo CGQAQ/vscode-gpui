@@ -52,17 +52,17 @@ impl Workbench {
         let installing = self.gallery.installing.as_deref() == Some(id);
         let update = self.can_update(item);
         let known = if installing {
-            "Checking…"
+            say("Checking…")
         } else if update {
             ""
         } else if self.refusal(id).is_some() {
             "Not Allowed"
         } else if installed && self.disabled_reason(id).is_some() {
-            "Disabled"
+            say("Disabled")
         } else if installed {
-            "Installed"
+            say("Installed")
         } else if self.is_loaded(id) {
-            "Loaded"
+            say("Loaded")
         } else {
             ""
         };
@@ -75,7 +75,11 @@ impl Workbench {
             text.into_any_element()
         } else {
             let listing = item.clone();
-            let title = if update { "Update" } else { "Install" };
+            let title = if update {
+                say("Update")
+            } else {
+                say("Install")
+            };
             self.row_button(title, cx, move |app, w, cx| {
                 app.install_listing(listing.clone(), w, cx)
             })
@@ -105,11 +109,11 @@ impl Workbench {
             let state = if self.refusal(id).is_some() {
                 "Not Allowed"
             } else if limits.is_some_and(|limits| limits.wait_for_trust()) {
-                "Restricted"
+                say("Restricted")
             } else if limits.is_some_and(|limits| limits.off.is_some()) {
-                "Disabled"
+                say("Disabled")
             } else {
-                "Blocked"
+                say("Blocked")
             };
             format!("{publisher}  {state}")
         } else {
@@ -137,7 +141,7 @@ impl Workbench {
         let ready = self.ready_version(id).is_some();
         let action = update.then(|| {
             let id = id.to_owned();
-            let title = if ready { "Restart" } else { "Update" };
+            let title = if ready { say("Restart") } else { say("Update") };
             self.row_button(title, cx, move |app, w, cx| match ready {
                 true => app.apply_updates(w, cx),
                 false => app.update_extension(&id, w, cx),

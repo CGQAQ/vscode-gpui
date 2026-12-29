@@ -11,6 +11,7 @@ pub(super) mod table;
 mod tree;
 mod walk;
 use super::*;
+use crate::workbench::locale::Hint;
 use crate::workbench::search::list::Opening;
 use gpui::App;
 use host::Problem;
@@ -148,8 +149,11 @@ impl Panel {
 
     pub fn new(w: &mut Window, cx: &mut Context<Workbench>) -> Self {
         let query = cx.new(|cx| {
-            InputState::new(w, cx)
-                .placeholder("Filter (e.g. text, **/*.ts, !**/node_modules/**, @source:ts)")
+            InputState::new(w, cx).hint(
+                "Filter (e.g. text, **/*.ts, !**/node_modules/**, @source:ts)",
+                w,
+                cx,
+            )
         });
         cx.subscribe_here(&query, w, |app, field, event: &InputEvent, _, cx| {
             if matches!(event, InputEvent::Change) {
@@ -190,7 +194,7 @@ impl Panel {
     /// How many problems the filter leaves, while it leaves some out.
     pub fn filtered(&self) -> Option<String> {
         let (shown, all) = (self.rows.indices.len(), self.rows.total());
-        (shown != all).then(|| format!("Showing {shown} of {all}"))
+        (shown != all).then(|| phrase(&format!("Showing {shown} of {all}")).into_owned())
     }
 
     // Only explicit navigation should move the viewport. A diagnostic

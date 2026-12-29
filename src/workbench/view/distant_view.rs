@@ -38,10 +38,19 @@ impl Workbench {
         let short = shortened(&name);
         let reach = self.distant.reach();
         let (text, tip) = match reach {
-            Reach::Opening => ("Opening Remote...".into(), "Opening Remote...".into()),
+            Reach::Opening => (
+                say("Opening Remote...").into(),
+                say("Opening Remote...").into(),
+            ),
             Reach::Here => (short, format!("Editing on {name}")),
-            Reach::Again => (format!("Reconnecting to {short}..."), String::new()),
-            Reach::Lost => (format!("Disconnected from {short}"), String::new()),
+            Reach::Again => (
+                phrase(&format!("Reconnecting to {short}...")).into_owned(),
+                String::new(),
+            ),
+            Reach::Lost => (
+                phrase(&format!("Disconnected from {short}")).into_owned(),
+                String::new(),
+            ),
         };
         Some(PlaceNote {
             tip: Some(if tip.is_empty() { text.clone() } else { tip }),

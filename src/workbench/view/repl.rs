@@ -193,7 +193,7 @@ impl Workbench {
         let colors = theme::palette(cx);
         let found = self.repl.found();
         let note = found.map(|found| match found {
-            (_, 0) => "No results".to_owned(),
+            (_, 0) => say("No results").to_owned(),
             (Some(at), count) => format!("{} of {count}", at + 1),
             (None, count) => format!("? of {count}"),
         });
@@ -250,7 +250,7 @@ impl Workbench {
                         .flex_shrink_0()
                         .text_size(px(11.))
                         .text_color(rgb(colors.dim))
-                        .child(format!("Showing {shown} of {all}"))
+                        .child(translated(format!("Showing {shown} of {all}")))
                 }))
                 .child(
                     div().w(px(240.)).min_w(px(60.)).child(

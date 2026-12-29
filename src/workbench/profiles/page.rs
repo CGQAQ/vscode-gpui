@@ -4,6 +4,7 @@ use super::{
     template::Template,
     *,
 };
+use crate::workbench::locale::Hint;
 
 /// The icons that a profile can have. Without one it shows the settings gear.
 pub(in crate::workbench) const ICONS: &[(&str, char)] = &[
@@ -278,7 +279,7 @@ pub(in crate::workbench) struct Page {
 
 impl Page {
     fn new(w: &mut Window, cx: &mut Context<Workbench>) -> Self {
-        let name = cx.new(|cx| InputState::new(w, cx).placeholder("Profile Name"));
+        let name = cx.new(|cx| InputState::new(w, cx).hint("Profile Name", w, cx));
         let changes = cx.subscribe_here(&name, w, |app, _, event: &InputEvent, w, cx| {
             if matches!(event, InputEvent::Change) {
                 app.profile_name_typed(w, cx);

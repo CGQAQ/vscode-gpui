@@ -465,7 +465,7 @@ impl Workbench {
                             .text_size(px(12.))
                             .text_color(rgb(colors.dim))
                             .child(if failed {
-                                MISSING
+                                say(MISSING)
                             } else {
                                 "Opening the view…"
                             })
@@ -475,7 +475,7 @@ impl Workbench {
                                     .text_color(rgb(colors.link))
                                     .cursor_pointer()
                                     .link("Retry", cx)
-                                    .child("Retry")
+                                    .child(say("Retry"))
                                     .on_click(
                                         cx.listener(move |app, _, _, cx| app.retry_view(&id, cx)),
                                     );

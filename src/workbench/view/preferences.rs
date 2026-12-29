@@ -4473,7 +4473,11 @@ impl Workbench {
             .gap(px(9.))
             .text_size(px(13.));
         if !page.notice.is_empty() {
-            area = area.child(div().text_color(rgb(p.link)).child(page.notice.clone()));
+            area = area.child(
+                div()
+                    .text_color(rgb(p.link))
+                    .child(translated(page.notice.clone())),
+            );
         }
         if let Some(draft) = &page.draft {
             let item = &draft.item;

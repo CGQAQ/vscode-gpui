@@ -1,14 +1,15 @@
 //! Ask about a variable only while the original frame is still selected.
 //! Bound breakpoints then live independently of the variable tree.
 use super::*;
+use crate::workbench::locale::say;
 use host::debug::AccessType;
 
 impl DataBreakpoint {
     pub(in crate::workbench) fn summary(&self) -> String {
         let access = match self.access_type {
-            Some(AccessType::Read) => "Read",
-            Some(AccessType::Write) => "Write",
-            Some(AccessType::ReadWrite) => "Access",
+            Some(AccessType::Read) => say("Read"),
+            Some(AccessType::Write) => say("Write"),
+            Some(AccessType::ReadWrite) => say("Access"),
             None => "",
         };
         let extra = self.words().summary();

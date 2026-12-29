@@ -1,6 +1,7 @@
 //! Which sources the Timeline leaves out, how far back it can show rows, and
 //! what it says without any.
 use super::*;
+use crate::workbench::locale::say;
 use std::{collections::BTreeSet, fs};
 
 const GIT: &str = "git-history";
@@ -65,9 +66,11 @@ impl Timeline {
 fn nothing(sources: &[(String, String)], excluded: &Excluded, local: bool, scm: bool) -> String {
     let hidden = |(id, _): &(String, String)| excluded.contains(id);
     let why = if !sources.is_empty() && sources.iter().all(hidden) {
-        "All timeline sources have been filtered out."
+        say("All timeline sources have been filtered out.")
     } else if local && !excluded.contains(LOCAL) {
-        "Local History will track recent changes as you save them unless the file has been excluded or is too large."
+        say(
+            "Local History will track recent changes as you save them unless the file has been excluded or is too large.",
+        )
     } else if sources.iter().any(hidden) {
         "No filtered timeline information was provided."
     } else {
@@ -136,12 +139,12 @@ impl Workbench {
     pub(in crate::workbench) fn timeline_message(&self) -> String {
         let state = &self.timeline;
         let Some(label) = state.label() else {
-            return "The active editor cannot provide timeline information.".into();
+            return say("The active editor cannot provide timeline information.").into();
         };
         if state.loading() || state.reads_history() {
             return match state.workspace() {
                 true => "Loading workspace timeline...".into(),
-                false => format!("Loading timeline for {label}..."),
+                false => phrase(&format!("Loading timeline for {label}...")).into_owned(),
             };
         }
         let local = !state.workspace() && self.history_available(local_history::FIND);

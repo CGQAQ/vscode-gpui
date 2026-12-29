@@ -25,6 +25,7 @@ pub(super) mod updates;
 
 use super::*;
 use crate::registry::{self, Listing};
+use crate::workbench::locale::Hint;
 use anyhow::Context as _;
 use query::{Query, Source};
 use std::collections::BTreeSet;
@@ -78,7 +79,7 @@ pub(super) struct Gallery {
 impl Gallery {
     pub fn new(window: &mut Window, cx: &mut Context<Workbench>) -> Self {
         let query = cx.new(|cx| {
-            InputState::new(window, cx).placeholder("Search by name, ID, link or @filter")
+            InputState::new(window, cx).hint("Search by name, ID, link or @filter", window, cx)
         });
         cx.subscribe_here(
             &query,

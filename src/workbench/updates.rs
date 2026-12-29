@@ -926,7 +926,7 @@ impl Workbench {
             frame::APP,
             amounts::age(days)
         );
-        let mut notice = Notice::new(Level::Info, notices::text::Text::plain(&text))
+        let mut notice = Notice::new(Level::Info, notices::text::Text::plain(phrase(&text)))
             .with_buttons(Self::reminder_buttons(cx).unwrap_or_default());
         notice.sticky = true;
         self.replace_notice(notice, Owner::Version, cx);

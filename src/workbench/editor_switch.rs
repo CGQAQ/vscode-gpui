@@ -1,6 +1,7 @@
 //! Open editor switchers use the current window's tabs, never the file history.
 //! While Control is held, navigation changes only the highlighted choice.
 use super::*;
+use crate::workbench::locale::say;
 use quick_access::fuzzy;
 
 pub(super) const SHOW: &str = "workbench.action.showAllEditors";
@@ -96,10 +97,10 @@ impl Editors {
             };
             let tab = &app.tabs[ix];
             let notes = [
-                (ix == app.front_index(), "Active"),
+                (ix == app.front_index(), say("Active")),
                 (app.groups.is_pinned(ix), "Pinned"),
                 (app.groups.is_preview(ix), "Preview"),
-                (app.has_changes(ix), "Modified"),
+                (app.has_changes(ix), say("Modified")),
             ];
             let notes = notes.into_iter().filter(|(shown, _)| *shown);
             let file = match tab {

@@ -1,5 +1,6 @@
 //! What the commands and fields of the find box do.
 use super::*;
+use crate::workbench::locale::Hint;
 use crate::workbench::tracked;
 use document::Tracked;
 use finder::template::Template;
@@ -46,7 +47,7 @@ fn is_large(editor: &EditorState) -> bool {
 impl Find {
     fn new(filters: Filters, w: &mut Window, cx: &mut Context<Workbench>) -> Self {
         let field = |name: &'static str, w: &mut Window, cx: &mut Context<Workbench>| {
-            cx.new(|cx| InputState::new(w, cx).placeholder(name))
+            cx.new(|cx| InputState::new(w, cx).hint(name, w, cx))
         };
         let (query, replacement) = (field("Find", w, cx), field("Replace", w, cx));
         let events = [&query, &replacement].map(|field| {

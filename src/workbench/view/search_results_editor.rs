@@ -115,7 +115,7 @@ impl Workbench {
         }
         let asked = !state.query.read(cx).value().is_empty();
         let status = if state.searching {
-            "Searching…"
+            say("Searching…")
         } else if page.cancelled {
             "Search cancelled"
         } else if let Some(error) = &state.error {
@@ -139,7 +139,7 @@ impl Workbench {
                         .cursor_pointer()
                         .text_color(rgb(colors.link))
                         .hover(|s| s.underline())
-                        .child("Run Search")
+                        .child(say("Run Search"))
                         .on_click(cx.listener(move |app, _, w, cx| app.search_and_go(id, w, cx)))
                 }))
                 .child(div().flex_1())
@@ -149,7 +149,7 @@ impl Workbench {
                         .px(px(5.))
                         .when(context > 0, |s| s.chosen(colors))
                         .child(if context == 0 {
-                            "Context".to_owned()
+                            say("Context").to_owned()
                         } else {
                             format!("Context {context}")
                         })
@@ -189,7 +189,7 @@ impl Workbench {
                     tool_button("save-search", "Save Search", cx)
                         .w_auto()
                         .px(px(5.))
-                        .child("Save")
+                        .child(say("Save"))
                         .on_click(cx.listener(move |app, _, w, cx| {
                             if matches!(app.tabs.get(app.active),Some(Tab::Search(page)) if page.id()==id)
                             {

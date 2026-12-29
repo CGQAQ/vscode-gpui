@@ -55,8 +55,11 @@ fn says(state: &link::State, shown: bool) -> Option<(&'static str, &'static [Ste
 
 fn countdown(seconds: u64) -> String {
     match seconds {
-        1 => "Attempting to reconnect in 1 second...".into(),
-        _ => format!("Attempting to reconnect in {seconds} seconds..."),
+        1 => say("Attempting to reconnect in 1 second...").into(),
+        _ => {
+            let text = format!("Attempting to reconnect in {seconds} seconds...");
+            phrase(&text).into_owned()
+        }
     }
 }
 

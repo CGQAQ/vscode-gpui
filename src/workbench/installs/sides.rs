@@ -215,7 +215,7 @@ impl Workbench {
             label: "Install…".to_owned(),
             act: Act::SendThere(missing),
         }];
-        let notice = Notice::new(Level::Info, Text::plain(text)).with_buttons(buttons);
+        let notice = Notice::new(Level::Info, Text::plain(phrase(&text))).with_buttons(buttons);
         self.post(notice, cx);
     }
 }

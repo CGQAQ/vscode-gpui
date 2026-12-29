@@ -6,6 +6,7 @@ use super::{
     *,
 };
 use crate::installed::{channels, enablement};
+use crate::workbench::locale::say;
 use file_dialogs::{Ask as Question, Kind};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -363,7 +364,7 @@ impl Workbench {
     ) -> Option<&'static str> {
         let export = page.export.as_ref()?;
         if export.profile.is_default() && page.name.read(cx).value().trim().is_empty() {
-            return Some("Profile name must be provided.");
+            return Some(say("Profile name must be provided."));
         }
         let any = export.rows.iter().any(|row| row.on);
         (!any).then_some("Choose what the file should have.")

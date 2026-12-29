@@ -1,6 +1,7 @@
 //! The color theme of the settings or of the system, the list of all themes
 //! with its preview, and theme files.
 use super::*;
+use crate::workbench::locale::say;
 use gpui::App;
 use picker::{Choice, Picker};
 use theme::{CONTRAST_DARK, CONTRAST_LIGHT, ColorTheme, DARK, LIGHT};
@@ -368,14 +369,14 @@ impl Workbench {
     }
 
     pub(super) fn theme_hint(&self) -> &'static str {
-        match self.list_setting() {
+        say(match self.list_setting() {
             _ if self.color_themes.usual => "Pick a new default theme",
             THEME => "Select Color Theme (detect system color mode disabled)",
             key if key == preferred("dark") => "Select Color Theme for System Dark Mode",
             key if key == preferred("light") => "Select Color Theme for System Light Mode",
             key if key == preferred("hcDark") => "Select Color Theme for High Contrast Dark Mode",
             _ => "Select Color Theme for High Contrast Light Mode",
-        }
+        })
     }
 
     /// The setting that the open list changes.
@@ -407,8 +408,8 @@ impl Workbench {
         let detail = |ix: usize| {
             let theme = &self.themes[ix];
             match theme.id.as_str() {
-                DARK => "Default Dark".into(),
-                LIGHT => "Default Light".into(),
+                DARK => say("Default Dark").into(),
+                LIGHT => say("Default Light").into(),
                 id if id == theme.label => String::new(),
                 id => id.to_owned(),
             }

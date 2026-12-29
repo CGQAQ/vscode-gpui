@@ -1,6 +1,8 @@
 //! Find in a page. The widget is below the address bar.
 use super::*;
 use crate::webview::{Hits, Search};
+use crate::workbench::locale::Hint;
+use crate::workbench::locale::say;
 use crate::workbench::{
     locale::Input,
     view::{icon, tool_button},
@@ -20,7 +22,7 @@ pub(super) struct Finder {
 
 fn count(hits: Hits) -> String {
     match hits {
-        Hits { count: 0, .. } => "No results".into(),
+        Hits { count: 0, .. } => say("No results").into(),
         // An old browser only goes from one match to the next.
         Hits { at: 0, .. } => String::new(),
         Hits { at, count } => format!("{at} of {count}"),
@@ -29,7 +31,7 @@ fn count(hits: Hits) -> String {
 
 impl Finder {
     fn new(id: String, w: &mut Window, cx: &mut Context<Workbench>) -> Self {
-        let query = cx.new(|cx| InputState::new(w, cx).placeholder("Find"));
+        let query = cx.new(|cx| InputState::new(w, cx).hint("Find", w, cx));
         let _changes = cx.subscribe_here(&query, w, move |app, _, event: &InputEvent, w, cx| {
             if matches!(event, InputEvent::Change) {
                 app.search_page(&id, Search::Text, w, cx);

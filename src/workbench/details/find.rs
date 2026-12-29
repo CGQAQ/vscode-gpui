@@ -1,6 +1,7 @@
 //! Find in the README and the changelog on the page of an extension.
 use super::*;
 use crate::workbench::finder::matches::{Matcher, Options};
+use crate::workbench::locale::Hint;
 use gpui::{App, Focusable, OperatingSystem, rgba};
 use gpui_kit::component::{
     input::{InputEvent, InputState},
@@ -88,7 +89,7 @@ pub(in crate::workbench) struct Find {
 
 impl Find {
     fn new(window: &mut Window, cx: &mut Context<Workbench>) -> Self {
-        let query = cx.new(|cx| InputState::new(window, cx).placeholder("Find"));
+        let query = cx.new(|cx| InputState::new(window, cx).hint("Find", window, cx));
         let _changes = cx.subscribe(&query, |app, _, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change)
                 && let Some(Tab::Extension(page)) = app.tabs.get_mut(app.active)

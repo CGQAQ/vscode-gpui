@@ -6,6 +6,7 @@ pub(in crate::workbench) mod lanes;
 pub(in crate::workbench) mod names;
 mod place;
 use super::*;
+use crate::workbench::locale::say;
 use changes::{Item, Look as FileLook, Mode, Sort};
 use gpui::ScrollStrategy;
 use lanes::{Kind, Look, Node};
@@ -333,7 +334,7 @@ fn rows(
         let files = match files {
             None => continue,
             Some(Files::Loading { .. }) => {
-                rows.push(Row::new(ix, Place::Note("Loading…".into()), 1));
+                rows.push(Row::new(ix, Place::Note(say("Loading…").into()), 1));
                 continue;
             }
             Some(Files::Failed(error)) => {

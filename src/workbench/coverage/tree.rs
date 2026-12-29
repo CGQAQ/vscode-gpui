@@ -1,5 +1,6 @@
 //! The rows of the Test Coverage view: folders, files and their functions.
 use super::*;
+use crate::workbench::locale::say;
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
 use tree_find::{Names, Query};
@@ -376,7 +377,7 @@ impl Builder<'_> {
             Some(Functions::Known(list)) if list.is_empty() => "No functions in the report.",
             Some(Functions::Known(list)) => return self.functions(ix, list, depth + 1),
             Some(Functions::Failed(error)) => error,
-            Some(Functions::Loading(_)) | None => "Loading Coverage Details...",
+            Some(Functions::Loading(_)) | None => say("Loading Coverage Details..."),
         };
         self.rows.push(Row {
             kind: Kind::Note,

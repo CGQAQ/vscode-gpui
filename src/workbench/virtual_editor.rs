@@ -3,6 +3,7 @@
 //! provider path entering file saves or recovery.
 use super::*;
 use crate::workbench::file_dialogs::{Ask, Kind};
+use crate::workbench::locale::say;
 use std::borrow::Cow;
 
 /// Documents of the editor itself. The host counts its own from one.
@@ -103,8 +104,8 @@ impl ProviderTab {
     /// What the bar above the text says about the file as a whole.
     pub(super) fn state_label(&self) -> Option<&'static str> {
         match (self.saving(), self.writable || self.draft.is_some()) {
-            (true, _) => Some("Saving…"),
-            (_, false) => Some("Read-only"),
+            (true, _) => Some(say("Saving…")),
+            (_, false) => Some(say("Read-only")),
             _ => None,
         }
     }

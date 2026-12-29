@@ -2,6 +2,7 @@
 //! file tree. Matches in closed folders count for the folder.
 use super::*;
 use crate::remote::{self, known, provided};
+use crate::workbench::locale::Hint;
 use gpui::{AsyncApp, WeakEntity};
 use std::sync::{
     Arc,
@@ -50,7 +51,7 @@ const PAUSE: Duration = Duration::from_millis(80);
 
 impl Find {
     pub fn new(w: &mut Window, cx: &mut Context<Workbench>) -> Self {
-        let input = cx.new(|cx| InputState::new(w, cx).placeholder("Type to search"));
+        let input = cx.new(|cx| InputState::new(w, cx).hint("Type to search", w, cx));
         cx.subscribe_here(&input, w, |app, _, event: &InputEvent, w, cx| match event {
             InputEvent::Change if app.explorer.find.open => app.search_names(PAUSE, cx),
             InputEvent::PressEnter { .. } => w.focus(&app.explorer.focus, cx),

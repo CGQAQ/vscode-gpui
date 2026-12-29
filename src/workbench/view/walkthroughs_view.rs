@@ -66,7 +66,7 @@ impl Workbench {
             .children(rows)
             .when(more, |s| {
                 let more =
-                    link("guides-more", "More…", cx).on_click(cx.listener(|app, _, _, cx| {
+                    link("guides-more", say("More…"), cx).on_click(cx.listener(|app, _, _, cx| {
                         app.guides.all = true;
                         cx.notify();
                     }));
@@ -133,7 +133,7 @@ impl Workbench {
                 .child(say(text))
         };
         let news = self.guides.news(guide).map(|news| news.label());
-        let recommended = guide.featured.then_some("Recommended");
+        let recommended = guide.featured.then_some(say("Recommended"));
         let text = first_line(&guide.description);
         let title = say(&guide.title).to_owned();
         let spoken = roles::words(
@@ -245,7 +245,7 @@ impl Workbench {
         let steps: Vec<_> = guide.shown(self.has_folder()).collect();
         let chosen = steps.iter().find(|step| step.id == page.selected).copied();
         let shown = format!("‹ {}", say("Welcome"));
-        let back = link_as("guide-back", "Welcome", shown, cx)
+        let back = link_as("guide-back", say("Welcome"), shown, cx)
             .on_click(cx.listener(|app, _, w, cx| app.show_guides(w, cx)));
         let mut left = col()
             .gap(px(10.))
@@ -271,12 +271,12 @@ impl Workbench {
             let chosen = step.id == page.selected;
             left = left.child(self.guide_step(ix, step, chosen, cx));
         }
-        let finish = link("guide-finish", "Mark Done", cx)
+        let finish = link("guide-finish", say("Mark Done"), cx)
             .on_click(cx.listener(|app, _, w, cx| app.finish_guide(w, cx)));
         let next = self.next_guide().map(|guide| {
             let id = guide.id.clone();
             let shown = format!("{} ›", say("Next Section"));
-            let next = link_as("guide-next", "Next Section", shown, cx)
+            let next = link_as("guide-next", say("Next Section"), shown, cx)
                 .on_click(cx.listener(move |app, _, w, cx| app.show_guide(&id, w, cx)));
             self.reachable("guide-next", next, cx)
         });
@@ -339,7 +339,7 @@ impl Workbench {
                 let text = if done {
                     "Mark as Not Done"
                 } else {
-                    "Mark as Done"
+                    say("Mark as Done")
                 };
                 Tooltip::new(text).build(w, cx)
             })

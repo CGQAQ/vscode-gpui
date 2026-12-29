@@ -1,6 +1,7 @@
 //! What a cell shows beside the editor of its text: small buttons, formatted
 //! Markdown, and lines in place of parts that are collapsed or folded.
 use super::*;
+use crate::workbench::locale::say;
 use crate::workbench::locale::{NativeMenu, Tooltip};
 use crate::workbench::view::roles::{self, Spoken as _};
 use crate::workbench::view::{icon, tool_button};
@@ -308,10 +309,9 @@ pub(super) fn markdown(
 ) -> Div {
     let colors = crate::theme::palette(cx);
     if cell.sent.trim().is_empty() {
-        return div()
-            .italic()
-            .text_color(rgb(colors.dim))
-            .child("Empty markdown cell, double-click or press enter to edit.");
+        return div().italic().text_color(rgb(colors.dim)).child(say(
+            "Empty markdown cell, double-click or press enter to edit.",
+        ));
     }
     let state = &cell.formatted_text(cx);
     formatted(state, &cell.pictures, &cell.formulas, find, cx)
@@ -475,7 +475,7 @@ pub(super) fn collapsed_output(
     cx: &mut Context<Workbench>,
 ) -> Stateful<Div> {
     let command = "notebook.cell.expandCellOutput";
-    let text = "Outputs are collapsed".into();
+    let text = say("Outputs are collapsed").into();
     placeholder(("no-output", handle), text, command, handle, keys, cx)
 }
 
@@ -486,9 +486,9 @@ pub(super) fn folded(
     cx: &mut Context<Workbench>,
 ) -> Stateful<Div> {
     let text = if count == 1 {
-        "1 cell hidden".into()
+        say("1 cell hidden").into()
     } else {
-        format!("{count} cells hidden").into()
+        translated(format!("{count} cells hidden"))
     };
     let command = "notebook.unfold";
     placeholder(("folded", handle), text, command, handle, keys, cx)

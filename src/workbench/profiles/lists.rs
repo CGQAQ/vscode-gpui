@@ -1,5 +1,6 @@
 //! The lists that ask for a profile.
 use super::*;
+use crate::workbench::locale::say;
 use std::collections::BTreeSet;
 
 /// What happens to the chosen profiles.
@@ -81,7 +82,11 @@ impl Menu {
     pub fn choices(&self, mut add: impl FnMut(usize, &str, &str)) {
         for (ix, held) in self.items.iter().enumerate() {
             let here = self.current == Some(ix) && self.checked().is_some();
-            add(ix, &held.profile.name, if here { "Current" } else { "" });
+            add(
+                ix,
+                &held.profile.name,
+                if here { say("Current") } else { "" },
+            );
         }
     }
 

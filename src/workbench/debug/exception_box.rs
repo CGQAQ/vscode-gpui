@@ -40,8 +40,8 @@ pub(in crate::workbench) type Rows = Rc<RefCell<HashMap<EntityId, usize>>>;
 
 fn title(info: &host::debug::ExceptionInfo) -> String {
     match &info.exception_id {
-        Some(id) => format!("Exception has occurred: {id}"),
-        None => "Exception has occurred.".into(),
+        Some(id) => phrase(&format!("Exception has occurred: {id}")).into_owned(),
+        None => say("Exception has occurred.").into(),
     }
 }
 

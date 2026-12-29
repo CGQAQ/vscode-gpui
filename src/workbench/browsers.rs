@@ -5,6 +5,7 @@ use crate::webview::{
     Ask, Browser, DomQuery, Failure, Files, News, PATIENCE, Phase, Reporter, Start, Trust,
     browser_url, dom_reply, now, page_origin,
 };
+use crate::workbench::locale::Hint;
 use anyhow::{Context as _, Result, ensure};
 use gpui::{App, FutureExt};
 use host::BrowserAction;
@@ -463,7 +464,7 @@ impl Workbench {
     ) -> Box<Page> {
         let hint = self.address_hint();
         let address = cx.new(|cx| {
-            let mut field = InputState::new(w, cx).placeholder(hint);
+            let mut field = InputState::new(w, cx).hint(hint, w, cx);
             field.set_readonly(file.is_some(), cx);
             field
         });

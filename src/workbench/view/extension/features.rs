@@ -42,13 +42,16 @@ impl Workbench {
         let state = runtime.map(|own| own.status.clone());
         let state = state.or_else(|| self.disabled_reason(id));
         let mut rows = vec![(
-            "Status",
+            say("Status"),
             state.unwrap_or_else(|| "Not yet activated".to_owned()),
         )];
         if let Some(own) = runtime {
             let event = own.event.clone().filter(|event| !event.is_empty());
             rows.extend(event.map(|event| ("Activated by", event)));
-            rows.extend(own.total.map(|ms| ("Activation time", format!("{ms} ms"))));
+            rows.extend(
+                own.total
+                    .map(|ms| (say("Activation time"), format!("{ms} ms"))),
+            );
             rows.push(("Uncaught errors", own.errors.to_string()));
         }
         let row = |(name, value): (&str, String)| vec![name.to_owned(), value];
@@ -180,7 +183,7 @@ impl Workbench {
             .overflow_y_scroll()
             .children(labels.collect::<Vec<_>>());
         let titles = heads.iter().map(|head| {
-            let title = div().flex_1().min_w_0().child(*head);
+            let title = div().flex_1().min_w_0().child(say(head));
             column(heads, head).child(title)
         });
         let table = gpui::list(

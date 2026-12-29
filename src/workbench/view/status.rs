@@ -251,7 +251,7 @@ impl Workbench {
             let item = row()
                 .gap(px(4.))
                 .child(glyph("shield", trust_view::shield(), 14.))
-                .child("Restricted Mode");
+                .child(say("Restricted Mode"));
             let press = run(|app, w, cx| app.manage_trust(w, cx));
             status = status.child(
                 items
@@ -323,7 +323,7 @@ impl Workbench {
         if self.terminals.records() {
             let spinner = self.status_spinner(colors.status_text);
             let item = row().gap(px(4.)).child(spinner);
-            status = status.child(item.child("Recording terminal session..."));
+            status = status.child(item.child(say("Recording terminal session...")));
         }
         status = self.scm_status_bar(status, &items, cx);
         status = self.problem_status(status, &items, cx);
@@ -537,7 +537,7 @@ impl Workbench {
             push(
                 102.,
                 "scroll-lock",
-                div().child("Scrolling Locked"),
+                div().child(say("Scrolling Locked")),
                 "Scrolling Locked",
                 "Lock Scrolling Enabled",
                 scroll_lock::TOGGLE,
@@ -548,7 +548,7 @@ impl Workbench {
             push(
                 100.6,
                 "status.editor.screenReaderMode",
-                div().child("Screen Reader Optimized"),
+                div().child(say("Screen Reader Optimized")),
                 "Screen Reader Optimized",
                 "Screen Reader Mode",
                 signals::ASK_READER,
@@ -559,7 +559,7 @@ impl Workbench {
             push(
                 100.7,
                 "tab-focus-mode",
-                div().child("Tab Moves Focus"),
+                div().child(say("Tab Moves Focus")),
                 "Tab Moves Focus",
                 "Let Tab Type Again",
                 tab_focus::TOGGLE,
@@ -577,6 +577,7 @@ impl Workbench {
             push(100.5, "cursor", div().child(place), &text, tip, "line", cx);
         }
         if let Some(indent) = self.cell_indentation() {
+            let indent = phrase(&indent).into_owned();
             push(
                 100.4,
                 "notebook-indentation",
@@ -603,12 +604,13 @@ impl Workbench {
             } else {
                 format!("Tab Size: {}", tab.tab_size)
             };
+            let indent = phrase(&indent).into_owned();
             let columns = self.tabs.get(self.active).and_then(Tab::editor);
             if columns.is_some_and(|editor| self.selects_columns(editor)) {
                 push(
                     100.8,
                     "column-selection-mode",
-                    div().child("Column Selection"),
+                    div().child(say("Column Selection")),
                     "Column Selection",
                     "Disable Column Selection Mode",
                     selecting::COLUMNS,
@@ -633,7 +635,7 @@ impl Workbench {
                 push(
                     100.45,
                     "editor-input-mode",
-                    div().child("OVR"),
+                    div().child(say("OVR")),
                     "Overtype",
                     "Enable Insert Mode",
                     typing::OVERTYPE,

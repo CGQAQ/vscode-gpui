@@ -1,6 +1,7 @@
 //! Profile-only Keyboard Shortcuts editor. Keystrokes are intercepted only
 //! while its list/recorder owns focus. A separate review step owns all writes.
 use super::*;
+use crate::workbench::locale::Hint;
 use crate::workbench::page_searches::Field;
 use anyhow::{Context as _, Result, ensure};
 use filter::Filter;
@@ -99,7 +100,7 @@ pub(in crate::workbench) struct Page {
 
 impl Page {
     fn new(window: &mut Window, cx: &mut Context<Workbench>) -> Self {
-        let query = cx.new(|cx| InputState::new(window, cx).placeholder(HINT));
+        let query = cx.new(|cx| InputState::new(window, cx).hint(HINT, window, cx));
         let focus = cx.focus_handle().tab_stop(true);
         let field = query.focus_handle(cx);
         let subscriptions = vec![

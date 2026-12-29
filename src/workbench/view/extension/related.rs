@@ -24,11 +24,11 @@ impl Workbench {
             let local = info.is_some() || self.is_installed(&id);
             let available = local || !self.disable_extensions;
             let label = if self.disabled_reason(&id).is_some() {
-                "Disabled"
+                say("Disabled")
             } else if self.is_anywhere(&id) {
-                "Installed"
+                say("Installed")
             } else if self.is_builtin(&id) {
-                "Built-in"
+                say("Built-in")
             } else if local {
                 "Loaded for Session"
             } else if available {

@@ -165,14 +165,14 @@ impl Workbench {
         let status = if state.more() {
             status
                 .named(Role::Link, "Load more")
-                .child("Load more")
+                .child(say("Load more"))
                 .text_color(rgb(colors.link))
                 .cursor_pointer()
                 .hover(|s| s.hovered(colors))
                 .on_click(cx.listener(|app, _, _, cx| app.refresh_timeline(true, cx)))
                 .map(|s| self.whole_line("timeline-more".into(), s, cx))
         } else if searched {
-            status.child("Loading...")
+            status.child(say("Loading..."))
         } else {
             let text = div().flex_1().min_w_0().whitespace_normal();
             status

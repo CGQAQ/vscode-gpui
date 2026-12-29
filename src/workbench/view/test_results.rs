@@ -512,10 +512,13 @@ impl Workbench {
         let mut past = false;
         let open = self.coverage.is_open();
         let (label, description) = match row.kind {
-            Kind::Coverage if open => ("Close Test Coverage".to_owned(), String::new()),
-            Kind::Coverage => ("View Test Coverage".to_owned(), String::new()),
-            Kind::Older(1) => ("1 older result".to_owned(), String::new()),
-            Kind::Older(count) => (format!("{count} older results"), String::new()),
+            Kind::Coverage if open => (say("Close Test Coverage").to_owned(), String::new()),
+            Kind::Coverage => (say("View Test Coverage").to_owned(), String::new()),
+            Kind::Older(1) => (say("1 older result").to_owned(), String::new()),
+            Kind::Older(count) => {
+                let text = format!("{count} older results");
+                (phrase(&text).into_owned(), String::new())
+            }
             Kind::Run(run) => {
                 past = true;
                 state = Some(worst(&results.runs[run]));
@@ -762,7 +765,7 @@ impl Workbench {
                 failure.title.0.clone(),
                 test.map(|test| test.label.clone()).unwrap_or_default(),
             ),
-            None => ("Test Output".to_owned(), String::new()),
+            None => (say("Test Output").to_owned(), String::new()),
         };
         let edge = theme::named_color(cx, "testing.peekBorder", colors.editor)
             .or_else(|| theme::named_color(cx, "editorError.foreground", colors.editor))

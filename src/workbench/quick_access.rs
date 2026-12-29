@@ -512,11 +512,12 @@ impl Workbench {
                 "" => "…",
                 text => text,
             };
-            let (named, titled) = (query.marks(label), query.marks(prefix.title));
+            let title = say(prefix.title);
+            let (named, titled) = (query.marks(label), query.marks(title));
             if named.is_none() && titled.is_none() {
                 continue;
             }
-            list.add(Row::Prefix(prefix.text), label, prefix.title);
+            list.add(Row::Prefix(prefix.text), label, title);
             let entry = COMMANDS.iter().find(|entry| entry.0 == prefix.command);
             let keys = entry.map(|(id, _, key)| self.palette_shortcut(id, key, cx));
             let choice = list.last();

@@ -1,6 +1,8 @@
 //! Report Issue: a form that collects what helps to find a problem. Nothing
 //! leaves this computer before the user copies the text or opens the page.
 use super::*;
+use crate::workbench::locale::Hint;
+use crate::workbench::locale::say;
 use crate::{
     processes::{self, Before},
     registry::details::https_link,
@@ -360,8 +362,8 @@ impl Form {
             true => "Leave empty to generate a title from the description",
             false => "Please enter a title.",
         };
-        let title = cx.new(|cx| InputState::new(w, cx).placeholder(hint));
-        let words = cx.new(|cx| TextareaState::new(w, cx));
+        let title = cx.new(|cx| InputState::new(w, cx).hint(hint, w, cx));
+        let words = cx.new(|cx| TextareaState::new(w, cx).hint("", w, cx));
         // The text below shows each change.
         cx.observe(&title, |_, _, cx| cx.notify()).detach();
         cx.observe(&words, |_, _, cx| cx.notify()).detach();
@@ -466,10 +468,10 @@ impl Form {
         let title = self.title.read(cx).value();
         let words = self.words.read(cx).value();
         [
-            (title.trim().is_empty() && !self.simple).then_some("A title is required."),
+            (title.trim().is_empty() && !self.simple).then_some(say("A title is required.")),
             match words.trim().chars().count() {
-                0 => Some("A description is required."),
-                1..10 => Some("Please provide a longer description."),
+                0 => Some(say("A description is required.")),
+                1..10 => Some(say("Please provide a longer description.")),
                 _ => None,
             },
         ]
@@ -788,7 +790,7 @@ impl Workbench {
         if let Some(form) = &self.developer.report {
             let hint = form.hint();
             form.words
-                .update(cx, |input, cx| input.set_placeholder(hint, w, cx));
+                .update(cx, |input, cx| input.change_hint(hint, w, cx));
         }
     }
 

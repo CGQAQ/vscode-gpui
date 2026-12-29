@@ -5,7 +5,7 @@ use crate::{
     document,
     theme::Marks as _,
     workbench::{
-        locale::NativeMenu,
+        locale::{NativeMenu, say},
         parts::{ByKey, holds_presses},
         source_control::{
             staging::{Act, acts_on},
@@ -471,7 +471,7 @@ impl Workbench {
                         .items_center()
                         .justify_center()
                         .text_color(rgb(colors.dim))
-                        .child("No Changed Files"),
+                        .child(say("No Changed Files")),
                 )
             })
             .vertical_scrollbar(&Bar(track.clone()))
@@ -737,7 +737,7 @@ impl Workbench {
             let height = file.body_height();
             let body = body.h(px(height)).overflow_hidden();
             return match &file.body {
-                Body::Unknown => body.child(note("Loading...".into())),
+                Body::Unknown => body.child(note(say("Loading...").into())),
                 Body::Failed(why) => body.child(note(why.clone())),
                 Body::Binary => body.child(self.binary_change(page, file, cx)),
                 Body::Text(diff) if diff.state.viewer_height().is_some() => {
@@ -935,7 +935,7 @@ impl Workbench {
             .justify_center()
             .gap(px(8.))
             .text_color(rgb(colors.dim))
-            .child("Binary file changed")
+            .child(say("Binary file changed"))
             .when(opens, |s| {
                 let open = super::super::row()
                     .id(("many-pair", id as usize))
@@ -946,7 +946,7 @@ impl Workbench {
                     .cursor_pointer()
                     .filled(colors)
                     .hover(move |s| s.bg(rgb(colors.button_hover)))
-                    .child("Open Diff")
+                    .child(say("Open Diff"))
                     .on_click(cx.listener(move |app, _, w, cx| {
                         app.open_change_diff(page, id, w, cx);
                     }));

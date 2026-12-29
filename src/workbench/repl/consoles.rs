@@ -2,6 +2,7 @@
 //! the transcript. Keep both identities so that focus and output are
 //! independent and a background adapter cannot steal the input field.
 use super::*;
+use crate::workbench::locale::say;
 use host::debug::{Session, Variable};
 use std::cell::RefCell;
 use transcript::Transcript;
@@ -64,7 +65,7 @@ impl Consoles {
                     ""
                 };
                 let state = if item.live {
-                    "Live".to_owned()
+                    say("Live").to_owned()
                 } else {
                     let index = self
                         .ended

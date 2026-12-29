@@ -67,7 +67,7 @@ impl Workbench {
             let name = say(column.title());
             let text = format!("Please enter a width in percentage for the '{name}' column.");
             let mut field = quick_input::State::new(host::PickOptions {
-                prompt: Some(text),
+                prompt: Some(phrase(&text).into_owned()),
                 ..Default::default()
             });
             field.check = Some(Box::new(check));

@@ -1,4 +1,5 @@
 use super::*;
+use crate::workbench::locale::say;
 use std::collections::BTreeSet;
 
 pub(super) enum Picker {
@@ -514,7 +515,7 @@ impl Workbench {
                     0,
                     crate::installed::profiles::DEFAULT,
                     if active.is_none() {
-                        "Current"
+                        say("Current")
                     } else {
                         "Original installations"
                     },
@@ -585,15 +586,15 @@ impl Workbench {
                 }
             }
             Picker::ActiveRepository(repos) => {
-                let auto = "The active repository is updated based on active editor";
-                add(0, "Auto", auto);
+                let auto = say("The active repository is updated based on active editor");
+                add(0, say("Auto"), auto);
                 for (ix, repo) in repos.iter().enumerate() {
                     add(ix + 1, &repo.name, &repo.title());
                 }
             }
             Picker::GraphRepository(repos) => {
                 let auto = "Show the source control graph for the active repository";
-                add(0, "Auto", auto);
+                add(0, say("Auto"), auto);
                 for (ix, repo) in repos.iter().enumerate() {
                     let root = repo.root.as_deref().unwrap_or(Path::new(""));
                     add(ix + 1, &repo.name, &workspace::full_label(root));
@@ -694,7 +695,7 @@ impl Workbench {
             Picker::Coverage(menu) => menu.choices(add),
             Picker::CoverageOrder => {
                 for (index, (_, name, detail)) in coverage::Order::ALL.iter().enumerate() {
-                    add(index, name, detail);
+                    add(index, say(name), say(detail));
                 }
             }
             Picker::DebugConsoles(items) => {

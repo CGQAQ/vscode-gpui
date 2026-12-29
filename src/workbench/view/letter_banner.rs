@@ -67,7 +67,7 @@ fn bar(
                 div()
                     .min_w_0()
                     .truncate()
-                    .child(gpui::text!(crowd.message())),
+                    .child(gpui::text!(say(crowd.message()))),
             )
             .child(by_key("link", link))
             .child(spacer())

@@ -1,5 +1,6 @@
 //! Which branches and tags the graph starts from, and the list to choose them.
 use super::*;
+use crate::workbench::locale::say;
 use repository::graph::Kind;
 
 /// Belongs to one repository.
@@ -37,8 +38,8 @@ impl Filter {
 
     pub fn label(&self, refs: &Refs) -> String {
         match self {
-            Self::Auto => "Auto".into(),
-            Self::All => "All".into(),
+            Self::Auto => say("Auto").into(),
+            Self::All => say("All").into(),
             Self::Names(names) => match &names[..] {
                 [id] => refs
                     .find(id)
@@ -50,7 +51,7 @@ impl Filter {
 
     pub fn tip(&self, refs: &Refs) -> String {
         if *self == Self::All {
-            return "All history item references".into();
+            return say("All history item references").into();
         }
         let names = self.names(refs).into_iter().map(|name| name.name);
         names.collect::<Vec<_>>().join(", ")
@@ -97,14 +98,14 @@ impl Menu {
         let mut rows = vec![
             (
                 ALL,
-                "All".into(),
-                "All history item references".into(),
+                say("All").into(),
+                say("All history item references").into(),
                 None,
             ),
             (
                 AUTO,
-                "Auto".into(),
-                "Current history item reference(s)".into(),
+                say("Auto").into(),
+                say("Current history item reference(s)").into(),
                 None,
             ),
         ];

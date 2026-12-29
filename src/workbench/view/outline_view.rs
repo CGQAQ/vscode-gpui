@@ -143,7 +143,9 @@ impl Workbench {
         let state = &self.outline;
         let file = state.file().map(name).unwrap_or_default();
         let message = match state.status {
-            Status::Nothing => Some("The active editor cannot provide outline information.".into()),
+            Status::Nothing => {
+                Some(say("The active editor cannot provide outline information.").into())
+            }
             Status::Loading(true) => Some(format!("Loading document symbols for “{file}”…")),
             Status::Loading(false) => Some(String::new()),
             Status::Ready

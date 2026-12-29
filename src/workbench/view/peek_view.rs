@@ -155,7 +155,7 @@ impl Workbench {
                     .justify_center()
                     .track_focus(&peek.focus)
                     .bg(rgb(result_background(cx)))
-                    .child("No results"),
+                    .child(say("No results")),
             )
         } else {
             row()
@@ -358,7 +358,7 @@ impl Workbench {
                 row()
                     .size_full()
                     .justify_center()
-                    .child("no preview available"),
+                    .child(say("no preview available")),
             );
         };
         let path = Some(preview.path.as_path());

@@ -1,6 +1,7 @@
 //! What the chosen result says: text with colours, Markdown or a comparison.
 use super::*;
 use crate::terminal::{Terminal, TerminalEvent};
+use crate::workbench::locale::say;
 use diff::{DiffEditor, Prepared};
 use gpui::{App, ScrollHandle, Subscription};
 
@@ -303,7 +304,7 @@ impl Workbench {
             Some(Body::Notice(if subject.test.is_some() {
                 "The test case did not report any output."
             } else {
-                "The test run did not record any output."
+                say("The test run did not record any output.")
             }))
         } else {
             self.result_screen(window, cx).map(Body::Output)
@@ -399,7 +400,7 @@ pub(super) fn compare(subject: &Subject, expected: String, actual: String) -> Di
     let [old, new] = compared(subject);
     let prepared = Prepared::new(expected, actual);
     let mut editor = DiffEditor::new("Expected ↔ Actual".into(), old, new, prepared);
-    editor.merge_labels = Some(("Expected".into(), "Actual".into()));
+    editor.merge_labels = Some((say("Expected").into(), say("Actual").into()));
     editor
 }
 

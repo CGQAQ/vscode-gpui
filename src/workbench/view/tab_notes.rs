@@ -53,7 +53,7 @@ impl Workbench {
             return doc.description.clone().map(|text| [text.clone(), text]);
         }
         let Some(folder) = tab.named_file().and_then(Path::parent) else {
-            let title = tab.title().to_owned();
+            let title = self.own_title(tab);
             return (title != self.tab_name(ix)).then(|| [title.clone(), title]);
         };
         let label = self.workspace.project.label(folder);

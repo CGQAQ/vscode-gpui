@@ -162,7 +162,7 @@ impl Workbench {
                 ));
             }
         } else if state.searching {
-            messages.push(Message::new("Searching…"));
+            messages.push(Message::new(say("Searching…")));
         } else if self.found.asked.is_some() && !self.found.everything_dismissed() {
             let include = state.include.read(cx).value();
             let exclude = state.exclude.read(cx).value();
@@ -170,8 +170,8 @@ impl Workbench {
             let filtered = !include.trim().is_empty() || !exclude.trim().is_empty();
             let message = Message::new(text);
             messages.push(match filtered || state.only_open {
-                true => message.link("Search again in all files", Link::Everywhere),
-                false => message.link("Open Settings", Link::Settings),
+                true => message.link(say("Search again in all files"), Link::Everywhere),
+                false => message.link(say("Open Settings"), Link::Settings),
             });
         }
         if let Some(note) = state.note.as_ref().filter(|_| !term.is_empty()) {

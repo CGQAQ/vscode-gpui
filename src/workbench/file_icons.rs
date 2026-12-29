@@ -1,6 +1,7 @@
 //! Native file and product icon themes from the host’s extracted extensions.
 //! Discover themes and decode selected artwork off the UI thread.
 use super::*;
+use crate::workbench::locale::say;
 use gpui::{AnyElement, App, Div, Image, img, px};
 use resvg::{tiny_skia, usvg};
 use std::{fs, io::Read, sync::Arc};
@@ -142,7 +143,7 @@ impl Workbench {
                 Entry {
                     id: None,
                     label: "None".into(),
-                    detail: "Disable File Icons".into(),
+                    detail: say("Disable File Icons").into(),
                 },
                 Entry {
                     id: Some(SIMPLE.into()),

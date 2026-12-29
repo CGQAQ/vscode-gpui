@@ -53,7 +53,7 @@ impl Workbench {
         if count == 0 {
             let text = match &state.message {
                 Some(message) => format!("Disassembly not available. {message}"),
-                None => "Disassembly not available.".into(),
+                None => say("Disassembly not available.").into(),
             };
             return view.child(
                 div()

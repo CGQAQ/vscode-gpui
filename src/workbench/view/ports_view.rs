@@ -74,10 +74,10 @@ impl Workbench {
                 .h(px(ROW))
                 .pl(px(40.))
                 .pr(px(8.))
-                .child(head("Port"))
-                .child(head("Forwarded Address"))
-                .when(far, |s| s.child(head("Running Process").flex_grow(2.)))
-                .child(head("Origin")),
+                .child(head(say("Port")))
+                .child(head(say("Forwarded Address")))
+                .when(far, |s| s.child(head(say("Running Process")).flex_grow(2.)))
+                .child(head(say("Origin"))),
         )
         .child(
             uniform_list(

@@ -1,6 +1,7 @@
 //! The workspace owns the watch list. Only the current paused frame owns the
 //! evaluated values, expandable references and permission to assign a value.
 use super::*;
+use crate::workbench::locale::say;
 
 pub(in crate::workbench) enum DebugInput {
     Watch(Option<String>),
@@ -44,7 +45,7 @@ impl Variable {
     pub(super) fn pending(name: String) -> Self {
         Self {
             name,
-            value: "Not available".into(),
+            value: say("Not available").into(),
             ..Default::default()
         }
     }

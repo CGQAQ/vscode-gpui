@@ -83,7 +83,7 @@ fn secondary_button(id: &'static str, text: &'static str, cx: &App) -> Stateful<
         .rounded(px(2.))
         .hover(move |s| s.bg(hover))
         .cursor_pointer()
-        .child(text)
+        .child(say(text))
 }
 
 impl Workbench {

@@ -66,7 +66,7 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let side = self.debug_side();
-        let item = heading(cards::heading(title), collapsed, side, cx)
+        let item = heading(cards::heading(say(title)), collapsed, side, cx)
             .id(("debug-section", index))
             .named(Role::Button, title.to_owned())
             .aria_expanded(!collapsed)
@@ -177,7 +177,7 @@ fn state_label(state: &str, paused: bool, cx: &gpui::App) -> Div {
         false => "state",
     };
     let name = |part| format!("debugView.{kind}Label{part}");
-    let label = div().min_w_0().truncate().child(state.to_owned());
+    let label = div().min_w_0().truncate().child(phrase(state).into_owned());
     if !paused {
         return label.text_color(rgb(colors.dim));
     }
@@ -254,7 +254,7 @@ impl Workbench {
             "{} (#{}): {}",
             thread.name,
             id,
-            thread.reason.as_deref().unwrap_or("Running")
+            thread.reason.as_deref().unwrap_or(say("Running"))
         );
         let spot = MenuSpot::new(STACK, thread.menu, json!({"session":session, "thread":id}));
         let target = Target {
@@ -274,7 +274,7 @@ impl Workbench {
             .role(Role::TreeItem)
             .says(roles::words([
                 &*thread.name,
-                thread.reason.as_deref().unwrap_or("Running"),
+                thread.reason.as_deref().unwrap_or(say("Running")),
             ]))
             .follows(is_chosen, self)
             .relative()
@@ -344,7 +344,7 @@ impl Workbench {
                     .text_size(px(11.))
                     .group_hover("debug-thread", |s| s.invisible())
                     .child(state_label(
-                        thread.reason.as_deref().unwrap_or("Running"),
+                        thread.reason.as_deref().unwrap_or(say("Running")),
                         thread.paused,
                         cx,
                     )),
@@ -714,11 +714,11 @@ impl Workbench {
         if self.debug.status != Status::Idle {
             let paused = self.debug.status == Status::Paused;
             let state = if paused {
-                self.debug.words.as_deref().unwrap_or("Paused")
+                self.debug.words.as_deref().unwrap_or(say("Paused"))
             } else if self.debug.status == Status::Starting {
-                "Starting…"
+                say("Starting…")
             } else {
-                "Running"
+                say("Running")
             };
             list = list
                 .child(
@@ -787,10 +787,10 @@ impl Workbench {
                     .copied()
                     .unwrap_or_else(|| line.members.last().unwrap());
                 let state = match session.status {
-                    Status::Starting => "Starting…",
-                    Status::Running => "Running",
-                    Status::Paused => session.reason.as_deref().unwrap_or("Paused"),
-                    Status::Idle => "Stopped",
+                    Status::Starting => say("Starting…"),
+                    Status::Running => say("Running"),
+                    Status::Paused => session.reason.as_deref().unwrap_or(say("Paused")),
+                    Status::Idle => say("Stopped"),
                 };
                 let paused = session.status == Status::Paused;
                 let id = session.id.clone();
@@ -1020,7 +1020,7 @@ impl Workbench {
         let summary = point
             .message
             .clone()
-            .or_else(|| failed.then(|| "Unverified Exception Breakpoint".to_owned()))
+            .or_else(|| failed.then(|| say("Unverified Exception Breakpoint").to_owned()))
             .or_else(|| point.condition.clone());
         let help = match &summary {
             Some(detail) => format!("{help}\n{detail}"),

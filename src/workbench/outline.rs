@@ -1,6 +1,7 @@
 //! The Outline view in Explorer: the symbols of the active editor as a tree.
 pub(super) mod model;
 use super::*;
+use crate::workbench::locale::Hint;
 use diff::sides::subject;
 use explorer::sections::Section;
 use model::{Row, Sort, Tree, View};
@@ -177,7 +178,7 @@ pub(super) struct Outline {
 
 impl Outline {
     pub fn new(w: &mut Window, cx: &mut Context<Workbench>) -> Self {
-        let input = cx.new(|cx| InputState::new(w, cx).placeholder("Type to search"));
+        let input = cx.new(|cx| InputState::new(w, cx).hint("Type to search", w, cx));
         cx.subscribe_here(&input, w, |app, _, event: &InputEvent, w, cx| match event {
             InputEvent::Change => {
                 app.outline.stale = true;

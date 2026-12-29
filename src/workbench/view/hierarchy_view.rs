@@ -82,7 +82,7 @@ impl Workbench {
         );
         if page.items.is_empty() {
             let message = if page.loading {
-                "Loading…"
+                say("Loading…")
             } else {
                 match (page.calls, page.reverse) {
                     (true, false) => "No incoming calls",

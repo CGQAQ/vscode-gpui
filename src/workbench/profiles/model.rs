@@ -2,6 +2,7 @@
 //! changes the same file.
 use super::recent::Entry;
 use crate::profile_lock::ProfileLock;
+use crate::workbench::locale::{phrase, say};
 use anyhow::{Context as _, Result, ensure};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -40,11 +41,11 @@ impl Part {
 
     pub fn title(self) -> &'static str {
         match self {
-            Self::Settings => "Settings",
-            Self::Keys => "Keyboard Shortcuts",
-            Self::Snippets => "Snippets",
-            Self::Tasks => "Tasks",
-            Self::Extensions => "Extensions",
+            Self::Settings => say("Settings"),
+            Self::Keys => say("Keyboard Shortcuts"),
+            Self::Snippets => say("Snippets"),
+            Self::Tasks => say("Tasks"),
+            Self::Extensions => say("Extensions"),
         }
     }
 
@@ -226,10 +227,10 @@ impl Registry {
         let name = name.trim();
         let taken = |p: &Profile| p.name == name && Some(p.id.as_str()) != own;
         if name.is_empty() {
-            return Some("Profile name is required and must be a non-empty value.".into());
+            return Some(say("Profile name is required and must be a non-empty value.").into());
         }
         if self.all().iter().any(taken) {
-            return Some(format!("Profile with name {name} already exists."));
+            return Some(phrase(&format!("Profile with name {name} already exists.")).into_owned());
         }
         shared
             .everything()

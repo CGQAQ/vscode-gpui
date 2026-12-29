@@ -135,7 +135,7 @@ pub(super) struct Own {
 
 /// The buttons that fit, and how wide they are together.
 fn fitting(mut buttons: Vec<Own>, labels: Labels, room: f32) -> (Vec<Own>, f32) {
-    let wide = |button: &Own| button.label.len() as f32 * 7. + 14. + BARE;
+    let wide = |button: &Own| say(button.label).chars().count() as f32 * 7. + 14. + BARE;
     let widths: Vec<_> = buttons.iter().map(|own| (wide(own), BARE)).collect();
     let names = labels.count(&widths, room);
     for own in &mut buttons[..names] {
@@ -232,7 +232,7 @@ pub(super) fn button(own: Own, cx: &mut Context<Workbench>) -> Stateful<Div> {
     let button = tool_button(own.command, title, cx)
         .child(picture)
         .when(own.named, |button| {
-            button.w_auto().px(px(5.)).gap(px(4.)).child(own.label)
+            button.w_auto().px(px(5.)).gap(px(4.)).child(say(own.label))
         });
     match own.enabled {
         true => parts::runs(button, own.command, None, cx),

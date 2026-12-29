@@ -20,7 +20,7 @@ fn tooltip([errors, warnings, infos]: [usize; 3]) -> String {
         .map(|(name, count)| format!("{name}: {count}"))
         .collect();
     match parts.is_empty() {
-        true => "No Problems".to_owned(),
+        true => say("No Problems").to_owned(),
         false => parts.join(", "),
     }
 }

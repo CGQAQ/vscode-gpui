@@ -76,7 +76,7 @@ impl Menu {
 
     pub fn choices(&self, mut add: impl FnMut(usize, &str, &str)) {
         for (index, (_, name, detail)) in MODES.iter().enumerate() {
-            add(index, name, detail);
+            add(index, say(name), say(detail));
         }
     }
 

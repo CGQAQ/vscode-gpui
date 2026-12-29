@@ -111,7 +111,7 @@ pub(super) fn section_view(
             tool_button("debug-copy-exception", "Copy Exception Details", cx)
                 .w(px(38.))
                 .h(px(19.))
-                .child("Copy")
+                .child(say("Copy"))
                 .on_click(move |_, _, cx| {
                     cx.stop_propagation();
                     crate::workbench::clipboard::put(

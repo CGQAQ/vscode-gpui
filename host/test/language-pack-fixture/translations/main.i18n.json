@@ -119,7 +119,8 @@
       "closeEditor": "Fermer l'éditeur"
     },
     "vs/workbench/browser/parts/editor/editorStatus": {
-      "singleSelection": "L {0}, col {1}"
+      "singleSelection": "L {0}, col {1}",
+      "spacesSize": "Espaces : {0}"
     },
     "vs/workbench/browser/parts/editor/textCodeEditor": {
       "textEditor": "Éditeur de texte"
@@ -190,6 +191,9 @@
     },
     "vs/workbench/contrib/extensions/browser/extensionsViewlet": {
       "installed": "Installé"
+    },
+    "vs/workbench/contrib/extensions/common/extensionsInput": {
+      "extensionsInputName": "Extension : {0}"
     },
     "vs/workbench/contrib/files/browser/explorerViewlet": {
       "explore": "Explorateur",
@@ -270,6 +274,9 @@
     },
     "vs/workbench/contrib/preferences/browser/preferencesRenderers": {
       "editTtile": "&&Édition"
+    },
+    "vs/workbench/contrib/preferences/browser/settingsEditor2": {
+      "SearchSettings.AriaLabel": "Rechercher dans les paramètres"
     },
     "vs/workbench/contrib/preferences/browser/settingsLayout": {
       "terminal": "&&Terminal",
