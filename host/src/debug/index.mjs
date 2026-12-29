@@ -432,7 +432,7 @@ export function createDebug({ ext, extensions, configuration, docs, computer = h
       // must never inherit the selection of a session that has since closed.
       return answer.value === available.length ? 'start' : available[answer.value]?.id;
     });
-    if (choice === 'start') return start({ ...event, startedByUser: true });
+    if (choice === 'start') return start({ ...event, browses: true, startedByUser: true });
     const chosen = choice && sessions.get(choice);
     if (!chosen) return;
     // A parent that runs no code itself stands for the child that waits.
@@ -899,8 +899,8 @@ export function createDebug({ ext, extensions, configuration, docs, computer = h
         line: (pos?.line ?? 0) + 1, column: (pos?.character ?? 0) + 1 });
     });
   }
-  const launch = (requested, noDebug, browses, written) =>
-    start({ file: activeFile(), requested, browses, written, fills: !!requested && typeof requested === 'object', startedByUser: true, options: { noDebug } });
+  const launch = (requested, noDebug, browses) =>
+    start({ file: activeFile(), requested, browses, fills: !!requested && typeof requested === 'object', startedByUser: true, options: { noDebug } });
   commands.set(startDebugging, options => launch(options?.config, options?.noDebug));
   commands.set('workbench.action.debug.run', () => launch(undefined, true));
   commands.set('workbench.action.debug.selectandstart', (_, options) => launch(undefined, options?.noDebug, true));
@@ -952,8 +952,6 @@ export function createDebug({ ext, extensions, configuration, docs, computer = h
       if (more.length) dispatch(showLaunch());
     },
     action, commands, refreshLanguages: files.refreshLanguages,
-    /** The user wrote this configuration into a shortcut, so no question comes. */
-    startWritten: ({ config, noDebug }) => launch(config, noDebug, undefined, true),
     hover: (...args) => active?.hover(...args),
     /** The user saved a file. A new configuration shows at once. */
     saved(path) {

@@ -269,11 +269,6 @@ pub(super) async fn exercise(
     wait_for!(|app: &Workbench, _: &App| app.debug.points.len() == 1);
     press(cx, "f5");
     wait_for!(|app: &Workbench, _: &App| {
-        let mut choices = app.choices.iter();
-        choices.any(|item| item.title == "Debug Counter")
-    });
-    press(cx, "enter");
-    wait_for!(|app: &Workbench, _: &App| {
         let rows = app.debug.value_rows(Pane::Variables);
         rows.iter().any(|row| row.trail == ["Locals", "count"])
     });

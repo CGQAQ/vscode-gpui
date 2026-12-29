@@ -268,11 +268,6 @@ pub(super) async fn exercise(
             .is_some_and(|doc| doc.language() == "counter")
     });
     key(cx, "f5");
-    wait_for!(|app: &Workbench, _: &App| {
-        let mut choices = app.choices.iter();
-        choices.any(|item| item.title == "Debug Counter")
-    });
-    key(cx, "enter");
     wait_for!(|app: &Workbench, _: &App| app.debug.value_rows(Pane::Variables).len() > 1);
     press(cx, (22., 203.), MouseButton::Left);
     assert_eq!(button!(597., 52.), json!([]));

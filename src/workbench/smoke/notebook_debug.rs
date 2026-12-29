@@ -337,11 +337,6 @@ pub(super) async fn exercise(
 
     // The program stops in a cell, which comes into view.
     run(cx, "notebook.execute");
-    wait_for!(|app: &Workbench, _: &App| {
-        let mut choices = app.choices.iter();
-        app.picker.is_some() && choices.any(|row| row.title.contains("Cells"))
-    });
-    press(cx, "enter");
     wait_for!(stops(1, 2));
     draw(cx, "notebook-stop");
     wait_for!(is_at(0, 1));

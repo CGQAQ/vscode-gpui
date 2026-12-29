@@ -31,7 +31,6 @@ async function fixture(t, { name = 'main.demo', text = '😀 alias owner skip wr
   };
   h.send(doc);
   action('start');
-  h.result(await h.next('pick'), 0);
   await until('state', u => u.status === 'running');
   emit('stopped', { reason: 'breakpoint', threadId: 0 });
   const { context } = await until('stack');

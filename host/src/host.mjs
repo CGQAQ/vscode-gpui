@@ -126,7 +126,7 @@ import { userTasks } from './standalone-settings.mjs';
 import { createScm } from './scm.mjs';
 import { createTesting } from './testing.mjs';
 import { testingProfileCommands } from './testing-profiles.mjs';
-import { createDebug, startDebugging } from './debug/index.mjs';
+import { createDebug } from './debug/index.mjs';
 import { askWindow } from './debug/process-tree.mjs';
 import { outputCommands, showsChannel } from './output.mjs';
 import { createUI } from './ui.mjs';
@@ -1326,7 +1326,7 @@ const events = {
   },
   customNavigation(event) { dispatch(custom.navigation(event)); },
   customAction(event) { dispatch(Promise.resolve(custom.run(event))); },
-  command({ id, args, resource, resources, resourceUri, run, written }) {
+  command({ id, args, resource, resources, resourceUri, run }) {
     // Only native actions enter the manual flow. Requests made through
     // workspace.openTunnel always carry the requesting extension's identity.
     const done = (() => {
@@ -1335,8 +1335,6 @@ const events = {
       if (speech.handles(id)) return speech.run(id);
       if (mcp.handles(id)) return mcp.run(id);
       if (id === shareCommand) return share.share(true);
-      // Only a shortcut of the user comes this way, never an extension.
-      if (written && id === startDebugging) return debug.startWritten(args[0]);
       const files = resources ? [resources.map(path => fileUri(path))] : [];
       return execute(id, resourceUri ? [URI.parse(resourceUri, true)] : resource ? [fileUri(resource), ...files] : args);
     })();

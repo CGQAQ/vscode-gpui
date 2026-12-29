@@ -27,7 +27,6 @@ async function setup(t, settings = {}) {
   }
   const values = async parent => (await until('variables', u => u.parent === parent)).items;
   action('start');
-  h.result(await h.next('pick'), 0);
   const { context } = await until('stack');
   const locals = await values(1);
   const program = async () => {

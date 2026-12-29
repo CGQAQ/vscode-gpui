@@ -48,10 +48,9 @@ test('presentation hides, groups and orders what can be started', async t => {
   });
   action('launch');
   assert.equal((await until('launch')).launch.name, 'Both');
-  action('start');
+  action('start', { browses: true });
   const picker = await h.next('pick');
-  assert.deepEqual(picker.items.map(item => item.label), ['Both', 'Other', 'First', 'Early', 'Late', 'Plain']);
-  assert.ok(picker.items.every(item => item.group === undefined));
+  assert.deepEqual(rows(picker).filter(([group]) => group === 'launch.json').map(([, label]) => label), ['Both', 'Other', 'First', 'Early', 'Late', 'Plain']);
   h.result(picker, 0);
   assert.equal((await until('launch')).launch.name, 'Both');
   const { sessions } = await until('sessions', u => u.sessions.length === 2);
@@ -69,12 +68,12 @@ test('mistakes in launch.json lose only what is around them, and names stay apar
     "compounds": [null, { "name": "None" }, { "name": "Empty", "configurations": [] },
       { "name": "Twice", "configurations": ["One (1)", "One (1)", "Twice"] }],
   `);
-  action('start');
+  action('start', { browses: true });
   const picker = await h.next('pick');
-  assert.deepEqual(picker.items.map(item => item.label), ['One', 'Two', 'One (1)', 'Odd', 'Twice']);
+  assert.deepEqual(picker.items.slice(0, 5).map(item => item.label), ['One', 'Two', 'One (1)', 'Odd', 'Twice']);
   h.result(picker, 3);
   assert.equal((await h.next('error')).text, "Missing property 'type' for the chosen launch configuration.");
-  action('start');
+  action('start', { browses: true });
   h.result(await h.next('pick'), 4);
   const { sessions } = await until('sessions', u => u.sessions.length === 2);
   assert.ok(sessions.every(session => session.name.startsWith('One (1)')));
@@ -101,10 +100,10 @@ test('the settings of the user have configurations for every folder', async t =>
   });
   action('launch', { recent: { name: 'Mine', folder: 'user' } });
   assert.deepEqual((await until('launch')).launch, { name: 'Mine', folder: 'user', type: 'threaded' });
-  action('start');
+  action('start', { browses: true });
   const picker = await h.next('pick');
-  assert.deepEqual(picker.items.map(item => item.label), ['Here', 'Mine']);
-  h.result(picker, 1);
+  assert.deepEqual(rows(picker).slice(0, 2), [['Most Recent', 'Mine'], ['launch.json', 'Here']]);
+  h.result(picker, 0);
   await isRunning();
   await h.stop();
 });
@@ -112,7 +111,6 @@ test('the settings of the user have configurations for every folder', async t =>
 test('the providers of a new type follow when another one changes the type', async t => {
   const { h, action, until, isRunning } = await setup(t, { configurations: [config('Old', { type: 'older' })] });
   action('start');
-  h.result(await h.next('pick'), 0);
   const { sessions } = await until('sessions', u => u.sessions.length === 1);
   assert.equal(sessions[0].name, 'Old, resolved');
   await isRunning();
@@ -138,16 +136,17 @@ test('the last choice is offered first, and the shown one starts without a quest
   await isRunning();
   action('stop');
   await until('state', u => u.status === 'idle');
-  action('start', {});
-  const plain = await h.next('pick');
-  assert.deepEqual([plain.items.map(item => item.label), plain.options], [['One', 'Two', 'Three'], undefined]);
-  h.result(plain, undefined, false);
-  action('launch', { recent: { name: 'Three', folder } });
-  await until('launch');
-  action('start', { wanted: { name: 'Gone', folder } });
-  const again = await h.next('pick');
-  assert.deepEqual(again.options, { active: 2 });
-  h.result(again, undefined, false);
+  // F5 starts the last one again, also when the wanted one is gone.
+  for (const [recent, wanted] of [['One', undefined], ['Three', { name: 'Gone', folder }]]) {
+    action('launch', { recent: { name: recent, folder } });
+    await until('launch');
+    action('start', { wanted });
+    assert.equal((await until('launch')).launch.name, recent);
+    const { sessions } = await until('sessions', u => u.sessions[0]?.status === 'running');
+    assert.deepEqual(sessions.map(session => session.name), [recent]);
+    action('stop');
+    await until('state', u => u.status === 'idle');
+  }
   writeFileSync(file, JSON.stringify({ configurations: [config('New')] }));
   h.send({ type: 'save', path: file });
   assert.equal((await until('launch')).launch.name, 'New');
@@ -251,7 +250,7 @@ test('scripts of all programs are listed only while someone looks', async t => {
     configurations: ['Front', 'Back'].map(name => ({ name, type: 'inline', request: 'launch', loadedSources: true, program: join(resolve('.'), 'x.js') })),
     compounds: [{ name: 'Pair', configurations: ['Front', 'Back'] }],
   }, { fixture: 'inline-debug' });
-  action('start');
+  action('start', { browses: true });
   h.result(await h.next('pick'), 2);
   const { sessions } = await until('sessions', u => u.sessions.length === 2 && u.sessions.every(s => s.status === 'running'));
   const emit = (command, args) => h.send({ type: 'command', id: 'inline.loaded', args: [command, args] });
@@ -284,7 +283,6 @@ test('scripts of all programs are listed only while someone looks', async t => {
 test('values that the debugger invalidates are read again at the same place', async t => {
   const { h, p, action, until, isRunning } = await setup(t, { configurations: [config('One', { cursor: join(resolve('.'), 'x.demo'), nested: true })] });
   action('start');
-  h.result(await h.next('pick'), 0);
   await isRunning();
   const emit = (event, body) => h.send({ type: 'command', id: 'threaded.event', args: [event, body] });
   emit('stopped', { reason: 'breakpoint', threadId: 0 });

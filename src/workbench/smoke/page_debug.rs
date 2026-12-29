@@ -93,9 +93,6 @@ pub(super) async fn exercise(
     key(cx, "f9");
     wait_for!(|app: &Workbench, _: &App| app.debug.points.len() == 1);
     key(cx, "f5");
-    // The configuration of a folder waits for a yes.
-    wait_for!(|app: &Workbench, _: &App| app.choices.iter().any(|item| item.title == "Orchard"));
-    key(cx, "enter");
     wait_for!(kind("'Boskoop'"));
     view.read_with(cx, |app, _| {
         assert_eq!(app.debug.points[0].binding.verified, Some(true));

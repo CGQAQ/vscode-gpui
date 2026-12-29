@@ -7,7 +7,6 @@ import { folderAround } from '../tasks/computer.mjs';
 import { programPaths, unresolved } from '../tasks/configuration.mjs';
 import { hostTokens } from '../tasks/inputs.mjs';
 import { isSame, platformOptions, targetOf, visible } from './choices.mjs';
-import { isServerOf, showsPage } from './pages.mjs';
 
 // DAP startDebugging reuses the requesting adapter. Apply platform overrides
 // first so they cannot silently switch the reviewed request or debugger type.
@@ -18,9 +17,6 @@ export function childConfiguration(parent, args, platform) {
   const config = platformOptions(configuration, platform);
   return { ...config, request, type: parent.type, name: config.name || parent.name };
 }
-
-/** The types of the debugger for scripts. */
-const SCRIPTS = ['node', 'pwa-node'];
 
 const inFolder = /^(workspaceFolder|workspaceRoot|cwd|workspaceFolderBasename|workspaceRootFolderName|relativeFile|relativeFileDirname)(?::(.+))?$/;
 
@@ -129,7 +125,7 @@ export function launchPicker({ workspace, computer, contributions, types, isOn, 
     return answer.ok ? found[answer.value]?.type ?? null : null;
   }
 
-  return async ({ file: key, requested, folderUri, noDebug, startedByUser, wanted, fills, written, browses, query }, token) => {
+  return async ({ file: key, requested, folderUri, noDebug, startedByUser, wanted, fills, browses, query }, token) => {
     // Its extension host says which system it has.
     if (computer.far) await activate('onDebug');
     const file = computer.fileOf(key), uri = URI.revive(folderUri);
@@ -164,13 +160,8 @@ export function launchPicker({ workspace, computer, contributions, types, isOn, 
     const shown = requested ? options.filter(item => typeof requested !== 'string' || (item.compound ?? item.config).name === requested)
       : visible(options);
     if (!shown.length && !browses && !guessed) throw new Error('Add a configuration to .vscode/launch.json for your debugger extension.');
-    // The user started this one by its name, or wrote it in a shortcut, so there is nothing to ask.
-    // The debugger of this project attaches to a program that somebody has started in its terminal,
-    // shows the page of a server that is ready, and starts the server of a page.
-    const own = showsPage(requested) || [...sessions.values()].some(({ dto }) => isServerOf(dto.configuration, requested)) ||
-      requested?.__program && requested.request === 'attach' && SCRIPTS.includes(requested.type);
-    const choice = guessed ? { config: {}, folder: active, guessed } : written || own ? shown[0] : shown.find(item => isSame(item, wanted)) ?? await choices.choose(shown, {
-      browses, query, placeholder: 'Choose a trusted configuration to start' }, token);
+    const choice = guessed ? { config: {}, folder: active, guessed }
+      : (browses ? undefined : await following(shown)) ?? await choices.choose(shown, { browses, query, placeholder: 'Type the name of a launch configuration to run.' }, token);
     if (!choice) return;
     if (startedByUser && !requested && !guessed && !choice.isDynamic) await chosen(targetOf(choice));
     const { compound } = choice;
@@ -206,8 +197,8 @@ export function launchPicker({ workspace, computer, contributions, types, isOn, 
       launches.push(launch);
     }
     // Resolve provider substitutions before comparing identities, but ask
-    // before any task or adapter in a compound can start. Extension and
-    // adapter requests already have their own explicit launch review.
+    // before any task or adapter in a compound can start. An extension or
+    // an adapter knows by itself how many programs it wants.
     if (startedByUser) {
       for (const { config, folderUri } of launches) {
         if (config.suppressMultipleSessionWarning === true) continue;
@@ -226,6 +217,15 @@ export function launchPicker({ workspace, computer, contributions, types, isOn, 
       }
     }
     return { launches, name: compound?.name, stopAll: compound?.stopAll, preLaunchTask: compound?.preLaunchTask, folderUri: choice.folder?.uri };
+
+    /** What starts without a question: the one that somebody has named, or the one in the title of Run and Debug. */
+    async function following(shown) {
+      if (requested) return shown.length === 1 ? shown[0] : undefined;
+      const next = shown.find(item => isSame(item, wanted));
+      if (next) return next;
+      const latest = await choices.latest();
+      return latest && shown.find(item => isSame(item, targetOf(latest)));
+    }
 
     async function resolveLaunch({ config, folder, inputs, isDynamic, isUser, guessed }) {
       let { type = guessed } = config;

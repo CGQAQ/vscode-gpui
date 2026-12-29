@@ -29,7 +29,7 @@ test('stdio debug adapter, launch.json, source breakpoints, stack, variables and
   const { h, path, action, until } = await setup(t);
   action('toggle', { path, line: 3 });
   assert.equal((await until('points')).points[0].line, 3);
-  action('start');
+  action('start', { browses: true });
   const picker = await h.next('pick');
   assert.equal(picker.items[0].label, 'Debug Counter');
   h.result(picker, 0);
@@ -66,7 +66,6 @@ test('Counter hovers and native inline labels show the current count on each ste
   h.send({ type: 'document', path, text: 'add 2\nadd 5\nprint\nsub 3\nprint\n', version: 1, active: true,
     dirty: false, languageId: 'counter', activePosition: { line: 0, character: 0 } });
   action('start');
-  h.result(await h.next('pick'), 0);
   for (const [line, expected] of [[0, 0], [1, 2]]) {
     if (line) action('next');
     const { context } = await until('stack');
@@ -89,7 +88,6 @@ test('Counter steps back and replays a hit-count breakpoint with restored locals
   const { h, path, action, until } = await setup(t);
   action('edit', { path, line: 3, field: 'hitCondition', value: '1' });
   action('start');
-  h.result(await h.next('pick'), 0);
   await until('threads', u => u.stepBack);
   const stopped = async (reason, line, count) => {
     await until('state', u => u.reason === reason);
@@ -114,17 +112,10 @@ test('Counter steps back and replays a hit-count breakpoint with restored locals
   await h.stop();
 });
 
-test('extension-initiated debugging always waits for a picker and respects cancellation', async t => {
+test('an extension starts its debugger without a question', async t => {
   const { h, path, action, until } = await setup(t);
   h.send({ type: 'document', path, text: 'add 2', version: 1, languageId: 'counter', active: true, dirty: false });
   h.command('counter.start');
-  const first = await h.next('pick');
-  assert.equal(first.items[0].label, 'Debug active counter');
-  h.result(first, null, false);
-  h.command('counter.inspect');
-  assert.deepEqual(await h.message(), { breakpoints: 0 });
-  h.command('counter.start');
-  h.result(await h.next('pick'), 0);
   await until('stack');
   action('stop');
   await until('state', u => u.status === 'idle');
@@ -137,7 +128,6 @@ test('debug command variables require explicit approval before command or adapte
     name: 'Needs approval', type: 'counter', request: 'launch', program: '${command:counter.start}',
   }] }));
   action('start');
-  h.result(await h.next('pick'), 0);
   const review = await h.next('taskConfirm');
   assert.equal(review.inputCommand, true);
   assert.equal(review.command[0], 'counter.start');
@@ -157,7 +147,7 @@ test('inline descriptor, initial config provider, extension source breakpoints a
       if (update.kind === kind && matches(update)) return;
     }
   };
-  h.send({ type: 'debug', action: 'start', file: info.path });
+  h.send({ type: 'debug', action: 'start', browses: true, file: info.path });
   const picker = await h.next('pick');
   assert.equal(picker.items[0].label, 'Initial configuration');
   await until('points', u => u.points[0]?.line === 2);
@@ -176,7 +166,6 @@ test('step in and out, continue and pause a running process', async t => {
   const { h, path, action, until } = await setup(t);
   writeFileSync(path, 'add 1\n'.repeat(200));
   action('start');
-  h.result(await h.next('pick'), 0);
   const stopped = async reason => {
     await until('state', u => u.reason === reason);
     return (await until('variables', u => u.parent === 1)).items[0].value;
@@ -201,13 +190,11 @@ test('failed launch tears down the session, another launch works and EOF closes 
     { name: 'Invalid request', type: 'counter', request: 'attach', program: path },
   ] }));
   action('start');
-  h.result(await h.next('pick'), 0);
   assert.equal((await h.next('error')).text, 'Unsupported request: attach');
   await until('output', u => u.text.includes('Counter ended'));
   await until('state', u => u.status === 'idle');
   copyFileSync(join(extension, '.vscode/launch.json'), launchFile);
   action('start');
-  h.result(await h.next('pick'), 0);
   await until('stack');
   await h.stop('Error: Unsupported request: attach');
 });
@@ -223,7 +210,6 @@ test('conditional breakpoints, hit counts and logpoints survive synchronization 
   action('sync', { points });
   assert.deepEqual((await until('points')).points, points);
   action('start');
-  h.result(await h.next('pick'), 0);
   await until('points', u => u.points.every(p => p.verified));
   await until('stack');
   action('edit', { path, line: 4, field: 'logMessage', value: 'before subtraction = {count}' });
@@ -249,7 +235,7 @@ test('editing an extension point preserves identity and never downgrades unsuppo
       if (update.kind === 'points' && matches(update.points[0])) return;
     }
   };
-  h.send({ type: 'debug', action: 'start', file: p.path });
+  h.send({ type: 'debug', action: 'start', browses: true, file: p.path });
   const picker = await h.next('pick');
   await points(bp => bp?.line === 2);
   h.result(picker, 0);
@@ -264,7 +250,6 @@ test('editing an extension point preserves identity and never downgrades unsuppo
 test('watch and set values are scoped to one stop, selected frame and debug session', async t => {
   const { h, action, until } = await setup(t);
   action('start');
-  h.result(await h.next('pick'), 0);
   const frame = async count => {
     const frame = await until('stack');
     const locals = await until('variables', update => update.parent === 1);
@@ -304,7 +289,6 @@ test('watch and set values are scoped to one stop, selected frame and debug sess
 test('adapter assignment errors leave the paused frame and its variables intact', async t => {
   const { h, action, until } = await setup(t);
   action('start');
-  h.result(await h.next('pick'), 0);
   const { context } = await until('stack');
   await until('variables', u => u.parent === 1);
   action('setValue', { context, parent: 1, name: 'count', value: 'bad' });
@@ -331,7 +315,6 @@ test('frame changes discard stale evaluations and use evaluateName with setExpre
     }
   }
   action('start');
-  h.result(await h.next('pick'), 0);
   const first = await until('stack');
   assert.equal(first.selected, 0);
   action('watch', { context: first.context, expression: 'obj' });
@@ -364,7 +347,6 @@ test('restored function breakpoint survives file remaps, verifies live edits and
   action('sync', { points: [{ path, line: 2, enabled: false }] });
   assert.deepEqual((await until('points')).functions, [bp]);
   action('start');
-  h.result(await h.next('pick'), 0);
   await until('stack');
   await until('points', u => u.functions[0].message === 'Unknown counter function');
   const edit = (field, value) => action('function', { id: bp.id, field, value });
@@ -464,7 +446,6 @@ test('data breakpoints use the adapter access types, bind independently of funct
   const { h, action, until } = await setup(t);
   action('function', { field: 'functionName', value: 'print' });
   action('start');
-  h.result(await h.next('pick'), 0);
   await until('dataSupport', u => u.supported);
   const first = await until('stack');
   await until('variables', u => u.parent === 1);
@@ -509,7 +490,6 @@ test('data breakpoints use the adapter access types, bind independently of funct
 test('data breakpoint access choice is dismissed on step, and canceled and stale choices never bind', async t => {
   const { h, action, until } = await setup(t);
   action('start');
-  h.result(await h.next('pick'), 0);
   const frame = await until('stack');
   await until('variables', u => u.parent === 1);
   const add = context => action('dataInfo', { context, parent: 1, name: 'count' });
@@ -553,7 +533,6 @@ test('restoring data breakpoints drops transient IDs and never binds IDs to a di
   ] });
   assert.deepEqual((await until('points')).data.map(p => p.id), ['persistent', 'other']);
   action('start');
-  h.result(await h.next('pick'), 0);
   const bound = await until('points', u => u.data[0].verified);
   assert.equal(bound.data[1].verified, undefined);
   await until('stack');
@@ -586,7 +565,6 @@ test('data IDs respect capability changes, adapters with no access list and the 
   action('restoreData', { data: [{ id: 'old', dataId: 'old', debugType: 'inline', label: 'unbound', canPersist: true,
     enabled: true, condition: 'x > 2', hitCondition: '3' }] });
   action('start');
-  h.result(await h.next('pick'), 0);
   await until('dataSupport', u => !u.supported);
   await until('points', u => /^Data breakpoints not supported/.test(u.data[0]?.message));
   const { context } = await until('stack');

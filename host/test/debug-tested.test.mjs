@@ -13,7 +13,6 @@ async function tested(t, more) {
   };
   h.send({ type: 'command', id: 'session.test', args: [{ type: 'session', request: 'launch', name: 'Tested', program: p.path, ...more }] });
   const run = async () => {
-    h.result(await h.next('pick'), 0);
     await update(([session]) => session?.status === 'running');
   };
   await run();

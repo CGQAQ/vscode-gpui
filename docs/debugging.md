@@ -236,11 +236,11 @@ A configuration can name a task in `preLaunchTask` and in `postDebugTask`. The f
 
 ### Choose what starts
 
-Press F5 to choose a configuration. The one that you started last is selected, so Enter starts it again. If the folder has no configurations and exactly one debugger knows the language of the open file, the file starts at once.
+The title of Run and Debug shows a configuration: the one that you started last, or else the first one. Press F5 or click the green arrow to start it. Click its name to choose another one. While a program runs, the arrow starts one more program beside it.
 
-The title of Run and Debug shows this configuration too. Click the green arrow to start it at once. Click its name to choose another one for the arrow. While a program runs, the arrow starts one more program beside it.
+If the folder has no configurations and exactly one debugger knows the language of the open file, F5 starts the file. Otherwise it asks what to start.
 
-**Debug: Select and Start Debugging…** lists more than F5: first the last configuration, then the others, then the debuggers that can find something to start by themselves, and last a row for a new configuration. You can also type `debug ` in Quick Open.
+**Debug: Select and Start Debugging…** lists everything that can start: first the last configuration, then the others, then the debuggers that can find something to start by themselves, and last a row for a new configuration. You can also type `debug ` in Quick Open.
 
 The title is hidden while the debug toolbar is docked in the view and a program runs. Set `debug.hideLauncherWhileDebugging` to `true` to hide it whenever a program runs.
 
@@ -276,7 +276,7 @@ A shortcut can start a program with other values than `launch.json` has. `config
 }
 ```
 
-With `noDebug` the program runs without the debugger. If an extension sends such a configuration, you choose first whether it starts.
+With `noDebug` the program runs without the debugger.
 
 ### Run a program in a terminal
 
@@ -308,7 +308,7 @@ Choose the program in the list of the toolbar or with **Debug: Select Debug Sess
 
 ### Restart
 
-Press Ctrl+Shift+F5 or click the round arrow in the toolbar. The program ends and starts again with its tasks. If you changed its configuration in `launch.json`, choose it once more to run the new one. The Debug Console is empty again and keeps what you were typing. Other programs of the same compound go on.
+Press Ctrl+Shift+F5 or click the round arrow in the toolbar. The program ends and starts again with its tasks. If you changed its configuration in `launch.json`, the new one runs. The Debug Console is empty again and keeps what you were typing. Other programs of the same compound go on.
 
 ### Leave a program running
 

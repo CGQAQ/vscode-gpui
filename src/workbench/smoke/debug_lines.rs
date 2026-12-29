@@ -121,8 +121,6 @@ pub(super) async fn exercise(
     };
 
     key(cx, "f5");
-    wait_for!(|app: &Workbench, _: &App| app.choices.iter().any(|item| item.title == "Printer"));
-    key(cx, "enter");
     wait_for!(|app: &Workbench, _: &App| {
         app.debug.status == Status::Paused && app.repl.enabled()
     });

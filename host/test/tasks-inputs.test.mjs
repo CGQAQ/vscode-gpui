@@ -202,7 +202,6 @@ test('Stop Debugging cancels preLaunchTask input and a retry must review the res
   const h = await launch(t, p, resolve('test/inline-debug'));
   async function start() {
     h.command('inline.startTaskLaunch');
-    h.result(await h.next('pick'), 0);
     return h.next('pick');
   }
   const input = await start();
@@ -322,7 +321,6 @@ test('Debug inputs come from the selected folder, cancel cleanly, and resolve be
   const h = await launch(t, p, resolve('test/inline-debug'), inputExtension);
   async function start(last = 'Library') {
     h.command('inline.startTaskLaunch');
-    h.result(await h.next('pick'), 0);
     const pick = await h.next('pick');
     assert.match(pick.title, /Debug input · Target/);
     assert.equal(pick.items[0].label, 'Development: dev');
@@ -366,7 +364,6 @@ test('An extension-supplied debug configuration can read folder inputs or cancel
     h.send({ type: 'command', id: 'input.start', args: [{
       name: 'From extension', type: 'inline', request: 'launch', program: '${input:target}',
     }] });
-    h.result(await h.next('pick'), 0);
     return h.next('pick');
   }
   h.result(await start(), undefined, false);
@@ -390,7 +387,6 @@ test('Workspace-level debug inputs resolve in the unscoped launch configuration'
   p.env = { CODE_GPUI_WORKSPACE_FOLDERS: JSON.stringify(folders), CODE_GPUI_WORKSPACE_FILE: file };
   const h = await launch(t, p, resolve('test/inline-debug'));
   h.send({ type: 'debug', action: 'start', file: p.path });
-  h.result(await h.next('pick'), 0);
   const prompt = await h.next('pick');
   assert.equal(prompt.initialValue, 'workspace');
   h.result(prompt, 'selected');

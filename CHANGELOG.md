@@ -1,5 +1,12 @@
 # Milestones
 
+## 0.855.0
+
+Debugging starts at once.
+
+- F5 starts [the configuration in the title of Run and Debug](docs/debugging.md#choose-what-starts), as in VS Code. Until now it showed a list first. **Debug: Select and Start Debugging…** still has the list.
+- If an extension starts a program with its debugger, for example a test or the open file, it starts without a list too. You still have to trust the folder.
+
 ## 0.854.0
 
 Tasks start at once.

@@ -287,11 +287,6 @@ pub(super) async fn exercise(
 
     // A test stops at the same line.
     command(cx, "testing.debugAll");
-    // The extension starts it, so the app asks first.
-    wait_for!(|app: &Workbench, _: &App| {
-        app.picker.is_some() && app.choices.iter().any(|row| row.title == "Test")
-    });
-    key(cx, "enter");
     wait_for!(|app: &Workbench, _: &App| {
         let frame = app.debug.frames.first();
         app.debug.status == Status::Paused

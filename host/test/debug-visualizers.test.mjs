@@ -21,7 +21,6 @@ async function setup(t) {
   }
   const first = async parent => (await until('variables', u => u.parent === parent)).items[0];
   action('start');
-  h.result(await h.next('pick'), 0);
   const { context } = await until('stack');
   const local = await first(1);
   assert.ok(local.visualizer);

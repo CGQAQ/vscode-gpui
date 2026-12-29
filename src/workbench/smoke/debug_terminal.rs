@@ -60,7 +60,8 @@ pub(super) async fn exercise(
     let idle = |app: &Workbench, _: &App| app.debug.status == Status::Idle;
     let answered = |app: &Workbench, text: &str| app.output.iter().any(|line| line.contains(text));
 
-    // Nobody has to allow it again in a trusted folder.
+    // Nobody has to allow it again in a trusted folder. The project has no
+    // launch.json, so there is a list of what the debugger suggests.
     command(cx, "debug.start");
     choose!("Terminal");
     wait_for!(|app: &Workbench, cx: &App| said(app, cx, "Fixture ready") == 1);
@@ -125,7 +126,7 @@ pub(super) async fn exercise(
 
     // One outside of the app. The check does not open it.
     view.update(cx, |app, _| app.output.clear());
-    command(cx, "debug.start");
+    command(cx, "debug.selectAndStart");
     choose!("Terminal outside");
     wait_for!(running);
     wait_for!(|app: &Workbench, _: &App| answered(app, "\"succeeded\":true,\"body\":{}"));

@@ -30,7 +30,6 @@ async function setup(t, options = {}) {
   const complete = (context, id, text, offset = text.length) =>
     action('completions', { context, id, text, offset });
   action('start');
-  h.result(await h.next('pick'), 0);
   await until('state', u => u.status === 'running');
   const initial = await until('console');
   return { h, action, emit, until, inspect, pause, history, complete, initial };

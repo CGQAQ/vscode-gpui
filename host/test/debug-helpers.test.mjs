@@ -23,9 +23,9 @@ async function debug(t, serverReadyAction) {
       if (matches(update)) return update;
     }
   };
-  h.send({ type: 'debug', action: 'start' });
+  h.send({ type: 'debug', action: 'start', browses: true });
   const pick = await h.next('pick');
-  assert.deepEqual(pick.items.map(item => item.label), ['Server', 'Page']);
+  assert.deepEqual(pick.items.slice(0, 2).map(item => item.label), ['Server', 'Page']);
   h.result(pick, 0);
   await until(update => update.kind === 'state' && update.status === 'running');
   return { h, until, print: output => h.send({ type: 'command', id: 'threaded.event', args: ['output', { category: 'stdout', output }] }) };
@@ -46,9 +46,6 @@ test('a page opens once when a debugged server says that it is ready', async t =
 test('another configuration starts when a debugged server is ready', async t => {
   const { h, until, print } = await debug(t, { pattern: 'ready', action: 'startDebugging', name: 'Page' });
   print('ready\n');
-  const pick = await h.next('pick');
-  assert.deepEqual(pick.items.map(item => item.label), ['Page']);
-  h.result(pick, 0);
   await until(update => update.kind === 'state' && update.status === 'running');
   await h.stop();
 });

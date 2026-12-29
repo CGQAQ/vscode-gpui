@@ -275,11 +275,6 @@ pub(super) async fn exercise(
     wait_for!(|app: &Workbench, _: &App| app.host.is_some());
     key(cx, "f5");
     wait_for!(|app: &Workbench, _: &App| {
-        let mut choices = app.choices.iter();
-        choices.any(|item| item.title == "Debug Counter")
-    });
-    key(cx, "enter");
-    wait_for!(|app: &Workbench, _: &App| {
         app.debug.status == Status::Paused && at(app, 2, None).verified == Some(true)
     });
     view.read_with(cx, |app, _| {

@@ -29,7 +29,6 @@ async function setup(t, options = {}) {
   const pause = (threadId, extra) => emit('stopped', { reason: 'breakpoint', threadId, ...extra });
   const locals = name => until('variables', u => u.parent === 31 && u.items[0].value === name);
   action('start');
-  h.result(await h.next('pick'), 0);
   await until('state', u => u.status === 'running');
   if (!options.rejectList) await until('threads', u => u.rows.length === 2);
   return { h, action, emit, until, inspect, pause, row, locals, history, threads: () => threads };

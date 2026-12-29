@@ -38,7 +38,6 @@ async function setup(t, { name = 'main.inline', text = '😀 meta owner alias Ow
   };
   h.send(doc);
   action('start');
-  h.result(await h.next('pick'), 0);
   await until('state', u => u.status === 'running');
   pause(0);
   const { context } = await until('stack');

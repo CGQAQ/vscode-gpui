@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
-import { launch, project } from './helpers.mjs';
+import { fileUri, launch, project } from './helpers.mjs';
 
 const config = (name, options) => ({ name, request: 'launch', type: 'inline', ...options });
 const pair = { name: 'Pair', configurations: ['Front', 'Back'] };
@@ -41,7 +41,7 @@ async function setup(t, options = {}) {
     return picker;
   };
   const start = name => {
-    action('start');
+    action('start', { browses: true });
     return pick(name);
   };
   const inspect = async () => {
@@ -83,11 +83,10 @@ test('independent stdio launches restore the selected stack and do not resume th
 });
 
 test('a stdio run ignores stop-on-entry and breakpoint bindings without deleting editor breakpoints', async t => {
-  const { h, action, path, pick, start, idle, until } = await setup(t, { counter: true });
+  const { h, action, path, start, idle, until } = await setup(t, { counter: true });
   const program = join(dirname(path), 'demo.counter');
   action('toggle', { path: program, line: 2 });
   action('run');
-  await pick('Debug Counter');
   const output = [];
   for (;;) {
     const { update } = await h.next('debug');
@@ -155,15 +154,12 @@ test('duplicate warnings precede task review, can be cancelled and honor config 
   await start('Server');
   const { selected } = await running(1);
   command('inline.callDebugCommand', 'workbench.action.debug.start', { config: config('Server', { preLaunchTask: 'Prepare' }) });
-  await pick('Server');
   await pick('Cancel');
   assert.deepEqual(await h.message(), { active: selected });
   assert.deepEqual(await inspect(), [{ id: selected, name: 'Server', active: true }]);
   command('workbench.action.debug.start', { config: config('Server', { suppressMultipleSessionWarning: true }) });
-  await pick('Server');
   await running(2, 'Server (2)');
   command('inline.parallelStart', config('Server'));
-  await pick('Server');
   assert.deepEqual(await h.message(), [true]);
   await running(3, 'Server (3)');
   await h.stop();
@@ -194,7 +190,6 @@ test('compact children replace their wrapper in the picker without changing API 
   command('inline.startChild', 'Worker', false, true, {
     compact: true, suppressDebugView: true, suppressDebugToolbar: true, suppressDebugStatusbar: true,
   });
-  await pick('Worker');
   assert.deepEqual(await h.message(), { started: true });
   const { selected, sessions: [parent, child] } = await running(2, 'Worker');
   assert.equal(child.parent, root);
@@ -229,7 +224,7 @@ test('Run Without Debugging reaches providers and DAP, skips breakpoints and is 
   const options = { exceptionCaps: {
     supportsFunctionBreakpoints: true, exceptionBreakpointFilters: [{ filter: 'error', label: 'Errors', default: true }],
   } };
-  const { h, command, path, running, pick, action } = await setup(t, { configs: [config('Server', options)] });
+  const { h, command, path, running, action } = await setup(t, { configs: [config('Server', options)] });
   const check = async (count, noDebug) => {
     const { sessions } = await running(count);
     assert.equal(sessions.at(-1).noDebug, noDebug);
@@ -243,11 +238,9 @@ test('Run Without Debugging reaches providers and DAP, skips breakpoints and is 
   action('toggle', { path, line: 1 });
   action('function', { field: 'functionName', value: 'main' });
   action('run');
-  await pick('Server');
   await check(1, true);
   for (const [name, count, override] of [['Worker', 2, {}], ['Debug', 3, { noDebug: false }]]) {
     command('inline.startChild', name, false, false, override, options);
-    await pick(name);
     assert.deepEqual(await h.message(), { started: true });
     await check(count, count === 2);
   }
@@ -255,11 +248,13 @@ test('Run Without Debugging reaches providers and DAP, skips breakpoints and is 
 });
 
 test('run and debug command variants apply noDebug to every member in a compound', async t => {
-  const { h, command, action, idle, pick, running } = await setup(t);
+  const { h, command, action, idle, path, pick, running, until } = await setup(t);
+  action('launch', { recent: { name: 'Pair', folder: fileUri(dirname(path)) } });
+  await until('launch', u => u.launch.name === 'Pair');
   for (const [id, ...args] of [['workbench.action.debug.run'], ['workbench.action.debug.start', { noDebug: true }],
     ['workbench.action.debug.selectandstart', null, { noDebug: true }]]) {
     command(id, ...args);
-    await pick('Pair');
+    if (id.endsWith('selectandstart')) await pick('Pair');
     const { sessions } = await running(2);
     assert.deepEqual(sessions.map(s => s.noDebug), [true, true]);
     action('stopAll');
@@ -268,19 +263,17 @@ test('run and debug command variants apply noDebug to every member in a compound
   await h.stop();
 });
 
-test('a configuration in a command fills in the chosen one, and only a shortcut of the user starts it without a question', async t => {
-  const { h, command, running, pick, inspect } = await setup(t);
+test('a configuration in a command fills in the chosen one', async t => {
+  const { h, command, running, inspect } = await setup(t);
   const id = 'workbench.action.debug.start';
   // The type comes from the first configuration of the file.
-  h.send({ type: 'command', id, args: [{ config: { name: 'Mine' }, noDebug: true }], written: true });
+  command(id, { config: { name: 'Mine' }, noDebug: true });
   const { sessions } = await running(1, 'Mine');
   assert.equal(sessions[0].noDebug, true);
   command(id, { config: { name: 'Other' } });
-  await pick('Other');
   await running(2, 'Other');
-  // An extension can't say that the user wrote it.
-  command('inline.callDebugCommand', id, { config: { name: 'Third' }, written: true }, { written: true });
-  await pick('Third');
+  // An extension can start it, too.
+  command('inline.callDebugCommand', id, { config: { name: 'Third' } });
   await running(3, 'Third');
   assert.deepEqual((await h.message()).active, (await inspect()).find(s => s.name === 'Third').id);
   await h.stop();
@@ -288,10 +281,9 @@ test('a configuration in a command fills in the chosen one, and only a shortcut 
 
 for (const mode of [undefined, 'neverOpen', 'openOnSessionStart', 'openOnFirstSessionStart']) {
   test('debug.openDebug respects launch, breakpoint, suppression and noDebug, mode=' + mode, async t => {
-    const { h, command, pick, action, idle } = await setup(t, { settings: { 'debug.openDebug': mode } });
+    const { h, command, action, idle } = await setup(t, { settings: { 'debug.openDebug': mode } });
     for (const [i, options] of [{}, {}, { suppressDebugView: true }, { noDebug: true }].entries()) {
       command('inline.startChild', 'Client', false, false, options);
-      await pick('Client');
       assert.deepEqual(await h.message(), { started: true });
       command('inline.loaded', 'stopWithInfo', { event: { threadId: 17, reason: 'breakpoint' } });
       let reveals = 0;
@@ -313,17 +305,15 @@ for (const mode of [undefined, 'neverOpen', 'openOnSessionStart', 'openOnFirstSe
   });
 }
 
-test('two simultaneous extension launches each require approval and can await a peer adapter', async t => {
-  const { h, command, running, pick, start, inspect, idle } = await setup(t);
+test('two launches of an extension go on side by side and can await a peer adapter', async t => {
+  const { h, command, running, start, inspect, idle } = await setup(t);
   await start('Server');
   await running(1);
   command('inline.parallelStart', config('One', { waitForPeer: true }), config('Two', { waitForPeer: true }));
-  assert.deepEqual((await pick('One')).items.map(i => i.label), ['One']);
-  assert.deepEqual((await pick('Two')).items.map(i => i.label), ['Two']);
-  const { sessions } = await running(3, 'Two');
+  const { sessions } = await running(3);
   assert.equal(new Set(sessions.map(s => s.group)).size, 3);
   assert.deepEqual(await h.message(), [true, true]);
-  assert.equal((await inspect()).find(s => s.active).name, 'Two');
+  assert.deepEqual((await inspect()).map(s => s.name).sort(), ['One', 'Server', 'Two']);
   command('inline.stopAll');
   await idle();
   assert.deepEqual(await inspect(), []);
@@ -378,17 +368,20 @@ test('late failure of a background launch keeps the current debugger and group a
   await h.stop('Error: ' + error.text);
 });
 
-test('cancelling a child approval by stopping its parent cannot start an orphan adapter', async t => {
-  const { h, action, command, running, start, inspect } = await setup(t);
+test('a child that waits for its task never starts after its parent has ended', async t => {
+  const { h, action, command, running, start, inspect } = await setup(t, { tasks: [task('Prepare')] });
   await start('Server');
   await running(1);
   await start('Front');
   const { selected } = await running(2);
-  command('inline.startChild', 'Child', true);
-  const picker = await h.next('pick');
+  command('inline.startChild', 'Child', true, false, {}, { preLaunchTask: 'Prepare' });
+  const review = await h.next('taskConfirm');
   action('stop', { sessionId: selected });
-  assert.equal((await h.next('dismissPick')).requestId, picker.requestId);
-  h.result(picker, 0);
+  for (;;) {
+    const { event } = await h.next('task');
+    if (event.op === 'dismissReview' && event.id === review.requestId) break;
+  }
+  h.result(review, true);
   assert.deepEqual(await h.message(), { started: false });
   await running(1, 'Server');
   assert.deepEqual((await inspect()).map(s => s.name), ['Server']);
@@ -403,7 +396,6 @@ for (const shows of [false, true]) {
     await start('Front');
     const { selected: parent } = await running(2);
     command('inline.startChild', 'Child', true);
-    await pick('Child');
     await h.message();
     const { selected: child, sessions } = await running(3);
     assert.equal(sessions.find(s => s.id === child).parent, parent);
@@ -427,13 +419,12 @@ for (const shows of [false, true]) {
 
 for (const managed of [true, false]) {
   test('extension child exposes parentSession and honors lifecycleManagedByParent=' + managed, async t => {
-    const { h, command, running, pick, start, inspect } = await setup(t);
+    const { h, command, running, start, inspect } = await setup(t);
     await start('Server');
     const { selected: root } = await running(1);
     await start('Front');
     const { selected: parent } = await running(2);
     command('inline.startChild', 'Child', managed);
-    await pick('Child');
     assert.deepEqual(await h.message(), { started: true });
     const { selected: child } = await running(3);
     const current = (await inspect()).find(s => s.active);
@@ -469,15 +460,14 @@ test('a stale session picker choice cannot start or focus a different session', 
   await h.stop();
 });
 
-test('Stop All cancels both an outstanding picker and queued extension launches', async t => {
-  const { h, command, start, action, running, inspect, idle } = await setup(t);
+test('Stop All ends the launches of an extension that wait for their tasks', async t => {
+  const { h, command, start, action, running, inspect, idle } = await setup(t, { tasks: [task('First'), task('Second')] });
   await start('Server');
   await running(1);
-  command('inline.parallelStart', config('One'), config('Two'));
-  const picker = await h.next('pick');
+  command('inline.parallelStart', config('One', { preLaunchTask: 'First' }), config('Two', { preLaunchTask: 'Second' }));
+  const review = await h.next('taskConfirm');
   action('stopAll');
-  assert.equal((await h.next('dismissPick')).requestId, picker.requestId);
-  h.result(picker, 0);
+  h.result(review, true);
   assert.deepEqual(await h.message(), [false, false]);
   await idle();
   assert.deepEqual(await inspect(), []);
@@ -487,11 +477,10 @@ test('Stop All cancels both an outstanding picker and queued extension launches'
 const task = (label, options) => ({ label, type: 'process', command: process.execPath, args: ['-v'], ...options });
 
 test('declining a pre-launch task leaves an existing session active and usable', async t => {
-  const { h, command, pick, start, running, inspect } = await setup(t, { tasks: [task('Compile')] });
+  const { h, command, start, running, inspect } = await setup(t, { tasks: [task('Compile')] });
   await start('Server');
   const { selected } = await running(1);
   command('inline.parallelStart', config('Second', { preLaunchTask: 'Compile' }));
-  await pick('Second');
   const review = await h.next('taskConfirm');
   assert.equal(review.name, 'Compile');
   h.result(review, false, false);
@@ -564,15 +553,13 @@ test('a watcher stays with its own group while another group reviews its post ta
   await h.stop();
 });
 
-test('an adapter child inherits its parent type, is reviewed, and carries the original parent identity', async t => {
-  const { h, command, pick, start, running, inspect } = await setup(t, { tasks: [task('Prepare child')] });
+test('an adapter child inherits its parent type and carries the original parent identity', async t => {
+  const { h, command, start, running, inspect } = await setup(t, { tasks: [task('Prepare child')] });
   await start('Server');
   const { selected: parent } = await running(1);
   command('inline.requestChild', { request: 'launch', configuration: {
     name: 'Worker', type: 'foreign', request: 'attach', osx: { type: 'foreign' }, preLaunchTask: 'Prepare child',
   } });
-  const menu = await pick('Worker');
-  assert.match(menu.items[0].description, /inline · launch/);
   const review = await h.next('taskConfirm');
   assert.equal(review.name, 'Prepare child');
   assert.deepEqual((await inspect()).map(s => s.name), ['Server']);
@@ -580,19 +567,20 @@ test('an adapter child inherits its parent type, is reviewed, and carries the or
   assert.deepEqual(await h.message(), { success: true, supportsChildren: true });
   await running(2);
   assert.equal((await inspect()).find(s => s.name === 'Worker').parent, parent);
+  command('inline.launchDetails');
+  const { args } = await h.message();
+  assert.deepEqual([args.type, args.request], ['inline', 'launch']);
   await h.stop();
 });
 
-test('rejecting or cancelling DAP child requests keeps the parent running', async t => {
-  const { h, command, start, running, inspect } = await setup(t);
+test('a child of a debugger that cannot start keeps the parent running', async t => {
+  const { h, command, start, running, inspect } = await setup(t, { tasks: [task('Prepare')] });
   await start('Server');
   const { selected } = await running(1);
   command('inline.requestChild', { request: 'terminal', configuration: {} });
   assert.deepEqual(await h.message(), { success: false, message: 'Invalid child debug configuration', supportsChildren: true });
-  command('inline.requestChild', { request: 'launch', configuration: {} });
-  const menu = await h.next('pick');
-  assert.equal(menu.items[0].label, 'Server');
-  h.result(menu, undefined, false);
+  command('inline.requestChild', { request: 'launch', configuration: { preLaunchTask: 'Prepare' } });
+  h.result(await h.next('taskConfirm'), false, false);
   assert.deepEqual(await h.message(), { success: false, message: 'Failed to start debugging', supportsChildren: true });
   assert.deepEqual(await inspect(), [{ id: selected, name: 'Server', active: true }]);
   await h.stop();
@@ -603,7 +591,6 @@ test('command call stack context stops only the named session and ignores a stal
   await start('Server');
   const { selected: server } = await running(1);
   command('debug.startFromConfig', config('Client'));
-  h.result(await h.next('pick'), 0);
   const { selected: client } = await running(2);
   for (let attempt = 0; attempt < 2; attempt++) {
     command('inline.callDebugCommand', 'workbench.action.debug.stop', null, { sessionId: server });
@@ -631,12 +618,11 @@ test('a call stack command continues a specific background thread without moving
   await h.stop();
 });
 
-test('a launching DAP adapter can wait for child approval without holding the picker', async t => {
-  const { h, start, pick, running, inspect } = await setup(t, {
+test('a debugger that starts can wait for its child', async t => {
+  const { h, start, running, inspect } = await setup(t, {
     configs: [config('Server', { awaitChild: { request: 'launch', configuration: { name: 'Worker' } } })],
   });
   await start('Server');
-  await pick('Worker');
   const { sessions: [parent, child] } = await running(2, 'Worker');
   assert.equal(child.parent, parent.id);
   assert.equal((await inspect()).find(s => s.active).id, child.id);
@@ -672,12 +658,11 @@ test('separate consoles route delayed evaluations, adapter and extension output 
 });
 
 test('MergeWithParent shares a console across generations until the parent ends', async t => {
-  const { h, action, command, start, running, pick, until } = await setup(t);
+  const { h, action, command, start, running, until } = await setup(t);
   await start('Server');
   const { selected: root } = await running(1);
   const child = async (name, count, merge) => {
     command('inline.startChild', name, false, merge);
-    await pick(name);
     assert.deepEqual(await h.message(), { started: true });
     return running(count, name);
   };
@@ -706,10 +691,9 @@ test('MergeWithParent shares a console across generations until the parent ends'
 
 for (const mode of [undefined, 'neverOpen', 'openOnSessionStart']) {
   test('debug.internalConsoleOptions and per-launch overrides, mode=' + mode, async t => {
-    const { h, command, pick, action, idle } = await setup(t, { settings: { 'debug.internalConsoleOptions': mode } });
+    const { h, command, action, idle } = await setup(t, { settings: { 'debug.internalConsoleOptions': mode } });
     const run = async (expected, override) => {
       command('inline.parallelStart', config('Client', { internalConsoleOptions: override }));
-      await pick('Client');
       assert.deepEqual(await h.message(), [true]);
       command('workbench.debug.action.focusRepl');
       let reveals = 0;

@@ -30,7 +30,7 @@ async function setup(t, first = {}, second = {}) {
     }
   };
   const start = async (index = 0) => {
-    action('start');
+    action('start', { browses: true });
     h.result(await h.next('pick'), index);
     let state;
     for (;;) {

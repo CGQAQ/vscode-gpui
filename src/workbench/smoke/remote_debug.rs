@@ -128,7 +128,7 @@ pub(super) async fn exercise(
     view.update(cx, |app, cx| app.toggle_point(app_file.clone(), 2, cx));
 
     // The configurations are those over there, and so is the debugger.
-    command(cx, "debug.start");
+    command(cx, "debug.selectAndStart");
     wait_for!(|app: &Workbench, _: &App| app.picker.is_some() && app.choices.len() > 1);
     view.read_with(cx, |app, _| {
         assert!(!app.choices.iter().any(|choice| choice.title == "Here"));
@@ -256,8 +256,6 @@ pub(super) async fn exercise(
         app.distant.reach() == Reach::Here && app.is_loaded("test.boxed")
     });
     command(cx, "debug.start");
-    wait_for!(|app: &Workbench, _: &App| app.picker.is_some() && app.choices.len() > 1);
-    choose(cx, "Console");
     wait_for!(stopped);
     command(cx, "debug.stopAll");
     wait_for!(|app: &Workbench, _: &App| app.debug.status == Status::Idle);

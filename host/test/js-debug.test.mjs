@@ -8,7 +8,6 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { findBrowser } from '../extensions/javascript-debug/browser.mjs';
-import { isServerOf, showsPage } from '../src/debug/pages.mjs';
 import { displayPath, launch, project } from './helpers.mjs';
 
 const own = 'javascript-debug';
@@ -241,8 +240,6 @@ require('node:http').createServer((ask, answer) => {
   action('toggle', { path: at('web/page.js'), line: 3 });
   await until('points');
   action('start', { file: at('web/page.js') });
-  // Nobody is asked about the server, since the configuration names it.
-  await h.take(({ label }) => label === 'Page');
   const { frames: [top] } = await until('stack', ({ frames }) => frames[0]?.path);
   assert.deepEqual([displayPath(top.path), top.line], [displayPath(at('web/page.js')), 3]);
   action('evaluate');
@@ -265,26 +262,8 @@ test('an HTML file asks for its browser, and addresses can be opened with the de
   h.command('extension.js-debug.debugLink');
   const box = await h.next('pick');
   assert.equal(box.options.prompt, 'Address of the page to debug');
-  h.result(box, 'example.com');
-  // Pages of other computers need a yes.
-  const [row, other] = (await h.next('pick')).items;
-  assert.deepEqual([row.label, other], ['example.com', undefined]);
+  h.result(box, undefined, false);
   await h.stop();
-});
-
-test('only pages of this computer and the servers of pages start without a question', () => {
-  const page = { type: 'pwa-msedge', request: 'launch', name: 'Browser Debug', url: 'http://localhost:3000/a?b', webRoot: 'C:/w' };
-  assert.equal(showsPage(page), true);
-  for (const url of ['https://127.0.0.1', 'http://[::1]:80/']) assert.equal(showsPage({ ...page, url }), true);
-  for (const more of [{ url: 'http://localhost.example.com' }, { url: 'http://localhost@example.com' }, { url: 'file:///C:/a.html' }, { url: undefined }, { type: 'node' }, { request: 'attach' },
-    { runtimeExecutable: 'a.exe' }, { runtimeArgs: ['--x'] }, { server: {} }, { preLaunchTask: 'x' }]) assert.equal(showsPage({ ...page, ...more }), false);
-  const server = { program: 'a.js', args: ['1'] }, run = { ...server, type: 'node', request: 'launch', name: 'Server', cwd: 'C:/w', __server: 1 };
-  assert.equal(isServerOf({ ...page, server }, run), true);
-  assert.equal(isServerOf({ ...page, server: { command: 'npm start' } }, { command: 'npm start', type: 'node-terminal', request: 'launch', name: 'Server' }), true);
-  for (const more of [{ program: 'b.js' }, { args: ['2'] }, { type: 'x' }, { env: {} }, { preLaunchTask: 'x' }]) assert.equal(isServerOf({ ...page, server }, { ...run, ...more }), false);
-  assert.equal(isServerOf({ ...page, server }, { ...run, program: undefined }), false);
-  assert.equal(isServerOf(page, run), false);
-  assert.equal(isServerOf({ type: 'node', request: 'launch', server }, run), false);
 });
 
 test('the debugger of VS Code takes its place when somebody installs it', async t => {

@@ -81,11 +81,6 @@ pub(super) async fn exercise(
         app.tabs[app.active].doc().unwrap().language() == "counter"
     });
     key(cx, "f5");
-    wait_for!(|app: &Workbench, _: &App| {
-        let mut choices = app.choices.iter();
-        choices.any(|item| item.title == "Debug Counter")
-    });
-    key(cx, "enter");
     wait_for!(has(Pane::Variables, "Locals.count=0"));
 
     // The keys walk through the values and open them.

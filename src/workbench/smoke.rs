@@ -8896,11 +8896,6 @@ async fn exercise(
             })
             .unwrap();
         key(cx, "f5");
-        wait_for!(|app: &Workbench, _: &App| app
-            .choices
-            .iter()
-            .any(|item| item.title == "Debug Counter"));
-        key(cx, "enter");
         if std::env::var_os("CODE_GPUI_DEBUG_VISUALIZER_PROBE").is_some() {
             wait_for!(|app: &Workbench, _: &App| app
                 .debug
@@ -9286,9 +9281,6 @@ async fn exercise(
         edit(cx, FunctionField::Enabled, None);
         wait_for!(|app: &Workbench, _: &App| !app.debug.functions[0].enabled);
         key(cx, "f5");
-        wait_for!(|app: &Workbench, _: &App| app.picker.is_some()
-            && app.choices.iter().any(|item| item.title == "Debug Counter"));
-        key(cx, "enter");
         wait_for!(|app: &Workbench, _: &App| app
             .debug
             .frames
@@ -9339,9 +9331,6 @@ async fn exercise(
         )
         .unwrap();
         key(cx, "f5");
-        wait_for!(|app: &Workbench, _: &App| app.picker.is_some()
-            && app.choices.iter().any(|item| item.title == "Database"));
-        key(cx, "enter");
         wait_for!(|app: &Workbench, _: &App| app.debug.status == host::debug::Status::Running);
         let emit = |cx: &mut gpui::AsyncApp, command: &str, args: Value| {
             view.update(cx, |app, _| {
@@ -9429,9 +9418,6 @@ async fn exercise(
         }).to_string()).unwrap();
         for restart in [false, true] {
             key(cx, "f5");
-            wait_for!(|app: &Workbench, _: &App| app.picker.is_some()
-                && app.choices.iter().any(|item| item.title == "Exceptions"));
-            key(cx, "enter");
             wait_for!(
                 |app: &Workbench, _: &App| app.debug.status == host::debug::Status::Running
                     && app.debug.exceptions.len() == 2
@@ -9517,11 +9503,6 @@ async fn exercise(
         )
         .unwrap();
         key(cx, "f5");
-        wait_for!(|app: &Workbench, _: &App| app
-            .choices
-            .iter()
-            .any(|item| item.title == "Thread demo"));
-        key(cx, "enter");
         wait_for!(
             |app: &Workbench, _: &App| app.debug.status == Status::Running
                 && app.debug.single_thread
@@ -9734,11 +9715,6 @@ async fn exercise(
         )
         .unwrap();
         key(cx, "f5");
-        wait_for!(|app: &Workbench, _: &App| app
-            .choices
-            .iter()
-            .any(|item| item.title == "Runtime"));
-        key(cx, "enter");
         wait_for!(
             |app: &Workbench, _: &App| app.debug.status == host::debug::Status::Running
                 && app
@@ -9797,9 +9773,6 @@ async fn exercise(
         fs::create_dir_all(root.join(".vscode")).unwrap();
         fs::write(root.join(".vscode/launch.json"),
             json!({"configurations":[{"name":"Server","type":"inline","request":"launch","program":file}]}).to_string()).unwrap();
-        let top = |a: &Workbench, title: &str| {
-            a.picker.is_some() && a.choices.first().is_some_and(|i| i.title == title)
-        };
         let start = |cx: &mut gpui::AsyncApp, name: &str, options: Value| {
             view.read_with(cx,|a,_| a.send(json!({"type":"command","id":"inline.startChild","args":[name,false,false,options]})));
         };
@@ -9807,8 +9780,6 @@ async fn exercise(
             view.read_with(cx,|a,_| a.send(json!({"type":"command","id":"inline.loaded","args":["stopWithInfo",{"event":{"reason":"breakpoint","threadId":17}}]})));
         };
         key(cx, "ctrl-f5");
-        wait_for!(|a: &Workbench, _: &App| top(a, "Server"));
-        key(cx, "enter");
         wait_for!(|a: &Workbench, _: &App| a.debug.status == Status::Running
             && a.debug.active_session().is_some_and(|s| s.no_debug));
         view.read_with(cx, |a, _| {
@@ -9827,8 +9798,6 @@ async fn exercise(
             "Launcher",
             json!({"suppressDebugView":true,"suppressDebugToolbar":true,"suppressDebugStatusbar":true}),
         );
-        wait_for!(|a: &Workbench, _: &App| top(a, "Launcher"));
-        key(cx, "enter");
         wait_for!(|a: &Workbench, _: &App| a.debug.status == Status::Running);
         stop(cx);
         wait_for!(|a: &Workbench, _: &App| a.debug.status == Status::Paused);
@@ -9837,8 +9806,6 @@ async fn exercise(
             assert!(!a.debug.color_status() && a.sidebar != Sidebar::Debug);
         });
         start(cx, "Worker", json!({"compact":true}));
-        wait_for!(|a: &Workbench, _: &App| top(a, "Worker"));
-        key(cx, "enter");
         wait_for!(|a: &Workbench, _: &App| a.debug.status == Status::Running
             && a.debug.sessions.len() == 2
             && a.debug.name == "Worker");
@@ -9899,7 +9866,11 @@ async fn exercise(
             .to_string(),
         )
         .unwrap();
-        key(cx, "f5");
+        view.downgrade()
+            .update_in(cx, |app, w, cx| {
+                app.command(&Cmd("debug.selectAndStart"), w, cx);
+            })
+            .unwrap();
         wait_for!(|app: &Workbench, _: &App| app.picker.is_some()
             && app.choices.iter().any(|item| item.title == "Pair"));
         for ch in ["p", "a", "i", "r", "enter"] {
@@ -10034,7 +10005,11 @@ async fn exercise(
                 app.open_file(&program, None, w, cx);
             })
             .unwrap();
-        key(cx, "f5");
+        view.downgrade()
+            .update_in(cx, |app, w, cx| {
+                app.command(&Cmd("debug.selectAndStart"), w, cx);
+            })
+            .unwrap();
         wait_for!(|app: &Workbench, _: &App| app.picker.is_some()
             && app.choices.iter().any(|item| item.title == "Pair"));
         for ch in ["p", "a", "i", "r", "enter"] {

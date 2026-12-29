@@ -25,7 +25,6 @@ async function setup(t, options = {}) {
     return line;
   };
   action('start');
-  h.result(await h.next('pick'), 0);
   await until('state', u => u.status === 'running');
   return { ...p, h, action, emit, until, line, initial: await until('console') };
 }

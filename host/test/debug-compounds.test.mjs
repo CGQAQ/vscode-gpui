@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { launch, project } from './helpers.mjs';
+import { fileUri, launch, project } from './helpers.mjs';
 
 const config = name => ({ name, request: 'launch', type: 'inline', program: '${workspaceFolder}/test.js' });
 const pair = { name: 'Pair', configurations: ['Front', 'Back'] };
@@ -18,7 +18,7 @@ async function start(t, p, path = 'test/inline-debug') {
   };
   const both = status => until('sessions', u => u.sessions.length === 2 && u.sessions.every(s => s.status === status));
   const choose = async () => {
-    action('start');
+    action('start', { browses: true });
     const picker = await h.next('pick');
     const item = picker.items.find(c => c.label === 'Pair');
     assert.match(item.description, /Compound/);
@@ -233,8 +233,7 @@ test('adapter launch failure rolls back peers and permits a fresh run', async t 
   const error = await h.next('error');
   assert.match(error.text, /Unsupported request: attach/);
   await until('state', u => u.status === 'idle');
-  action('start');
-  h.result(await h.next('pick'), 0);
+  action('start', { wanted: { name: 'Front', folder: fileUri(p.root) } });
   await until('stack');
   h.command('counter.inspect');
   assert.equal((await h.message()).name, 'Front');
@@ -256,9 +255,6 @@ test('a named extension request can resolve unique cross-folder members after ap
   p.env = { CODE_GPUI_WORKSPACE_FOLDERS: JSON.stringify(folders), CODE_GPUI_WORKSPACE_FILE: file };
   const { h, both, inspect } = await start(t, p);
   h.command('inline.startTaskLaunch');
-  const picker = await h.next('pick');
-  assert.deepEqual(picker.items.map(item => item.label), ['Launch']);
-  h.result(picker, 0);
   await both('running');
   assert.deepEqual(await h.message(), { started: true, active: true });
   assert.deepEqual((await inspect()).map(s => s.folder), ['A', 'B']);
@@ -289,7 +285,6 @@ for (const [mode, message] of [
     assert.match(error.text, message);
     writeFileSync(join(p.root, '.vscode/launch.json'), JSON.stringify({ configurations: [config('Retry')] }));
     action('start');
-    h.result(await h.next('pick'), 0);
     await until('state', u => u.name === 'Retry' && u.status === 'running');
     assert.deepEqual((await inspect()).map(s => s.name), ['Retry']);
     await h.stop('Error: ' + error.text);
@@ -309,7 +304,6 @@ test('stopping one launching member preserves its peer and a later peer failure 
   assert.match(error.text, /Late rejection/);
   writeFileSync(join(p.root, '.vscode/launch.json'), JSON.stringify({ configurations: [config('Retry')] }));
   action('start');
-  h.result(await h.next('pick'), 0);
   await until('state', u => u.name === 'Retry' && u.status === 'running');
   assert.deepEqual((await inspect()).map(s => s.name), ['Retry']);
   await h.stop('Error: ' + error.text);

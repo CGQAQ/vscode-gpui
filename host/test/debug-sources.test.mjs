@@ -44,7 +44,7 @@ async function fixture(t, compound = false, options = {}) {
     h.command('inline.inspectSource');
     return h.message();
   }
-  action('start');
+  action('start', { browses: true });
   h.result(await h.next('pick'), compound ? 2 : 0);
   const points = async (...args) => {
     h.send({ type: 'command', id: 'inline.generatedPoints', args });

@@ -30,7 +30,6 @@ async function fixture(t, config, tasks, { first = [], shared = false, own } = {
   async function start() {
     if (shared) h.send({ type: 'debug', action: 'start', file: p.path });
     else h.command('inline.startTaskLaunch');
-    h.result(await h.next('pick'), 0);
   }
   async function waitState(status) {
     for (;;) {
@@ -174,7 +173,6 @@ for (const [name, tasks, pattern] of [
   test('rejects ' + name + ' debug task before review', async t => {
     const { h } = await fixture(t, { preLaunchTask: 'Build' }, tasks, { first: [task('Build')] });
     h.send({ type: 'debug', action: 'start' });
-    h.result(await h.next('pick'), 0);
     const error = await h.next('error');
     assert.match(error.text, pattern);
     await h.stop('Error: ' + error.text);
@@ -185,7 +183,6 @@ test('adapter termination also requires a fresh cleanup approval', async t => {
   const { h, waitState } = await fixture(t,
     { terminateImmediately: true, postDebugTask: 'Cleanup' }, [task('Cleanup')]);
   h.send({ type: 'debug', action: 'start' });
-  h.result(await h.next('pick'), 0);
   await waitState('idle');
   const review = await h.next('taskConfirm');
   assert.match(review.source, /^postDebugTask · Engine/);

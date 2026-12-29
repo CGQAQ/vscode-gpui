@@ -12,7 +12,7 @@ async function setup(t, mode = '', settings) {
   h.send({ type: 'defaultShell', name: 'bash', path: '/bin/bash', args: ['--norc'] });
   const action = action => h.send({ type: 'debug', action, file: p.path });
   const start = async another => {
-    action('start');
+    action('start', { browses: true });
     const picker = await h.next('pick');
     assert.equal(picker.items[0].label, 'Terminal');
     h.result(picker, 0);

@@ -31,7 +31,6 @@ async function setup(t, config = {}, launchAtCursor = false) {
   const running = () => until('state', u => u.status === 'running');
   if (launchAtCursor) action('runToCursor', { path, line: 5, column: 3 });
   else action('start');
-  h.result(await h.next('pick'), 0);
   await running();
   return { h, path, action, emit, until, inspect, points, pause, running, history };
 }

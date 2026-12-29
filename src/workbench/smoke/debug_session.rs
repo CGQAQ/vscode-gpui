@@ -92,12 +92,8 @@ pub(super) async fn exercise(
     key(cx, "home");
     key(cx, "delete");
     key(cx, "f5");
-    wait_for!(|app: &Workbench, _: &App| {
-        app.choices.iter().any(|item| item.title == "Debug Counter")
-    });
-    assert_eq!(line().as_deref(), Some("add 20"));
-    key(cx, "enter");
     wait_for!(has("0"));
+    assert_eq!(line().as_deref(), Some("add 20"));
     key(cx, "f10");
     wait_for!(has("20"));
 
@@ -178,7 +174,7 @@ pub(super) async fn exercise(
     // restart does nothing before it starts.
     draw(cx, "");
     key(cx, "cmd-shift-f5");
-    key(cx, "f5");
+    command(cx, "debug.selectAndStart");
     wait_for!(|app: &Workbench, _: &App| {
         app.picker.is_some() && app.choices.iter().any(|item| item.title == "Server")
     });

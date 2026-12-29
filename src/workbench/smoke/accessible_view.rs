@@ -535,12 +535,6 @@ pub(super) async fn exercise(
 
     // The debug console.
     view.read_with(cx, |app, _| app.execute("reading.debug"));
-    wait_for!(|app: &Workbench, _: &App| {
-        let mut choices = app.choices.iter();
-        app.picker.is_some() && choices.any(|row| row.title.contains("Steps"))
-    });
-    draw(cx, "");
-    press(cx, &["enter"]);
     wait_for!(|app: &Workbench, _: &App| app
         .repl
         .output()

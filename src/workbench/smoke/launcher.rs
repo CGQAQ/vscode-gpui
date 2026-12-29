@@ -221,12 +221,22 @@ pub(super) async fn exercise(
     command(cx, "debug.stopAll");
     wait_for!(|app: &Workbench, cx: &App| idle(app, cx) && rows(app).is_empty());
 
-    // F5 has only what the file has, with the last one ready to start again.
+    // F5 starts what the title shows, without a list.
     key(cx, "f5");
     wait_for!(|app: &Workbench, _: &App| {
-        app.picker.is_some()
-            && titles(app) == ["Zebra first", "Front", "Back", "Everything"]
-            && app.selected == 3
+        app.debug.sessions.len() == 2
+            && app
+                .debug
+                .sessions
+                .iter()
+                .all(|s| s.status == Status::Running)
+    });
+    assert!(view.read_with(cx, |app, _| app.picker.is_none()));
+    command(cx, "debug.stopAll");
+    wait_for!(idle);
+    command(cx, "debug.selectAndStart");
+    wait_for!(|app: &Workbench, _: &App| {
+        app.picker.is_some() && titles(app).contains(&"Zebra first")
     });
     for letter in ["z", "e", "b", "enter"] {
         key(cx, letter);
@@ -238,10 +248,6 @@ pub(super) async fn exercise(
         let args = json!(["Worker", true, false, {}]);
         app.send(json!({"type":"command","id":"inline.startChild","args":args}));
     });
-    wait_for!(|app: &Workbench, _: &App| {
-        app.picker.is_some() && titles(app).contains(&"Worker")
-    });
-    key(cx, "enter");
     wait_for!(|app: &Workbench, cx: &App| {
         app.debug.sessions.len() == 2 && running("Worker")(app, cx)
     });

@@ -29,7 +29,7 @@ async function fixture(t, configurations = [], { tasks, compounds, settings } = 
     p, h, file, rows, write, send, update,
     state: status => update('state', state => state.status === status),
     async start(index = 0) {
-      send('start');
+      send('start', { browses: true });
       h.result(await h.next('pick'), index);
     },
     async seen() {
@@ -43,7 +43,6 @@ async function fixture(t, configurations = [], { tasks, compounds, settings } = 
 test('a debugger without a restart of its own ends the program and starts it again', async t => {
   const f = await fixture(t, [{ name: 'App', value: 1 }]);
   f.send('restart');
-  f.h.result(await f.h.next('pick'), 0);
   const { selected } = await f.update('sessions', ({ sessions }) => sessions[0]?.status === 'running');
   f.send('restart', { sessionId: selected });
   // The window goes on showing the session, and a stale command does nothing.
@@ -96,7 +95,7 @@ test('a question about places waits for a debugger that is not ready', async t =
   await f.h.stop();
 });
 
-test('a restart takes a changed launch.json, and asks for it first', async t => {
+test('a restart takes a changed launch.json', async t => {
   const f = await fixture(t, [{ name: 'App', value: 1, can: { supportsRestartRequest: true } }]);
   await f.start();
   await f.state('running');
@@ -105,16 +104,8 @@ test('a restart takes a changed launch.json, and asks for it first', async t => 
   assert.deepEqual((await f.seen()).seen.at(-1), ['App restart', { value: 1 }]);
   f.write([{ ...f.rows[0], value: 2 }]);
   f.send('restart');
-  const review = await f.h.next('pick');
-  assert.deepEqual(review.items.map(item => item.label), ['App']);
-  f.h.result(review, 0);
   await f.state('paused');
   assert.deepEqual((await f.seen()).seen, [['App restart', { value: 2 }]]);
-  // Without an answer the program goes on.
-  f.write([{ ...f.rows[0], value: 3 }]);
-  f.send('restart');
-  f.h.result(await f.h.next('pick'), undefined, false);
-  assert.deepEqual(await f.seen(), { live: 1, seen: [] });
   await f.h.stop();
 });
 
@@ -270,7 +261,6 @@ for (const [mode, starts] of [['debugAnyway', true], ['abort', false]]) {
   test('debug.onTaskErrors decides without a question: ' + mode, async t => {
     const f = await fixture(t, [{ name: 'App', preLaunchTask: 'Build' }], failing(mode, [bad]));
     f.h.send({ type: 'command', id: 'session.start', args: ['App'] });
-    f.h.result(await f.h.next('pick'), 0);
     f.h.result(await f.h.next('taskConfirm'), true);
     assert.deepEqual(await f.h.message(), { ok: starts });
     await f.h.stop();
@@ -291,12 +281,10 @@ test('the editors are saved before a program starts', async t => {
   assert.deepEqual(draft.target, { kind: 'activeDraft' });
   // Without a place for the new text the program starts all the same.
   f.h.result(draft, undefined, false);
-  f.h.result(await f.h.next('pick'), 0);
   await f.state('running');
   // An extension can leave the editors alone.
   f.h.send({ type: 'command', id: 'session.start', args: ['App', { suppressSaveBeforeStart: true }] });
-  f.h.result(await f.h.next('pick'), undefined, false);
-  assert.deepEqual(await f.h.message(), { ok: false });
+  assert.deepEqual(await f.h.message(), { ok: true });
   assert.ok(!f.h.pendingTypes().includes('saveRequest'));
   await f.h.stop();
 });
@@ -305,7 +293,6 @@ test('debug.saveBeforeStart can depend on the language', async t => {
   const f = await fixture(t, [{ name: 'App' }], { settings: { '[javascript]': { 'debug.saveBeforeStart': 'none' } } });
   f.h.send({ type: 'document', path: f.p.path, version: 2, text: 'unsaved', dirty: true, languageId: 'javascript', active: true });
   f.send('start');
-  f.h.result(await f.h.next('pick'), 0);
   await f.state('running');
   assert.ok(!f.h.pendingTypes().includes('saveRequest'));
   await f.h.stop();

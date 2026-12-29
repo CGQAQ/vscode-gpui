@@ -122,13 +122,10 @@ test('extensions of both sides work together', async t => {
   h.send({ type: 'webviewFile', id, request: 1, url: source });
   assert.equal(Buffer.from((await h.next('webviewFile')).data, 'base64').toString(), code);
 
-  // Both can ask for a debugger, and nothing starts without the user.
+  // Both can ask for a debugger, but nobody knows this one.
   for (const side of ['near', 'far']) {
     h.command(`test.${side}.debug`);
-    const pick = await h.next('pick');
-    assert.deepEqual([pick.title, pick.items.map(({ label }) => label)], ['Run and Debug', ['x']]);
-    h.result(pick, null, false);
-    assert.equal(await h.message(), false);
+    assert.equal(await h.message(), "Configured debug type 'x' is not supported.");
   }
   assert.deepEqual(await ask('test.far.models'), [[], 0]);
 

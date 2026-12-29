@@ -1405,7 +1405,7 @@ impl Workbench {
             && id == native_commands::START_WITH
             && let Some(arg) = arg.as_ref().filter(|arg| arg.is_object())
         {
-            self.debug_with(arg, true, window, cx);
+            self.debug_with(arg, window, cx);
         } else if let Some(arg) = arg.as_ref().filter(|arg| !arg.is_null())
             && !updates::handles(id)
             && self.command_with(id, arg, window, cx).is_some()

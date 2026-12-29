@@ -124,9 +124,6 @@ pub(super) async fn exercise(
     };
     wait!(|app: &Workbench| watching(app, "Not available"));
     key(cx, "f5");
-    wait!(|app: &Workbench| app.picker.is_some()
-        && app.choices.iter().any(|item| item.title == "Debug Counter"));
-    key(cx, "enter");
     wait!(|app: &Workbench| !app.tasks.busy() && app.tasks.contains("Before launch"));
     let count = |app: &Workbench| {
         app.debug

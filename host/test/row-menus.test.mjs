@@ -48,7 +48,6 @@ test('extensions have menus in the call stack, in Variables, in Watch and in the
   const { until, shows, run, menu, places } = follow(h);
   const debug = async (kind, fits = () => true) => (await until('debug', e => e.update.kind === kind && fits(e.update))).update;
   h.send({ type: 'debug', action: 'start', file });
-  h.result(await h.next('pick'), 0);
   const { rows, session } = await debug('threads', u => u.rows.some(row => row.paused));
   const { frames, context } = await debug('stack');
   const { items: [count] } = await debug('variables', u => u.parent === 1);

@@ -22,11 +22,12 @@ async function setup(t, configs = [], shared = []) {
   p.env = { CODE_GPUI_WORKSPACE_FOLDERS: JSON.stringify(roots), CODE_GPUI_WORKSPACE_FILE: file };
   const h = await launch(t, p, resolve('test/inline-debug'));
   async function pick(active = path) {
-    h.send({ type: 'debug', action: 'start', file: active });
-    return h.next('pick');
+    h.send({ type: 'debug', action: 'start', browses: true, file: active });
+    const picker = await h.next('pick');
+    return { ...picker, items: picker.items.filter(({ group }) => ['Most Recent', 'launch.json'].includes(group)) };
   }
   async function start(picker, index) {
-    h.result(picker, index);
+    if (picker) h.result(picker, index);
     for (;;) {
       const { update } = await h.next('debug');
       if (update.kind === 'state' && update.status === 'running') break;
@@ -82,7 +83,7 @@ test('parallel configurations in different folders do not count as duplicates', 
   assert.equal((await start(await pick(), 1)).folder, 'App');
   // Launch the original folder again. The warning must refer to that
   // session rather than the similarly named active one.
-  h.result(await pick(), 0);
+  h.result(await pick(), 1);
   const warning = await h.next('pick');
   assert.equal(warning.title, 'Launch is already running');
   h.result(warning, undefined, false);
@@ -91,12 +92,10 @@ test('parallel configurations in different folders do not count as duplicates', 
   await h.stop();
 });
 
-test('extension startDebugging with explicit folder limits lookup and still needs a picker', async t => {
+test('an extension starts the configuration of a folder without a question', async t => {
   const { h, second, path, start } = await setup(t, [[config], [config]], [config]);
   h.command('inline.startSecond');
-  const picker = await h.next('pick');
-  assert.equal(picker.items.length, 1);
-  const info = await start(picker, 0);
+  const info = await start();
   assert.equal(info.folder, 'Engine');
   assert.equal(info.program, path);
   assert.equal(info.cwd, second);

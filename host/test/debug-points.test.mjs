@@ -25,7 +25,6 @@ async function setup(t) {
   }
   async function start() {
     action('start');
-    h.result(await h.next('pick'), 0);
     await until('state', u => u.reason === 'entry');
   }
   return { h, path, action, until, start };

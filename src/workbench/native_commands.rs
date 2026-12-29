@@ -95,7 +95,7 @@ impl Workbench {
                 return Some(true);
             }
             START_WITH if arg.is_object() => {
-                self.debug_with(arg, false, w, cx);
+                self.debug_with(arg, w, cx);
                 return Some(true);
             }
             id if list_commands::counts(id) && arg.is_u64() => {
@@ -204,15 +204,8 @@ impl Workbench {
         None
     }
 
-    /// Start a configuration that no file has. The user has seen what runs if
-    /// they have `written` the shortcut, and otherwise has to agree.
-    pub(super) fn debug_with(
-        &mut self,
-        arg: &Value,
-        written: bool,
-        w: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    /// Start a configuration that no file has.
+    pub(super) fn debug_with(&mut self, arg: &Value, w: &mut Window, cx: &mut Context<Self>) {
         if !arg["config"].is_object() {
             let id = match arg["noDebug"] == true {
                 true => "debug.run",
@@ -222,8 +215,7 @@ impl Workbench {
         } else if self.require_trust_in_folder(cx)
             && (self.host.is_some() || self.start_host(w, cx))
         {
-            self.send(json!({"type": "command", "id": START_WITH, "args": [arg],
-                "written": written}));
+            self.send(json!({"type": "command", "id": START_WITH, "args": [arg]}));
         }
     }
 

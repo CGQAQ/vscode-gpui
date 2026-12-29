@@ -24,7 +24,6 @@ async function setup(t, { text = 'set a 5\nadd a 2\ntrap low battery\nprint a\n'
   };
   const start = async () => {
     action('start');
-    h.result(await h.next('pick'), 0);
     return until('stack');
   };
   const requests = async (...commands) => {

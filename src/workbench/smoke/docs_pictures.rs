@@ -313,9 +313,6 @@ pub(super) async fn exercise(
     run(cx, "debug.watchAdd");
     typed(cx, &["c", "o", "u", "n", "t", "enter"]);
     key(cx, "f5");
-    wait_for!(|app: &Workbench, _: &App| app.picker.is_some()
-        && app.choices.iter().any(|item| item.title == "Debug Counter"));
-    key(cx, "enter");
     let paused = |app: &Workbench, line| app.debug.frames.first().is_some_and(|at| at.line == line);
     wait_for!(|app: &Workbench, _: &App| paused(app, 1));
     key(cx, "f5");

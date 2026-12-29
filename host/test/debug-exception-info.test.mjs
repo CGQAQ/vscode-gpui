@@ -40,7 +40,7 @@ async function setup(t, { supported = true, pair = false } = {}) {
     h.command('inline.finishInfo');
     await until('output', u => u.text.includes('requests drained'));
   };
-  action('start');
+  action('start', { browses: true });
   h.result(await h.next('pick'), pair ? 2 : 0);
   const { sessions } = await until('sessions', u => u.sessions.every(s => s.status === 'running'));
   return { h, sessions, action, emit, until, history, requests, pause, resume, finish };

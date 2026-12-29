@@ -105,7 +105,6 @@ pub(super) async fn exercise(cx: &mut AsyncApp) {
         app.toggle_point(at(app, TODAY), 2, cx);
     });
     command(cx, &item, "debug.start");
-    choose(cx, "Shop", &[]).await;
     let stopped = |app: &Workbench, _: &App| {
         let frame = app.debug.frames.first();
         let here = frame.is_some_and(|frame| {

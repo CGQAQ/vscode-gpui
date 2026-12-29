@@ -48,7 +48,7 @@ async function setup(t, options = {}, pair = false) {
     h.result(doc);
     return doc;
   }
-  action('start');
+  action('start', { browses: true });
   h.result(await h.next('pick'), pair ? 2 : 0);
   const status = options.watchFrames ? 'paused' : 'running';
   const { sessions } = await until('sessions', u => u.sessions.every(s => s.status === status));

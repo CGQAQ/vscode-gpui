@@ -122,8 +122,6 @@ pub(super) async fn exercise(
 
     // The program stops where it traps, with a box below the line.
     key(cx, "f5");
-    wait_for!(choice("Demo"));
-    key(cx, "enter");
     wait_for!(stopped(4));
     wait_for!(|app: &Workbench, _: &App| app.debug.exception_box.is_some());
     for _ in 0..3 {
@@ -348,8 +346,6 @@ pub(super) async fn exercise(
 
     // A value stops the program when it changes, and then a part of the memory.
     key(cx, "f5");
-    wait_for!(choice("Demo"));
-    key(cx, "enter");
     wait_for!(stopped(1));
     let has_value = |name: &'static str, value: &'static str| {
         move |app: &Workbench, _: &App| {

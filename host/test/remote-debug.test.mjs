@@ -107,7 +107,6 @@ test('a program of a folder on another computer is debugged there', async t => {
   // A restart takes what the file over there says by then.
   writeFileSync(join(files, '.vscode/launch.json'), launchJson.replace('"${workspaceFolderBasename}"', '"changed"'));
   action('restart');
-  h.result(await h.next('pick'), 0);
   h.result(await h.next('pick'), 'again');
   await says('The program runs there.');
   const { context } = await until('stack');
@@ -261,7 +260,6 @@ test('tests run, stop and count on the other computer', async t => {
   assert.deepEqual((await h.next('testCoverageDetails')).entries.map(({ count, start }) => [count, start.line]), [[1, 0], [0, 1]]);
   action('points', { added: [{ id: 'one', path: app, line: 2 }] });
   h.command('testing.debugAll');
-  h.result(await h.next('pick'), 0);
   await says('The program runs there.');
   await until('stack', ({ frames }) => frames[0].path === app);
   action('stop');
