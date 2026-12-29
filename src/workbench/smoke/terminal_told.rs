@@ -283,10 +283,6 @@ pub(in crate::workbench) async fn exercise(
     view.downgrade()
         .update_in(cx, |app, w, cx| app.choose(row(app).unwrap(), w, cx))
         .unwrap();
-    wait_for!(|app: &Workbench, _: &App| app.tasks.reviewing().is_some());
-    view.update(cx, |app, cx| {
-        app.answer_task(app.tasks.reviewing().unwrap(), true, cx);
-    });
     let state = |app: &Workbench, want: State| {
         let mut panes = app.terminals.panes.values();
         panes.any(|pane| pane.task == Some((want, false)))

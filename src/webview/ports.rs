@@ -258,6 +258,7 @@ pub(super) mod ways {
         use super::*;
         use std::io::{Read, Write};
         use std::prelude::v1::test;
+        use std::sync::Mutex;
 
         /// A server that says its name and then repeats what it hears.
         fn server(name: &'static str) -> u16 {
@@ -275,9 +276,18 @@ pub(super) mod ways {
             port
         }
 
+        /// A port that no other check of this program got.
         fn free() -> u16 {
-            let door = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
-            door.local_addr().unwrap().port()
+            static GIVEN: Mutex<Vec<u16>> = Mutex::new(vec![]);
+            loop {
+                let door = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+                let port = door.local_addr().unwrap().port();
+                let mut given = GIVEN.lock().unwrap();
+                if !given.contains(&port) {
+                    given.push(port);
+                    return port;
+                }
+            }
         }
 
         fn ask(host: IpAddr, port: u16, text: &str) -> io::Result<String> {

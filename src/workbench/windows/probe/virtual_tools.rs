@@ -31,18 +31,6 @@ async fn choose(cx: &mut AsyncApp, title: &'static str, never: &[&'static str]) 
     keys(cx, &item, &["enter"]);
 }
 
-/// Somebody reads what a task does, and lets it run.
-async fn agree(cx: &mut AsyncApp, picture: &str) {
-    let item = shown(cx, FOLDER, "the question", |app, _| {
-        app.tasks.reviewing().is_some()
-    })
-    .await;
-    draw(cx, &item, picture);
-    with(cx, &item, |app, _, cx| {
-        app.answer_task(app.tasks.reviewing().unwrap(), true, cx)
-    });
-}
-
 fn writes(text: &'static str) -> impl Fn(&Workbench, &App) -> bool {
     move |app, cx| {
         let term = app.active_terminal();
@@ -90,7 +78,6 @@ pub(super) async fn exercise(cx: &mut AsyncApp) {
     run(cx, &item, "change", json!([LAUNCH, config.to_string()]));
     command(cx, &item, "runTask");
     choose(cx, "Shopping", &["Build", "shell"]).await;
-    agree(cx, "virtual-tools-review").await;
     let text = "notes/today.txt:2: Buy Bread";
     shown(cx, FOLDER, "what the task says", writes(text)).await;
     shown(cx, FOLDER, "its problems", |app, _| {
@@ -119,7 +106,6 @@ pub(super) async fn exercise(cx: &mut AsyncApp) {
     });
     command(cx, &item, "debug.start");
     choose(cx, "Shop", &[]).await;
-    agree(cx, "").await;
     let stopped = |app: &Workbench, _: &App| {
         let frame = app.debug.frames.first();
         let here = frame.is_some_and(|frame| {

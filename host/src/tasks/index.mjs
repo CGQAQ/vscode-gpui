@@ -223,8 +223,9 @@ export function createTasks({ ext, menus, activate, resolveInputs, workspace, te
     return { path, env, args: computer.platform === 'darwin' ? args.filter(arg => arg !== '-l') : args };
   }
 
-  // Always bind consent to one immutable launch plan. Even executeTask calls
-  // originating in an extension must go through the native review panel.
+  // Always bind the answer of the window to one immutable launch plan. It says
+  // yes at once in a trusted folder, but tasks that start with the folder wait
+  // for the user there.
   async function prepare(value, debug, folderToken, plans) {
     if (disconnected) throw new Error('The workbench has closed');
     const task = value.definition ? value : known.get(value.id) ?? aliases.get(value.id);

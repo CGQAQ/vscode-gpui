@@ -1,5 +1,13 @@
 # Milestones
 
+## 0.854.0
+
+Tasks start at once.
+
+- In a folder that you trust, [a task starts without a question](docs/tasks.md), as in VS Code. Until now the Tasks panel showed its command and waited for **Run**.
+- This goes for the tasks of a project and of extensions, for the ones before and after a program that you debug, and for folders on another computer. A command that only gives a task a value needs no question either.
+- A task that wants to start when you open a folder [still waits for you](docs/tasks.md#review-folder-open-tasks).
+
 ## 0.853.0
 
 Programs of a debugger start in a terminal at once.

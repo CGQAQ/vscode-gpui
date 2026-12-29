@@ -2,11 +2,11 @@
 
 Use **Tasks: Run Task** to [choose a task](#choose-a-task). **Tasks: Run Build Task** (⇧⌘B) and **Tasks: Run Test Task** filter the list by group. The host starts on demand even if you have no extensions loaded.
 
-The host checks registered task capabilities and task-definition conditions before review and again before starting a task. It resolves local executable locations and editor variables before showing the plan. Extensions using the `taskProblemMatcherStatus` proposal receive start and end events for each watch cycle. Custom terminal execution can finish through a process exit or an explicit completion for the matching task ID.
+Before a task starts, the host checks registered task capabilities and task-definition conditions, and resolves the locations of programs and the variables of the editor. Extensions using the `taskProblemMatcherStatus` proposal receive start and end events for each watch cycle. Custom terminal execution can finish through a process exit or an explicit completion for the matching task ID.
 
-The **Tasks** panel previews the executable and arguments, working directory and names of overridden environment variables. For a custom execution it shows the extension and task definition. Review them and click **Run** or **Cancel**. This also applies to calls from the VS Code tasks API. Opening a workspace never runs its tasks automatically.
+A task starts at once if you [trust the folder](trust.md). The same goes for tasks that an extension starts. Opening a folder never runs its tasks by itself: [those wait for you](#review-folder-open-tasks).
 
-On the desktop, each approved process or shell task runs in a real terminal. Click its pane to type, paste, resize or send **Ctrl+C**. Extension pseudoterminals receive keyboard input and resize events too. Closing a running task terminal cancels that task. Parallel steps have separate terminals. The **Tasks** panel combines the log for the whole group, and problem matchers read the same output.
+On the desktop, each process or shell task runs in a real terminal. Click its pane to type, paste, resize or send **Ctrl+C**. Extension pseudoterminals receive keyboard input and resize events too. Closing a running task terminal cancels that task. Parallel steps have separate terminals. The **Tasks** panel combines the log for the whole group, and problem matchers read the same output.
 
 [Decide how its terminal looks](#decide-how-the-terminal-of-a-task-looks) with `presentation` and `icon`. The workbench retains up to 32 completed task panes.
 
@@ -42,7 +42,7 @@ These settings change the list and what comes with a task:
 
 In a trusted workspace, run **Tasks: Configure Task** and choose a folder or the saved workspace. Pick an existing task to jump to its definition. To add one, create a shell or process task, or use **Configure Detected Task** to choose a definition from an enabled provider. Review the destination and proposed change before choosing **Save Task Configuration**.
 
-Use **Tasks: Configure Default Build Task** or **Tasks: Configure Default Test Task** to choose a default for that file. **Clear Default** leaves the tasks in place. Saving preserves comments and defaults in other files. Running the task still requires a separate review.
+Use **Tasks: Configure Default Build Task** or **Tasks: Configure Default Test Task** to choose a default for that file. **Clear Default** leaves the tasks in place. Saving preserves comments and defaults in other files.
 
 Save any edits to the configuration before you begin. If the file changes during review, reopen the command. Automatic edits support UTF-8 JSON with comments up to 2 MiB and 4,096 tasks. Edit conditional defaults and complex provider definitions directly in the configuration file.
 
@@ -50,13 +50,13 @@ Save any edits to the configuration before you begin. If the file changes during
 
 ## Your own tasks
 
-Run **Tasks: Open User Tasks** to keep tasks that you want in every folder. They are in `tasks.json` in your profile folder and look like the ones of a project. The list of **Tasks: Run Task** shows them with the word **User**. They start in the first folder unless `options.cwd` says otherwise, and you review them like all others.
+Run **Tasks: Open User Tasks** to keep tasks that you want in every folder. They are in `tasks.json` in your profile folder and look like the ones of a project. The list of **Tasks: Run Task** shows them with the word **User**. They start in the first folder unless `options.cwd` says otherwise.
 
 If a project has a task with the same name, `dependsOn` and launch configurations in the project mean that one. If it has none, launch configurations can use yours. A default build or test task of the project also comes before yours. Your own tasks never start when a folder opens.
 
 ## Build, test, clean and rebuild
 
-Put a task into a group with `"group": "build"`, `"test"`, `"clean"` or `"rebuild"`. **Tasks: Run Build Task**, **Run Test Task**, **Run Clean Task** and **Run Rebuild Task** list the tasks of their group. A default task of the group goes straight to its review.
+Put a task into a group with `"group": "build"`, `"test"`, `"clean"` or `"rebuild"`. **Tasks: Run Build Task**, **Run Test Task**, **Run Clean Task** and **Run Rebuild Task** list the tasks of their group. A default task of the group starts at once.
 
 A default can count for some files only. With `"group": { "kind": "build", "isDefault": "**/*.cpp" }` on one task and `"**/*.ts"` on another, **Tasks: Run Build Task** takes the one for the file in front.
 
@@ -64,7 +64,7 @@ A default can count for some files only. With `"group": { "kind": "build", "isDe
 
 Set `"runOptions": { "runOn": "folderOpen" }` on a task in a local folder or saved workspace configuration. When you open a trusted workspace, the Tasks panel offers these tasks for review. Use **Tasks: Manage Automatic Tasks** to review or skip a task, skip all pending tasks in this window or turn off prompts across workspaces.
 
-Choosing **Review** shows the normal execution approval for the selected task. Check the command, arguments and folder before choosing **Run**. Changes to the task file, workspace or trust can invalidate a pending review.
+**Review** shows the program with its arguments, the folder and the names of the variables that the task sets. For a task that an extension draws itself, it shows the extension and the definition. **Run** starts the task, and **Cancel** leaves it out. Changes to the task file, workspace or trust can invalidate a pending review.
 
 Set `"task.allowAutomaticTasks": "off"` in user settings to suppress prompts globally. The `"on"` setting enables prompts and still requires approval. Discovery offers up to 256 tasks. Provider tasks need a local configuration entry.
 
@@ -81,7 +81,7 @@ Set `"runOptions": { "runOn": "worktreeCreated" }` on a task that prepares a new
 }
 ```
 
-After **Git: Create Worktree…** each of these tasks asks with its command and folder before it runs. It runs in the folder of the worktree, once the [ignored files](git.md#worktrees) are there. `${workspaceFolder}` still means the folder that is open. The tasks it depends on don't run, and a task that only has `dependsOn` is left out.
+After **Git: Create Worktree…** each of these tasks runs in the folder of the worktree, once the [ignored files](git.md#worktrees) are there. `${workspaceFolder}` still means the folder that is open. The tasks it depends on don't run, and a task that only has `dependsOn` is left out.
 
 With `"task.allowAutomaticTasks": "off"` nothing is offered.
 
@@ -106,23 +106,23 @@ A terminal begins with the command that it runs. Once the task is done, it says 
 
 ## Run tasks together
 
-Use **Tasks: Run Task** again while a build or watcher is running. Each run has its own approvals, output, exit status and terminal. If another request arrives while you are reading a command, the current review stays on screen. Use the selector in the Tasks panel to switch between pending reviews, running tasks and recent results. Each entry includes its run number and source.
+Use **Tasks: Run Task** again while a build or watcher is running. Each run has its own output, exit status and terminal. Use the selector in the Tasks panel to switch between running tasks and recent results. Each entry includes its run number and source.
 
-**Tasks: Show Running Tasks** lists active runs. Choose **Tasks: Terminate Task** to stop one, or **Tasks: Terminate All Tasks** to stop all groups, including pending reviews and debugger watches. **Tasks: Restart All Running Tasks** requests fresh approvals for standalone tasks. Debugger watches belong to their own launch and finish independently.
+**Tasks: Show Running Tasks** lists active runs. Choose **Tasks: Terminate Task** to stop one, or **Tasks: Terminate All Tasks** to stop all of them, also those that watch files for a debugger. **Tasks: Restart All Running Tasks** ends the standalone tasks and starts them again. Debugger watches belong to their own launch and finish independently.
 
-By default you can run one instance of each root task at a time. To allow two copies of the same task, add `"runOptions": { "instanceLimit": 2 }` to its definition. Pending reviews reserve slots too.
+By default you can run one instance of each root task at a time. To allow two copies of the same task, add `"runOptions": { "instanceLimit": 2 }` to its definition.
 
 If all of them are in use, you can choose which one to end, so that the task starts again. `"instancePolicy"` in `runOptions` decides in advance: `terminateNewest`, `terminateOldest`, `warn` for a message, or `silent` for nothing. The usual one is `prompt`.
 
-A dependency shared by two independently reviewed groups runs separately in each group.
+A dependency that two groups share runs separately in each group.
 
 ## Repeat a task
 
-Choose **Tasks: Rerun Last Task** to repeat the last standalone task or group started during this extension host session. If the history is empty, the task picker opens. Choose **Tasks: Restart Running Task** to choose a standalone run and review a fresh one. The **Restart** and **Rerun** buttons in the panel operate on the selected run. A build owned by a debug session stays under debugger control.
+Choose **Tasks: Rerun Last Task** to repeat the last standalone task or group started during this extension host session. If the history is empty, the task picker opens. Choose **Tasks: Restart Running Task** to choose a standalone run that ends and starts again. The **Restart** and **Rerun** buttons in the panel operate on the selected run. A build owned by a debug session stays under debugger control.
 
 Press **Ctrl+Shift+R** in the terminal of a task to run that task again, even if you started others since. A task that still runs ends first. If the terminal belongs to a group of tasks, the whole group runs again.
 
-The workbench fetches configured and provider tasks again in the original folder. If the task is missing or ambiguous, select it again. For tasks created directly by an extension, the original execution definition supplies the next plan. You approve each run. Inputs are asked again, too, with your last answer. With `"runOptions": { "reevaluateOnRerun": false }` the task runs with the same values as before, without questions. If its command changed in the file, the questions come again.
+The workbench fetches configured and provider tasks again in the original folder. If the task is missing or ambiguous, select it again. For tasks created directly by an extension, the original execution definition supplies the next plan. Inputs are asked again, too, with your last answer. With `"runOptions": { "reevaluateOnRerun": false }` the task runs with the same values as before, without questions. If its command changed in the file, the questions come again.
 
 To restart a particular task from the keyboard, add a binding like this to your user `keybindings.json`. Replace `Watch` with the exact label. The shortcut leaves a different running task alone.
 
@@ -138,7 +138,7 @@ Use `workbench.action.tasks.runTask` with the same argument to start the task, o
 
 ## Debug tasks
 
-In `.vscode/launch.json`, set `preLaunchTask` to a task label such as `Build`, a task definition, or `${defaultBuildTask}`. Use `postDebugTask` for a task to offer when the session finishes. Both go through command review, including their dependencies. A declined or cancelled prerequisite stops the launch. After a failed one, Code GPUI asks whether to start the program anyway. Set `debug.onTaskErrors` to [decide in advance](debugging.md#what-happens-around-a-program).
+In `.vscode/launch.json`, set `preLaunchTask` to a task label such as `Build`, a task definition, or `${defaultBuildTask}`. Use `postDebugTask` for a task that runs when the session finishes. Both run with their dependencies. If you stop the task before the program, the program doesn't start. After a failed one, Code GPUI asks whether to start the program anyway. Set `debug.onTaskErrors` to [decide in advance](debugging.md#what-happens-around-a-program).
 
 ### Wait for a background build
 
@@ -161,7 +161,7 @@ For another compiler, use a problem matcher with a `background` section. Set `be
 
 ## Multiple folders
 
-The task picker reads each folder’s `.vscode/tasks.json` and the `tasks` object of a saved `.code-workspace` file. A folder task resolves dependencies in that folder first. Workspace and global tasks start in the first folder unless `options.cwd` overrides it. Use `${workspaceFolder:Web}` to refer to the folder named **Web** from another task. Check the resolved directory in the review panel before running.
+The task picker reads each folder’s `.vscode/tasks.json` and the `tasks` object of a saved `.code-workspace` file. A folder task resolves dependencies in that folder first. Workspace and global tasks start in the first folder unless `options.cwd` overrides it. Use `${workspaceFolder:Web}` to refer to the folder named **Web** from another task.
 
 ## Try a workspace task
 
@@ -209,9 +209,9 @@ Use `promptString` for text or `pickString` for a list. In `.vscode/tasks.json`,
 }
 ```
 
-Each input is requested once per configuration per run, including dependencies. **Escape** cancels the run. The next time, the question begins with your last answer. Check the resolved command and arguments in **Tasks** before approving.
+Each input is requested once per configuration per run, including dependencies. **Escape** cancels the run. The next time, the question begins with your last answer.
 
-Add `"password": true` to a `promptString` to hide what you type. The review, the log and the terminal show `${input:…}` in place of a password, and nobody keeps it for the next time. The program gets the password in its arguments or variables, and other programs of yours can see those.
+Add `"password": true` to a `promptString` to hide what you type. The log and the terminal show `${input:…}` in place of a password, and nobody keeps it for the next time. The program gets the password in its arguments or variables, and other programs of yours can see those.
 
 ### Variables
 
@@ -230,9 +230,9 @@ A `command` input calls a registered command. For example, an extension that pro
 }
 ```
 
-Direct variables such as `${command:example.chooseTarget}` pass the launch configuration or a list of task variables. The **Tasks** panel shows the command ID, argument and workspace for review. **Run Command** runs that command immediately. It may change your workspace before the final task review. **Cancel** rejects the command. **Stop Waiting** ignores any late result and cancels the launch or task. It cannot undo work the extension has already done.
+Direct variables such as `${command:example.chooseTarget}` pass the launch configuration or a list of task variables. While the command works, the **Tasks** panel shows it. **Stop Waiting** there ignores any late result and cancels the launch or task. It cannot undo work the extension has already done.
 
-The command must return a string. A cancelled picker or missing result stops the launch. A task still needs separate approval once its arguments have been resolved.
+The command must return a string. A cancelled picker or missing result stops the launch.
 
 ## Run a group of tasks
 
@@ -246,7 +246,7 @@ Add a compound task to the `tasks` array to combine existing task labels.
 }
 ```
 
-The workbench asks you to review every executable before starting any of them. Use **Approve & Continue**, then **Run All**. Cancelling any review skips the entire group. Dependencies run in parallel by default. Set `dependsOrder` to `sequence` for ordered work. A parent with its own command runs that command after its dependencies succeed. Shared prerequisites run once. The panel combines their logs. A failed step stops its siblings and skips dependent commands.
+Dependencies run in parallel by default. Set `dependsOrder` to `sequence` for ordered work. A parent with its own command runs that command after its dependencies succeed. Shared prerequisites run once. The panel combines their logs. A failed step stops its siblings and skips dependent commands.
 
 References can use a label or a task definition. A task marked `"hide": true` can be a dependency without appearing in the picker. A group can contain up to 64 tasks. The runner rejects circular, ambiguous or missing dependencies. A background dependency or debug hook requires a readiness matcher.
 
@@ -304,7 +304,7 @@ Shell tasks that don't name a shell of their own run in the one of `terminal.int
 }
 ```
 
-Code GPUI adds the flag that runs a command: `-c`, `-Command` for PowerShell, or `/d /c` for the Command Prompt. The review before a task shows the whole command. The setting has no effect in the settings of a folder. [Programs of a debugger](debugging.md#run-a-program-in-a-terminal) use this shell too, but not its `env`.
+Code GPUI adds the flag that runs a command: `-c`, `-Command` for PowerShell, or `/d /c` for the Command Prompt. The terminal of a task shows the whole command. The setting has no effect in the settings of a folder. [Programs of a debugger](debugging.md#run-a-program-in-a-terminal) use this shell too, but not its `env`.
 
 ## See what happened
 
@@ -317,7 +317,7 @@ Code GPUI adds the flag that runs a command: `-c`, `-Command` for PowerShell, or
 - As in VS Code, `promptOnClose` has no effect. `terminal.integrated.confirmOnExit` decides whether a window [asks about running terminals](terminal.md). The desktop PTY combines stdout and stderr. A standalone host without a desktop terminal uses separate output pipes and closed stdin.
 - Extensions can use `vscode.window.createTerminal` for a local process or a pseudoterminal. GPUI renders these sessions alongside **Shell**. The bridge handles open, show, hide, selection, keyboard input, `sendText`, resize, process ID, exit and disposal. Your own shells also get the variables that extensions [add to them](terminal.md#choose-the-shell-and-its-environment). Contributed profiles, links in extension terminals and environment collections are supported. Collections [stay after a restart](terminal.md#choose-the-shell-and-its-environment), unless the extension says no. Extensions can split a terminal beside a parent terminal or the active pane.
 
-Only load trusted extensions. Task approval applies to the tasks API. Extensions can also start their own processes and terminals with your account's permissions. Closing the workbench or restarting its host ends the current task and extension terminals.
+Only load trusted extensions. They can start tasks, processes and terminals with your account's permissions. Closing the workbench or restarting its host ends the current task and extension terminals.
 
 ## Shell integration
 

@@ -241,16 +241,12 @@ pub(super) async fn exercise(
     done!();
     assert!(toast(cx).starts_with("Created a worktree at "));
     assert_eq!(run(&place, &["branch", "--show-current"]), "fix/it");
-    wait_for!(|app: &Workbench, _: &App| app.tasks.reviewing().is_some());
+    wait_for!(|app: &Workbench, _: &App| !app.tasks.busy() && place.join("made/.git").exists());
     assert_eq!(fs::read_to_string(place.join(".env")).unwrap(), "KEY=1\n");
     let there = place.join("node_modules");
     assert!(there.symlink_metadata().unwrap().file_type().is_symlink());
     assert_eq!(fs::read(there.join("left/index.js")).unwrap(), b"left\n");
     draw(cx, "git-worktree-task");
-    view.update(cx, |app, cx| {
-        app.answer_task(app.tasks.reviewing().unwrap(), true, cx)
-    });
-    wait_for!(|app: &Workbench, _: &App| !app.tasks.busy() && place.join("made/.git").exists());
     let taken = format!(
         "Branch \"fix/it\" is already checked out in the worktree at \"{}\".",
         place.display()

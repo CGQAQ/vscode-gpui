@@ -7309,21 +7309,8 @@ async fn exercise(
                 .unwrap();
         };
         run(cx, "Compiler");
-        wait_for!(|a: &Workbench, _: &App| a.tasks.reviewing().is_some());
-        let first = view.read_with(cx, |a, _| a.tasks.reviewing().unwrap());
+        wait_for!(|a: &Workbench, _: &App| a.tasks.contains("Compiler ready"));
         run(cx, "Tests");
-        wait_for!(|a: &Workbench, _: &App| a
-            .tasks
-            .label()
-            .is_some_and(|s| s.starts_with("2 pending")));
-        draw(cx, "task-parallel-reviews");
-        view.update(cx, |a, cx| {
-            assert_eq!(a.tasks.reviewing(), Some(first));
-            a.answer_task(first, true, cx);
-            assert_ne!(a.tasks.reviewing(), Some(first));
-            a.answer_task(first, false, cx); // stale clicks cannot cancel the next approval
-            a.answer_task(a.tasks.reviewing().unwrap(), true, cx);
-        });
         wait_for!(|a: &Workbench, _: &App| a.tasks.contains("Tests ready"));
         command(cx, "runningTasks");
         wait_for!(
@@ -7352,11 +7339,9 @@ async fn exercise(
         wait_for!(|a: &Workbench, _: &App| a.tasks.contains("Tests ready")
             && !a.tasks.contains("Compiler ready"));
         command(cx, "restartTask");
-        wait_for!(|a: &Workbench, _: &App| a.tasks.reviewing().is_some());
-        view.update(cx, |a, cx| {
-            a.answer_task(a.tasks.reviewing().unwrap(), true, cx)
+        wait_for!(|a: &Workbench, _: &App| {
+            a.tasks.label().as_deref() == Some("#3 · Tests") && a.tasks.contains("Tests ready")
         });
-        wait_for!(|a: &Workbench, _: &App| a.tasks.contains("Tests ready"));
         command(cx, "stopTasks");
         wait_for!(|a: &Workbench, _: &App| !a.tasks.busy());
         command(cx, "switchTask");
@@ -7364,7 +7349,7 @@ async fn exercise(
         choose(cx, "Compiler");
         wait_for!(|a: &Workbench, _: &App| a.tasks.contains("Compiler ready"));
         println!(
-            "Verified independent task reviews, PTY output, targeted stop, restart, terminate all and task history."
+            "Verified two tasks at a time, PTY output, targeted stop, restart, terminate all and task history."
         );
         return;
     }
@@ -7401,7 +7386,8 @@ async fn exercise(
         .unwrap();
         #[cfg(unix)]
         let mut previous_pid = None;
-        for action in ["buildTask", "rerunTask", "restartTask"] {
+        for (number, action) in ["buildTask", "rerunTask", "restartTask"].iter().enumerate() {
+            let action = *action;
             if action == "buildTask" {
                 key(cx, "cmd-shift-b");
                 wait_for!(|app: &Workbench, _: &App| app.picker.is_some());
@@ -7424,7 +7410,12 @@ async fn exercise(
                     .update_in(cx, |app, w, cx| app.command(&Cmd(action), w, cx))
                     .unwrap();
             }
-            wait_for!(|app: &Workbench, _: &App| app.tasks.reviewing().is_some());
+            let run = format!("#{} ", number + 1);
+            wait_for!(|app: &Workbench, _: &App| {
+                app.tasks
+                    .label()
+                    .is_some_and(|label| label.starts_with(&run))
+            });
             #[cfg(unix)]
             if let Some(pid) = previous_pid.take() {
                 // SAFETY: signal 0 checks whether the previous process exists.
@@ -7434,9 +7425,6 @@ async fn exercise(
                     Some(libc::ESRCH)
                 );
             }
-            view.update(cx, |app, cx| {
-                app.answer_task(app.tasks.reviewing().unwrap(), true, cx);
-            });
             wait_for!(|app: &Workbench, cx: &App| app.bottom == Bottom::Terminal
                 && app
                     .active_terminal()
@@ -7499,7 +7487,7 @@ async fn exercise(
             .to_string(),
         )
         .unwrap();
-        for approve in [false, true] {
+        for goes_on in [false, true] {
             key(cx, "cmd-shift-b");
             wait_for!(|app: &Workbench, _: &App| app.picker.is_some()
                 && app
@@ -7515,25 +7503,14 @@ async fn exercise(
             key(cx, "enter");
             wait_for!(|app: &Workbench, cx: &App| app.picker.is_some()
                 && app.query.read(cx).value().as_ref() == "sample");
-            key(cx, "enter");
-            wait_for!(|app: &Workbench, _: &App| app.tasks.input_command());
-            draw(cx, "task-input-command");
-            view.update(cx, |app, cx| {
-                let id = app.tasks.reviewing().unwrap();
-                app.answer_task(id, approve, cx);
-                assert_eq!(app.tasks.busy(), approve);
-            });
+            draw(cx, "task-input");
+            key(cx, if goes_on { "enter" } else { "escape" });
         }
-        wait_for!(|app: &Workbench, _: &App| app.tasks.reviewing().is_some());
-        view.update(cx, |app, cx| {
-            assert!(!app.tasks.input_command() && !app.tasks.contains("dev sample app"));
-            app.answer_task(app.tasks.reviewing().unwrap(), true, cx);
-        });
         wait_for!(
             |app: &Workbench, _: &App| !app.tasks.busy() && app.tasks.contains("dev sample app")
         );
         println!(
-            "Verified native task inputs, command cancellation, retry and separate process review."
+            "Verified questions of a task, their end with Escape, and a value from a command."
         );
         return;
     }
@@ -15279,20 +15256,6 @@ async fn exercise(
     key(cx, "cmd-shift-b");
     wait_for!(|a: &Workbench, _: &App| matches!(a.picker, Some(Picker::Extension { .. })));
     key(cx, "enter");
-    wait_for!(|a: &Workbench, _: &App| a.tasks.reviewing().is_some());
-    draw(cx, "task-review");
-    view.update(cx, |app, cx| {
-        let request = app.tasks.reviewing().unwrap();
-        app.answer_task(request, true, cx);
-    });
-    wait_for!(|a: &Workbench, _: &App| a.tasks.reviewing().is_some());
-    draw(cx, "task-review-final");
-    view.update(cx, |app, cx| {
-        let request = app.tasks.reviewing().unwrap();
-        assert!(!app.tasks.contains("Preparation complete"));
-        assert!(!app.tasks.contains("Build complete"));
-        app.answer_task(request, true, cx);
-    });
     wait_for!(|a: &Workbench, _: &App| !a.tasks.busy() && a.tasks.contains("Build complete"));
     view.read_with(cx, |app, _| {
         assert!(app.tasks.contains("Preparation complete"))
@@ -15307,11 +15270,6 @@ async fn exercise(
     );
     draw(cx, "task-output");
     view.update(cx, |app, _| app.execute("fixture.customTask"));
-    wait_for!(|a: &Workbench, _: &App| a.tasks.reviewing().is_some());
-    view.update(cx, |app, cx| {
-        let request = app.tasks.reviewing().unwrap();
-        app.answer_task(request, true, cx);
-    });
     wait_for!(|a: &Workbench, _: &App| !a.tasks.busy() && a.tasks.contains("Task output"));
     wait_for!(|a: &Workbench, cx: &App| a
         .active_terminal()

@@ -156,16 +156,6 @@ pub(super) async fn exercise(
             wait_for!(idle);
         };
     }
-    // What is started for a program needs the user's review.
-    macro_rules! agree {
-        ($picture:literal) => {
-            wait_for!(|app: &Workbench, _: &App| app.tasks.reviewing().is_some());
-            draw(cx, $picture);
-            view.update(cx, |app, cx| {
-                app.answer_task(app.tasks.reviewing().unwrap(), true, cx)
-            });
-        };
-    }
 
     wait_for!(|app: &Workbench, cx: &App| {
         let loaded = app.is_loaded("test.boxed") && app.is_loaded("test.near");
@@ -259,7 +249,6 @@ pub(super) async fn exercise(
 
     // A program that already runs. A command over there finds it.
     begin!("Attach");
-    agree!("remote-debuggers-attach");
     wait_for!(said("Attached to a process there"));
     wait_for!(paused);
     end!();
@@ -270,12 +259,10 @@ pub(super) async fn exercise(
         move |_: &Workbench, _: &App| fs::read_to_string(&path).is_ok_and(|text| text == "there")
     };
     begin!("Prepared");
-    agree!("remote-debuggers-before");
     wait_for!(paused);
     wait_for!(wrote("before.txt"));
     assert!(!there.join("files/after.txt").exists());
     command(cx, "debug.stopAll");
-    agree!("");
     wait_for!(wrote("after.txt"));
     wait_for!(idle);
 

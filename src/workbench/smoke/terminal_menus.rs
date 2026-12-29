@@ -369,18 +369,11 @@ pub(in crate::workbench) async fn exercise(
             log.is_some_and(|log| log.text().matches("Greet ended").count() == count)
         }
     };
-    let allow = |cx: &mut AsyncApp| {
-        view.update(cx, |app, cx| {
-            app.answer_task(app.tasks.reviewing().unwrap(), true, cx)
-        });
-    };
     run(cx, "runTask");
     wait_for!(|app: &Workbench, _: &App| app.choices.len() == 1);
     view.downgrade()
         .update_in(cx, |app, w, cx| app.choose(0, w, cx))
         .unwrap();
-    wait_for!(|app: &Workbench, _: &App| app.tasks.reviewing().is_some());
-    allow(cx);
     wait_for!(ended(1));
     draw(cx, "");
     let (area, at) = view.read_with(cx, |app, _| {
@@ -406,8 +399,6 @@ pub(in crate::workbench) async fn exercise(
     send(cx, PlatformInput::MouseMove(hover));
     draw(cx, "terminal-menus-again");
     click(cx, again, left, plain);
-    wait_for!(|app: &Workbench, _: &App| app.tasks.reviewing().is_some());
-    allow(cx);
     wait_for!(ended(2));
 
     // Hide Tabs is the setting.

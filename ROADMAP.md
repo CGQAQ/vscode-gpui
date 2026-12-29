@@ -1,6 +1,6 @@
 # Code GPUI roadmap
 
-**Current release** [0.853.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.854.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 This page says [what works and what is missing](#what-works-today), and [what nobody has seen working yet](#behavior-still-to-verify).
 
@@ -58,6 +58,7 @@ What comes first is at the top.
 
 ## Recent milestones
 
+- [x] **0.854** · [Tasks](docs/tasks.md) of a trusted folder start without a question.
 - [x] **0.853** · [Programs of a debugger](docs/debugging.md#run-a-program-in-a-terminal) run in a shell that stays, and start without a question in a trusted folder.
 - [x] **0.852** · [Extensions that need a missing one](docs/extensions.md#extensions-that-need-each-other), and outputs of notebooks that nothing can show, lead to what helps.
 - [x] **0.851** · The Settings page says [where else a setting is changed](docs/settings.md#the-words-beside-a-name), which extension changed its default, and whether it is new.

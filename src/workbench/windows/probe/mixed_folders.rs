@@ -168,14 +168,6 @@ pub(super) async fn exercise(tmp: &Path, cx: &mut AsyncApp) {
     })
     .await;
     command(cx, &item, "buildTask");
-    until(cx, &item, "the review of the task", |app, _| {
-        app.tasks.reviewing().is_some()
-    })
-    .await;
-    with(cx, &item, |app, _, cx| {
-        let review = app.tasks.reviewing().unwrap();
-        app.answer_task(review, true, cx);
-    });
     settled(cx, "what the task has made", |_| {
         fs::read_to_string(here.join("built.txt")).is_ok_and(|text| text == "Done\n")
     })

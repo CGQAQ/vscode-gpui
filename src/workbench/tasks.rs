@@ -70,6 +70,13 @@ impl Run {
         }
     }
 
+    fn approve(&mut self) {
+        self.phase = match &self.phase {
+            Phase::Review(id, review) if review.input_command => Phase::Resolving(*id),
+            _ => Phase::Starting,
+        };
+    }
+
     // Bound both long individual lines and aggregate memory across output
     // histories. Stream chunks may split a line or a CRLF sequence.
     fn append(&mut self, text: &str) {
@@ -203,14 +210,23 @@ impl Tasks {
         else {
             return false;
         };
-        item.phase = match &item.phase {
-            _ if !approved => Phase::Cancelled,
-            Phase::Review(_, review) if review.input_command => Phase::Resolving(id),
-            _ => Phase::Starting,
-        };
+        match approved {
+            true => item.approve(),
+            false => item.phase = Phase::Cancelled,
+        }
         self.next_review();
         self.trim();
         true
+    }
+
+    /// Lets one go on that needs no answer from the user.
+    fn accept(&mut self, id: u64) {
+        let mut items = self.items.iter_mut();
+        if let Some(item) = items.find(|run| run.reviewing() == Some(id)) {
+            item.approve();
+        }
+        self.next_review();
+        self.trim();
     }
 
     fn trim(&mut self) {
@@ -376,11 +392,6 @@ impl Tasks {
     }
 
     #[cfg(feature = "smoke")]
-    pub(super) fn input_command(&self) -> bool {
-        matches!(self.current().map(|r| &r.phase), Some(Phase::Review(_, review)) if review.input_command)
-    }
-
-    #[cfg(feature = "smoke")]
     pub(super) fn count_running(&self) -> usize {
         self.items.iter().filter(|r| r.phase.busy()).count()
     }
@@ -516,14 +527,23 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let with_folder = review.folder_token;
         if !self.is_trusted()
-            || !self.check_folder_task(review.folder_token, cx)
+            || !self.check_folder_task(with_folder, cx)
             || !self.tasks.review(id, review)
         {
             self.reply(id, false, Value::Null);
             return;
         }
-        self.show_bottom(Bottom::Tasks, window, cx);
+        // Trust is enough for a task that somebody runs, as in VS Code. One
+        // that starts with the folder waits until the user has seen it.
+        if with_folder.is_some() {
+            self.show_bottom(Bottom::Tasks, window, cx);
+        } else {
+            self.tasks.accept(id);
+            self.reply(id, true, json!(true));
+            cx.notify();
+        }
     }
 
     pub(super) fn answer_task(&mut self, id: u64, approved: bool, cx: &mut Context<Self>) {
@@ -662,6 +682,28 @@ mod tests {
         tasks.disconnected();
         assert!(tasks.menu(Action::Restart).items.is_empty());
         assert!(!tasks.busy());
+    }
+
+    #[test]
+    fn runs_that_need_no_answer_leave_the_open_review_alone() {
+        let mut tasks = Tasks::default();
+        assert!(tasks.review(1, review("folder", false)));
+        assert!(tasks.review(2, review("a", true)));
+        tasks.accept(2);
+        assert!(matches!(
+            tasks.find_mut("a").unwrap().phase,
+            Phase::Resolving(2)
+        ));
+        tasks.update(TaskEvent::InputDone { id: 2, ok: true });
+        assert!(tasks.review(3, review("a", false)));
+        tasks.accept(3);
+        tasks.update(started("a"));
+        assert!(matches!(tasks.find_mut("a").unwrap().phase, Phase::Running));
+        assert_eq!(tasks.reviewing(), Some(1));
+        assert!(tasks.answer(1, true));
+        assert!(tasks.review(4, review("b", false)));
+        tasks.accept(4);
+        assert_eq!(tasks.label().unwrap(), "#4 · Compile");
     }
 
     #[test]

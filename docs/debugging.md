@@ -232,7 +232,7 @@ Drag the header of a list to put it in [another place](window.md#move-views-to-a
 | Shift+F5 | Stop |
 | Ctrl+Shift+F5 | [Start again](#restart) |
 
-A configuration can name a task in `preLaunchTask` and in `postDebugTask`. The task asks before it runs, and the program doesn't start if you say no. [Tasks](tasks.md#wait-for-a-background-build) such as `tsc --watch` can say when the program should start.
+A configuration can name a task in `preLaunchTask` and in `postDebugTask`. The first one runs before the program starts, and the second one after the program has ended. [Tasks](tasks.md#wait-for-a-background-build) such as `tsc --watch` can say when the program should start.
 
 ### Choose what starts
 

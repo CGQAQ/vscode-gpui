@@ -61,7 +61,7 @@ Set `references.preferredLocation` to `view` to open this view from the actions 
 
 The view **NPM Scripts** lists the scripts of every `package.json` in the folder. It is hidden at first. Right-click the title of the Explorer and choose it there.
 
-Click a script to see it in its file. The buttons of a row run it or debug it. A script runs as a [task](tasks.md), and you see the command before it starts. Right-click a `package.json` in the view for **Run Install**.
+Click a script to see it in its file. The buttons of a row run it or debug it. A script runs as a [task](tasks.md). Right-click a `package.json` in the view for **Run Install**.
 
 A script that you debug runs in a [debug terminal](debugging-javascript.md#the-debug-terminal). If you have turned off **JavaScript Debugger**, a message offers to show it in the Extensions view.
 

@@ -84,12 +84,6 @@ pub(super) async fn exercise(
             })
             .unwrap();
     };
-    let approve = |cx: &mut AsyncApp| {
-        view.update(cx, |app, cx| {
-            app.answer_task(app.tasks.reviewing().unwrap(), true, cx)
-        });
-    };
-    let reviews = |app: &Workbench, _: &App| app.tasks.reviewing().is_some();
     let told = |app: &Workbench| app.tasks.told.len();
 
     // No extension had to start for its row.
@@ -119,15 +113,15 @@ pub(super) async fn exercise(
     let save = if cfg!(windows) { "&Save" } else { "Save" };
     cx.update(|cx| answers::expect(cx, "Save all editors?", save));
     choose(cx, NOTHING);
-    wait_for!(reviews);
+    wait_for!(|app: &Workbench, _: &App| {
+        app.tasks.label().is_some()
+            && !app.tasks.busy()
+            && app.active_path() == Some(tasks.as_path())
+    });
     assert!(fs::read_to_string(file).unwrap().contains("changed "));
     let text = fs::read_to_string(&tasks).unwrap();
     assert_eq!(text.matches(r#""problemMatcher": []"#).count(), 2);
     assert!(text.starts_with("{\n    // Chores of this house\n"));
-    approve(cx);
-    wait_for!(
-        |app: &Workbench, _: &App| !app.tasks.busy() && app.active_path() == Some(tasks.as_path())
-    );
     draw(cx, "task-list-answer");
 
     // The next time it is at the top. The kind of the extension has a list of its own.
@@ -148,8 +142,6 @@ pub(super) async fn exercise(
         .update_in(cx, |app, w, _| (told(app), !app.is_in_use(w)))
         .unwrap();
     choose(cx, "Bake the bread");
-    wait_for!(reviews);
-    approve(cx);
     wait_for!(|app: &Workbench, _: &App| {
         let log = app.channels.items.get("tasks");
         !app.tasks.busy() && log.is_some_and(|log| log.text().contains("#2 Bake the bread ended."))

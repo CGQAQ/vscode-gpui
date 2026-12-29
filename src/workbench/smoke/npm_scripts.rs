@@ -59,11 +59,6 @@ pub(super) async fn exercise(
             wait_until!(view, cx, $condition)
         };
     }
-    let answer = |cx: &mut AsyncApp| {
-        view.update(cx, |app, cx| {
-            app.answer_task(app.tasks.reviewing().unwrap(), true, cx)
-        });
-    };
     let said = |text: &'static str| {
         move |app: &Workbench, cx: &App| {
             let front = app.active_terminal();
@@ -113,10 +108,8 @@ pub(super) async fn exercise(
     });
     draw(cx, "npm-scripts");
     click(cx, right - 18., y);
-    wait_for!(|app: &Workbench, _: &App| app.tasks.reviewing().is_some());
-    draw(cx, "npm-run");
-    answer(cx);
     wait_for!(said("did test"));
+    draw(cx, "npm-run");
 
     // The other button needs an extension that isn't there.
     let (left, right, y) = row(cx, 1);

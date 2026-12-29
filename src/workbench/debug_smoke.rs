@@ -127,11 +127,6 @@ pub(super) async fn exercise(
     wait!(|app: &Workbench| app.picker.is_some()
         && app.choices.iter().any(|item| item.title == "Debug Counter"));
     key(cx, "enter");
-    wait!(|app: &Workbench| app.tasks.reviewing().is_some());
-    view.update(cx, |app, cx| {
-        assert!(app.debug.status == host::debug::Status::Idle);
-        app.answer_task(app.tasks.reviewing().unwrap(), true, cx);
-    });
     wait!(|app: &Workbench| !app.tasks.busy() && app.tasks.contains("Before launch"));
     let count = |app: &Workbench| {
         app.debug
@@ -299,10 +294,6 @@ pub(super) async fn exercise(
             assert!(app.debug.watches.is_empty());
         })
         .unwrap();
-    wait!(|app: &Workbench| app.tasks.reviewing().is_some());
-    view.update(cx, |app, cx| {
-        app.answer_task(app.tasks.reviewing().unwrap(), true, cx)
-    });
     wait!(|app: &Workbench| !app.tasks.busy() && app.tasks.contains("After stop"));
     // The editor knows the place of a line only once it was drawn.
     let mut laid_out = false;

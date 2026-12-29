@@ -180,7 +180,7 @@ In the settings and shortcuts of Search Editors, `${userHome}` means your home f
 
 ## Tasks
 
-[Tasks](tasks.md) of such a folder run on the other computer, also your own ones and those of extensions. The review before a task names the computer. Values such as `${env:PATH}` and the parts for `linux`, `osx` or `windows` are those of that computer, and the errors in **Problems** open the files there. Tasks need a server that runs extensions, because it knows these values.
+[Tasks](tasks.md) of such a folder run on the other computer, also your own ones and those of extensions. Values such as `${env:PATH}` and the parts for `linux`, `osx` or `windows` are those of that computer, and the errors in **Problems** open the files there. Tasks need a server that runs extensions, because it knows these values.
 
 A shell task runs in the usual shell of the other computer, or in the one that `terminal.integrated.automationProfile` names for its system.
 

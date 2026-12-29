@@ -55,11 +55,6 @@ pub(super) async fn exercise(
         assert!(done.unwrap());
         draw(cx, "");
     };
-    let answer = |cx: &mut AsyncApp| {
-        view.update(cx, |app, cx| {
-            app.answer_task(app.tasks.reviewing().unwrap(), true, cx)
-        });
-    };
     let said = |text: &'static str| {
         move |app: &Workbench, _: &App| {
             let log = app.channels.items.get("tasks");
@@ -95,16 +90,12 @@ pub(super) async fn exercise(
     view.downgrade()
         .update_in(cx, |app, w, cx| app.choose(greet, w, cx))
         .unwrap();
-    wait_for!(|app: &Workbench, _: &App| app.tasks.reviewing().is_some());
-    answer(cx);
     wait_for!(said("#1 Greet ended."));
 
     // Tasks of a group. This one fails.
     run(cx, "cleanTask");
     wait_for!(|app: &Workbench, _: &App| app.choices.len() == 1);
     key(cx, "enter");
-    wait_for!(|app: &Workbench, _: &App| app.tasks.reviewing().is_some());
-    answer(cx);
     wait_for!(said("#2 Sweep ended with exit code 2."));
     run(cx, "rebuildTask");
     wait_for!(|app: &Workbench, _: &App| app.picker.is_some());
@@ -130,10 +121,8 @@ pub(super) async fn exercise(
         assert!(app.task_command_listed(tasks::RERUN));
     });
     key(cx, "ctrl-shift-r");
-    wait_for!(|app: &Workbench, _: &App| app.tasks.reviewing().is_some());
-    draw(cx, "rerun-terminal-task");
-    answer(cx);
     wait_for!(said("#3 Greet ended."));
+    draw(cx, "rerun-terminal-task");
 
     // Problems have a second name among the tasks.
     native(cx, "workbench.action.tasks.toggleProblems");

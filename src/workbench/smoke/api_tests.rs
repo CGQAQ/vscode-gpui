@@ -68,10 +68,7 @@ pub(super) async fn exercise(
     let end = std::time::Instant::now() + Duration::from_secs(60 * minutes);
     while std::time::Instant::now() < end {
         draw(cx, "");
-        view.update(cx, |app, cx| {
-            if let Some(id) = app.tasks.reviewing() {
-                app.answer_task(id, true, cx);
-            }
+        view.update(cx, |app, _| {
             let answer = match &app.picker {
                 Some(Picker::Extension {
                     request_id,

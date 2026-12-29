@@ -90,11 +90,6 @@ pub(super) async fn exercise(
             .unwrap();
         draw(cx, "");
     };
-    let answer = |cx: &mut AsyncApp| {
-        view.update(cx, |app, cx| {
-            app.answer_task(app.tasks.reviewing().unwrap(), true, cx)
-        });
-    };
     let said = |text: &'static str| {
         move |app: &Workbench, _: &App| {
             let log = app.channels.items.get("tasks");
@@ -144,7 +139,9 @@ pub(super) async fn exercise(
     draw(cx, "remote-tasks-waiting");
     choose(cx, "Review Watch");
     wait_for!(|app: &Workbench, _: &App| app.tasks.reviewing().is_some());
-    answer(cx);
+    view.update(cx, |app, cx| {
+        app.answer_task(app.tasks.reviewing().unwrap(), true, cx)
+    });
     wait_for!(says("watch there"));
     type_in(cx, "exit 0");
     wait_for!(said("#1 Watch ended."));
@@ -152,9 +149,6 @@ pub(super) async fn exercise(
 
     // The usual shell over there gets the line, with a variable that only that side has.
     run(cx, "buildTask");
-    wait_for!(|app: &Workbench, _: &App| app.tasks.reviewing().is_some());
-    draw(cx, "remote-tasks-review");
-    answer(cx);
     wait_for!(says("there 80x24 usual -c"));
     wait_for!(says("pack there"));
     view.read_with(cx, |app, cx| {
@@ -166,8 +160,6 @@ pub(super) async fn exercise(
 
     // A program of its own, and an error in a file over there.
     run(cx, "testTask");
-    wait_for!(|app: &Workbench, _: &App| app.tasks.reviewing().is_some());
-    answer(cx);
     // The panel is open already, so the program gets its real size at once.
     wait_for!(|app: &Workbench, cx: &App| {
         let text = term(app).map(|term| term.read(cx).contents());
@@ -195,8 +187,6 @@ pub(super) async fn exercise(
             .unwrap();
     };
     press(cx, "workbench.action.tasks.runTask");
-    wait_for!(|app: &Workbench, _: &App| app.tasks.reviewing().is_some());
-    answer(cx);
     wait_for!(said("#4 Check started."));
     wait_for!(|app: &Workbench, cx: &App| {
         term(app).is_some_and(|term| term.read(cx).number().is_some())

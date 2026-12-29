@@ -72,12 +72,6 @@ pub(super) async fn exercise(
             app.send(json!({"type":"command","id":id,"args":[name]}));
         });
     };
-    let answer = |cx: &mut AsyncApp| {
-        view.update(cx, |app, cx| {
-            app.answer_task(app.tasks.reviewing().unwrap(), true, cx)
-        });
-    };
-    let reviews = |app: &Workbench, _: &App| app.tasks.reviewing().is_some();
     let shows = |text: &'static str| {
         move |app: &Workbench, cx: &App| {
             let term = app.active_terminal();
@@ -95,7 +89,7 @@ pub(super) async fn exercise(
         .downgrade()
         .update_in(cx, |app, w, cx| app.start_host(w, cx));
     assert!(started.unwrap());
-    // Nobody sees the password, neither here nor in the review.
+    // Nobody sees the password, neither here nor in the terminal.
     run(cx, "Sign in");
     wait_for!(|app: &Workbench, _: &App| app.picker.is_some());
     for letter in ["m", "o", "o", "n"] {
@@ -103,9 +97,6 @@ pub(super) async fn exercise(
     }
     draw(cx, "task-looks-password");
     key(cx, "enter");
-    wait_for!(reviews);
-    draw(cx, "task-looks-review");
-    answer(cx);
     wait_for!(shows("press any key to close it"));
     let first = text(cx);
     assert!(first.contains("Executing task: "), "{first}");
@@ -116,8 +107,6 @@ pub(super) async fn exercise(
 
     // The next one goes on below the text, and tells how it failed.
     run(cx, "Fail");
-    wait_for!(reviews);
-    answer(cx);
     wait_for!(shows("terminated with exit code: 3."));
     let both = view.read_with(cx, |app, cx| {
         app.active_terminal().unwrap().read(cx).all_text()
@@ -140,8 +129,6 @@ pub(super) async fn exercise(
     // Two of a group are side by side, with icons of their own.
     for (name, up) in [("Server", "Server is up"), ("Client", "Client is up")] {
         run(cx, name);
-        wait_for!(reviews);
-        answer(cx);
         wait_for!(shows(up));
     }
     assert_eq!(count(cx), 2);
@@ -156,9 +143,9 @@ pub(super) async fn exercise(
     wait_for!(|app: &Workbench, _: &App| app.picker.is_some() && app.choices.len() == 1);
     draw(cx, "task-looks-limit");
     key(cx, "enter");
-    wait_for!(reviews);
-    answer(cx);
-    wait_for!(|app: &Workbench, _: &App| app.tasks.count_running() == 2);
+    wait_for!(|app: &Workbench, _: &App| {
+        app.tasks.label().as_deref() == Some("#5 · Server") && app.tasks.count_running() == 2
+    });
     view.read_with(cx, |app, _| {
         let id = "workbench.action.tasks.terminate";
         app.send(json!({"type":"command","id":id,"args":["terminateAll"]}));
@@ -167,8 +154,6 @@ pub(super) async fn exercise(
 
     // A problem brings up its view.
     run(cx, "Check");
-    wait_for!(reviews);
-    answer(cx);
     wait_for!(|app: &Workbench, _: &App| app.bottom_visible && app.bottom == Bottom::Problems);
     draw(cx, "task-looks-problem");
     println!(

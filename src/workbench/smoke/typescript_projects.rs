@@ -175,10 +175,6 @@ pub(super) async fn exercise(
     wait_for!(|app: &Workbench, _: &App| entries(app).iter().any(|item| item.label == build));
     draw(cx, "typescript-tasks");
     choose(cx, build, "");
-    wait_for!(|app: &Workbench, _: &App| app.tasks.reviewing().is_some());
-    view.update(cx, |app, cx| {
-        app.answer_task(app.tasks.reviewing().unwrap(), true, cx)
-    });
     // The compiler tells about the closed file, and the server about the other.
     wait_for!(
         |app: &Workbench, _: &App| !app.tasks.busy() && wrong(app) == ["closed.ts", "view.ts"]

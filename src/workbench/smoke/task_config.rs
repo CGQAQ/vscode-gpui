@@ -138,7 +138,7 @@ pub(super) async fn exercise(
         assert!(raw[cursor..].starts_with('{') && raw[cursor..].contains("Unit tests"));
         assert!(cursor > raw.find("\"tasks\"").unwrap());
     });
-    // The real provider can offer a definition. Save it after separate review.
+    // The real provider can offer a definition.
     command(cx, tasks::CONFIGURE);
     enter(cx, "Workspace");
     enter(cx, "Configure Detected Task");
@@ -153,13 +153,15 @@ pub(super) async fn exercise(
     assert_eq!(data["tasks"]["tasks"][0]["type"], "gpui-greeting");
     view.read_with(cx, |app, _| assert!(!app.tasks.busy()));
     command(cx, "testTask");
-    wait_until!(view, cx, |app: &Workbench, _: &App| app
-        .tasks
-        .reviewing()
-        .is_some());
-    view.update(cx, |app, cx| {
-        app.answer_task(app.tasks.reviewing().unwrap(), false, cx)
+    // It waits for a script until somebody stops it.
+    wait_until!(view, cx, |app: &Workbench, _: &App| {
+        app.tasks
+            .label()
+            .is_some_and(|label| label.starts_with("#1 "))
+            && app.tasks.busy()
     });
+    command(cx, "stopTasks");
+    wait_until!(view, cx, |app: &Workbench, _: &App| !app.tasks.busy());
     command(cx, tasks::DEFAULT_BUILD);
     enter(cx, "API");
     enter(cx, "Compile");
