@@ -75,8 +75,78 @@ fn fallback_executable_literal_argv_and_profile_environment_override() {
     ];
     assert_eq!(asked, env(&rows));
     let system = catalog.command(&catalog.choices().next().unwrap()).unwrap();
-    assert!(system.is_default_prog());
+    assert!(is_usual(&system));
     assert_eq!(system.get_env("GPUI_PICK"), Some(OsStr::new("inherited")));
+}
+
+#[test]
+fn a_found_shell_says_what_others_can_change() {
+    let (dir, project, exe) = fixture();
+    let settings = json!({(key("env")):{"GPUI_BASE":"ok"}});
+    let mut catalog = Catalog::from_user(&settings, &project).unwrap();
+    let script = dir.path().join("start.cmd");
+    let mut add = |name: &str, is_open: bool, needs: Option<(PathBuf, bool)>| {
+        let found = found::Found {
+            name: name.into(),
+            paths: vec![exe.with_file_name("missing.exe"), exe.clone()],
+            args: vec!["--login", "a b"],
+            env: Some(("GPUI_FOUND", "1")),
+            needs,
+            is_open,
+            is_extra: true,
+        };
+        catalog.add_found(found, &project);
+    };
+    add("Closed", false, None);
+    add("Open", true, None);
+    add("Incomplete", false, Some((script.clone(), true)));
+    fs::write(&script, "").unwrap();
+    add("Script", false, Some((script.clone(), true)));
+    add("Own script", false, Some((script.clone(), false)));
+    let selection = |name: &str| {
+        let mut choices = catalog.choices();
+        choices.find(|choice| choice.name.as_deref() == Some(name))
+    };
+    assert!(selection("Incomplete").is_none());
+    let open = |name: &str| {
+        let choice = selection(name).unwrap();
+        catalog.open_to_others(&choice).map(str::to_owned)
+    };
+    assert_eq!(open("Closed"), None);
+    assert_eq!(open("Own script"), None);
+    assert_eq!(open("Open"), Some(exe.display().to_string()));
+    assert_eq!(open("Script"), Some(script.display().to_string()));
+    let choice = selection("Script").unwrap();
+    let line = catalog.summary(&choice);
+    let path = exe.display();
+    assert_eq!(line, format!("{path} --login \"a b\" {}", script.display()));
+    let command = catalog.command(&choice).unwrap();
+    assert_eq!(command.get_env("GPUI_FOUND"), Some(OsStr::new("1")));
+    assert_eq!(command.get_env("GPUI_BASE"), Some(OsStr::new("ok")));
+}
+
+/// Windows writes the folder of its shell in several ways.
+fn is_usual(command: &CommandBuilder) -> bool {
+    let program = PathBuf::from(&command.get_argv()[0]);
+    let usual = found::usual().unwrap();
+    workspace::canonicalize(&program).unwrap() == workspace::canonicalize(&usual).unwrap()
+}
+
+#[test]
+fn the_usual_shell_starts_as_its_first_profile_says() {
+    let (_dir, project, _exe) = fixture();
+    let usual = found::usual().unwrap();
+    let settings = json!({(key("profiles")):{"Own":{"path":usual,"args":["own"]}}});
+    let mut catalog = Catalog::from_user(&settings, &project).unwrap();
+    let args = |catalog: &Catalog| catalog.system.args.clone();
+    catalog.name_usual(&["Missing".into(), "Own".into()]);
+    assert_eq!(args(&catalog), ["own"]);
+    // Nobody has agreed to one that others can change.
+    let own = catalog.profiles.get_mut("Own").unwrap();
+    own.open = Some("shell".into());
+    own.args = vec!["changed".into()];
+    catalog.name_usual(&["Own".into()]);
+    assert_eq!(args(&catalog), ["own"]);
 }
 
 #[test]
@@ -119,12 +189,8 @@ fn stale_and_restricted_launches_cannot_reuse_a_profile() {
             .command(&catalog.choices().next().unwrap())
             .is_err()
     );
-    assert!(
-        restricted
-            .command(&restricted.selected().unwrap())
-            .unwrap()
-            .is_default_prog()
-    );
+    let usual = restricted.command(&restricted.selected().unwrap());
+    assert!(is_usual(&usual.unwrap()));
     settings[key("env")]["GPUI_BASE"] = json!("changed");
     let changed = Catalog::from_user(&settings, &project).unwrap();
     assert!(changed.command(&choice).is_err());
@@ -183,7 +249,11 @@ fn project_programs_and_unsafe_or_invalid_options_stay_out_of_the_picker() {
 #[test]
 fn os_specific_user_settings_hide_builtins_and_exclude_other_scopes() {
     let (_dir, project, _exe) = fixture();
-    let known = *builtins().keys().next().unwrap();
+    let known = if cfg!(windows) {
+        "Command Prompt"
+    } else {
+        "bash"
+    };
     let mut user = json!({(key("profiles")):{(known):null},(key("defaultProfile")):null});
     let other = if OS == "windows" { "osx" } else { "windows" };
     user[format!("terminal.integrated.defaultProfile.{other}")] = json!("Foreign");
@@ -280,6 +350,7 @@ fn shells_of_another_computer_never_start_here() {
         "system": "linux", "shell": "/usr/bin/zsh", "profiles": [
             {"name": "bash", "path": "/bin/bash", "args": ["-l"], "icon": "terminal-bash"},
             {"name": "Mine", "path": "/opt/fish", "overrides": true, "usual": true},
+            {"name": "sh", "path": "/bin/sh", "detected": true, "open": "/bin/sh"},
         ],
     }))
     .unwrap();
@@ -289,7 +360,14 @@ fn shells_of_another_computer_never_start_here() {
     let program = catalog.program(&choice).unwrap();
     assert_eq!(program.path.as_deref(), Some("/opt/fish"));
     assert_eq!(catalog.face(&choice).unwrap().name.as_deref(), Some("Mine"));
-    assert_eq!(catalog.choices().count(), 3);
+    assert_eq!(catalog.choices().count(), 4);
+    let extra = catalog.choices().filter(|choice| catalog.is_extra(choice));
+    let extra: Vec<_> = extra.collect();
+    assert_eq!(extra[0].name.as_deref(), Some("sh"));
+    assert_eq!(
+        (extra.len(), catalog.open_to_others(&extra[0])),
+        (1, Some("/bin/sh"))
+    );
     for choice in catalog.choices() {
         assert!(catalog.command(&choice).is_err());
         assert!(catalog.program(&choice).is_ok());

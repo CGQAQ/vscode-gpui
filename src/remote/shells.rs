@@ -579,6 +579,10 @@ pub struct Profile {
     /// The name goes to its terminals as well.
     pub overrides: bool,
     pub usual: bool,
+    /// Nobody asked for it in a setting.
+    pub detected: bool,
+    /// What it runs from a folder that others can change.
+    pub open: Option<String>,
 }
 
 /// The folder that a program over there names, as a path here.

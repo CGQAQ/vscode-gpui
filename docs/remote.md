@@ -127,7 +127,7 @@ Settings that belong to a machine, such as the path of a compiler, come from the
 
 ## Terminals
 
-A [terminal](terminal.md) of such a window runs a shell of the other computer, in the folder there. The list of profiles shows the shells of that computer, and says so. Your settings for its system count, such as `terminal.integrated.profiles.linux` for a Linux computer, no matter which system you use yourself. Without trust, only its usual shell starts.
+A [terminal](terminal.md) of such a window runs a shell of the other computer, in the folder there. The list of profiles shows the shells of that computer with their paths there. Your settings for its system count, such as `terminal.integrated.profiles.linux` for a Linux computer, no matter which system you use yourself. Without trust, only its usual shell starts.
 
 [Suggestions](terminal.md#suggestions-while-you-type) come from extensions of the other computer, with the names of its files and folders. VS Code's extension for them is part of the server over there. **Run Recent Command** also lists what the shell has in its history file over there, and **Go to Recent Directory** lists only folders of that computer.
 

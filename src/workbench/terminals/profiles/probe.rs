@@ -1,6 +1,10 @@
 //! Exercise private shell launches with disposable user and workspace settings.
 #![allow(clippy::disallowed_methods, reason = "the main window draws last")]
-use super::*;
+use super::{
+    model::found::{Found, MORE},
+    *,
+};
+use crate::workbench::smoke::answers;
 use gpui::AsyncApp;
 use std::{fs, sync::OnceLock};
 
@@ -20,9 +24,14 @@ pub(in crate::workbench) fn plain_shell(profile: &Path) {
 }
 
 fn command(tag: &str) -> Value {
+    let (path, args) = start();
+    json!({"path":path,"args":args,"env":{"GPUI_TARGET":tag}})
+}
+
+fn start() -> (String, Vec<&'static str>) {
     #[cfg(unix)]
     let (path, args) = (
-        "/bin/sh",
+        "/bin/sh".to_owned(),
         vec![
             "-c",
             "printf 'profile:%s:%s\\n' \"$GPUI_TARGET\" \"$GPUI_GLOBAL\"; case \"$PWD\" in */profile-peer) echo dir-peer;; */hello-world) echo dir-api;; esac; exec cat",
@@ -38,7 +47,7 @@ fn command(tag: &str) -> Value {
             "echo profile:%GPUI_TARGET%:%GPUI_GLOBAL% & if exist peer.txt (echo dir-peer) else (echo dir-api)",
         ],
     );
-    json!({"path":path,"args":args,"env":{"GPUI_TARGET":tag}})
+    (path, args)
 }
 
 pub(in crate::workbench) fn launch(root: &Path, file: &Path) -> Launch {
@@ -197,6 +206,44 @@ pub(in crate::workbench) async fn exercise(
                 .any(|s| s.contains("Terminal profile unavailable"))
         );
     });
+
+    // Others can change this one, so it starts only after a question.
+    let (path, args) = start();
+    let question = format!(
+        "This terminal profile uses a potentially unsafe path that can be modified by another user: \"{path}\". Are you sure you want to use it?"
+    );
+    *MORE.lock().unwrap() = Some(Found {
+        name: "Open Shell".into(),
+        paths: vec![path.into()],
+        args,
+        env: Some(("GPUI_TARGET", "open")),
+        needs: None,
+        is_open: true,
+        is_extra: true,
+    });
+    view.read_with(cx, |app, _| {
+        let offers = app.shell_offers();
+        let is_offered = |name| offers.iter().any(|(own, _)| own.as_deref() == Some(name));
+        assert!(is_offered("Private A") && !is_offered("Open Shell"));
+    });
+    cx.update(answers::install);
+    for answer in ["Cancel", "Yes"] {
+        cx.update(|cx| answers::expect(cx, &question, answer));
+        open(cx, "terminalProfile");
+        choose(cx, "Open Shell");
+        assert!(cx.update(|cx| answers::done(cx)));
+        cx.background_executor()
+            .timer(Duration::from_millis(100))
+            .await;
+        view.read_with(cx, |app, _| {
+            assert_eq!(app.picker.is_some(), answer == "Yes");
+            assert_eq!(app.terminals.panes.len(), 2);
+        });
+    }
+    draw(cx, "terminal-profile-folder");
+    choose(cx, "Peer");
+    draw(cx, "");
+    ready(view, cx, "open", "dir-peer").await;
     println!(
         "Verified user-only private shell profiles, keyboard selection, saved default, working directories, environments and stale launch rejection."
     );

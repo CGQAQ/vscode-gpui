@@ -92,6 +92,8 @@ pub(in crate::workbench) struct Menu {
     choosing_default: bool,
     /// Alt puts the new terminal beside the one in use.
     split: bool,
+    /// The user knows that others can change the program.
+    is_sure: bool,
     current: Option<usize>,
     rows: Vec<Row>,
 }
@@ -101,18 +103,12 @@ impl Menu {
         let trusted = app.is_trusted();
         let own = choosing_default || app.uses_own_shells();
         let catalog = Catalog::of(app, own)?;
-        let place = app.authority().map(crate::remote::place);
         let mut current = None;
         let mut rows = vec![];
         for choice in catalog.choices() {
-            let mut detail: String = if !own {
-                "Restricted Mode".into()
-            } else if choice.name.is_some() {
-                place
-                    .as_ref()
-                    .map_or("Local shell".into(), |place| format!("Shell of {place}"))
-            } else {
-                "Operating system shell".into()
+            let mut detail = match own {
+                true => catalog.summary(&choice),
+                false => "Restricted Mode".into(),
             };
             if choice.name == catalog.default {
                 current = Some(rows.len());
@@ -153,6 +149,7 @@ impl Menu {
             default: catalog.default,
             choosing_default,
             split: false,
+            is_sure: false,
             current,
             rows,
         })
@@ -209,6 +206,30 @@ impl Menu {
         );
         ensure!(index < self.rows.len(), "Profile not found.");
         self.split |= w.modifiers().alt;
+        if let Target::Open(choice) = &self.rows[index].target
+            && !self.is_sure
+            && let Some(file) = Catalog::of(app, true)?.open_to_others(choice)
+        {
+            let question = format!(
+                "This terminal profile uses a potentially unsafe path that can be modified by another user: \"{file}\". Are you sure you want to use it?"
+            );
+            let question = phrase(&question);
+            let answer = w.ask(
+                PromptLevel::Warning,
+                &question,
+                None,
+                &["Yes", "Cancel"],
+                cx,
+            );
+            self.is_sure = true;
+            let next = cx.spawn_in(w, async move |app, cx| {
+                if answer.await == Ok(0) {
+                    let _ = app.update_here(cx, |app, w, cx| self.submit(Some(index), app, w, cx));
+                }
+            });
+            next.detach();
+            return Ok(());
+        }
         let place = match app.selected_terminal_id().filter(|_| self.split) {
             Some(id) if app.editor_index_for_terminal(id).is_some() => {
                 Destination::Editor(Some(-2))
@@ -380,7 +401,8 @@ impl Workbench {
             .collect();
         let named = user[key("defaultProfile")].is_string();
         let automation = user[key("automationProfile")].clone();
-        let greets = greet && (named || automation.is_object());
+        // The host doesn't look for PowerShell.
+        let greets = greet && (named || automation.is_object() || cfg!(windows));
         if std::mem::replace(&mut self.terminals.usual, user.clone()) == user && !greets {
             return;
         }
@@ -395,7 +417,9 @@ impl Workbench {
                 && !command.is_default_prog()
             {
                 let mut words = (command.get_argv().iter()).map(|word| word.to_string_lossy());
-                event["name"] = json!(name);
+                if let Some(name) = name {
+                    event["name"] = json!(name);
+                }
                 event["path"] = json!(words.next());
                 event["args"] = words.map(|word| json!(word)).collect();
             }
@@ -450,9 +474,9 @@ impl Workbench {
         };
         let name = arg["profileName"].as_str();
         let is_own = self
-            .shell_offers()
+            .all_shells()
             .iter()
-            .any(|(own, _)| own.as_deref() == name);
+            .any(|(own, ..)| own.as_deref() == name);
         // The host has asked its extensions before.
         if is_own || arg["sought"] == true || !self.offers_extension_shells() {
             self.start_profile(name, place, None, w, cx);
@@ -494,17 +518,25 @@ impl Workbench {
         }
     }
 
-    /// The names of all profiles, and whether new terminals use one of them.
+    /// The names of the profiles for a menu, and whether new terminals use one
+    /// of them. Shells that nobody asked for are only in the list.
     pub(super) fn shell_offers(&self) -> Vec<(Option<String>, bool)> {
+        let offers = self.all_shells().into_iter();
+        let offers = offers.filter(|(_, usual, is_extra)| *usual || !is_extra);
+        offers.map(|(name, usual, _)| (name, usual)).collect()
+    }
+
+    fn all_shells(&self) -> Vec<(Option<String>, bool, bool)> {
         let catalog = match Catalog::of(self, self.uses_own_shells()) {
             Ok(catalog) => catalog,
             // It starts as soon as they are known.
-            Err(_) if self.authority().is_some() => return vec![(None, true)],
+            Err(_) if self.authority().is_some() => return vec![(None, true, false)],
             Err(_) => Catalog::restricted(),
         };
         let offers = catalog.choices().map(|choice| {
             let usual = choice.name == catalog.default;
-            (choice.name, usual)
+            let is_extra = catalog.is_extra(&choice);
+            (choice.name, usual, is_extra)
         });
         offers.collect()
     }

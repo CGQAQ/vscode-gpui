@@ -5,6 +5,7 @@ use crate::{remote::shells, shell_env};
 use sha2::{Digest, Sha256};
 use std::{env, fs};
 
+pub(super) mod found;
 mod wsl;
 
 #[cfg(target_os = "macos")]
@@ -32,8 +33,9 @@ struct Executable {
     resolved: PathBuf,
 }
 
-// Never put a command, arguments or environment into picker state, telemetry
-// or an extension event. Only a selection fingerprint survives the launch.
+// Never put an environment into picker state, telemetry or an extension event.
+// Only a selection fingerprint survives the launch.
+#[derive(Clone)]
 struct Shell {
     path: Option<Executable>,
     args: Vec<String>,
@@ -41,6 +43,11 @@ struct Shell {
     /// A shell of another computer has all of this there.
     there: Option<shells::Program>,
     face: Face,
+    /// What it runs from a folder that other people of this computer can
+    /// change.
+    open: Option<String>,
+    /// It is only here because the computer has it.
+    is_extra: bool,
 }
 
 impl Shell {
@@ -157,6 +164,13 @@ fn executable(path: &Path, project: &workspace::Project) -> Option<Executable> {
     if !path.is_absolute() || path.to_str().is_none() || project.folder(path).is_some() {
         return None;
     }
+    #[cfg(windows)]
+    if is_store_link(path) {
+        return Some(Executable {
+            requested: path.to_owned(),
+            resolved: path.to_owned(),
+        });
+    }
     let canonical = workspace::canonicalize(path).ok()?;
     if canonical.to_str().is_none() || project.folder(&canonical).is_some() {
         return None;
@@ -173,12 +187,31 @@ fn executable(path: &Path, project: &workspace::Project) -> Option<Executable> {
         }
     }
     #[cfg(windows)]
-    if !canonical.extension()?.to_str()?.eq_ignore_ascii_case("exe") {
-        return None;
+    {
+        let kind = canonical.extension()?.to_str()?.to_ascii_lowercase();
+        if !["exe", "com", "cmd", "bat"].contains(&kind.as_str()) {
+            return None;
+        }
     }
     Some(Executable {
         requested: path.to_owned(),
         resolved: canonical,
+    })
+}
+
+/// Only the system can follow the links to the programs of its store.
+#[cfg(windows)]
+fn is_store_link(path: &Path) -> bool {
+    let store = env::var_os("LOCALAPPDATA").map(PathBuf::from);
+    let store = store.map(|local| local.join("Microsoft").join("WindowsApps"));
+    store.is_some_and(|store| path.starts_with(store)) && found::is_there(path)
+}
+
+/// The first of some shells that exists.
+fn first(paths: &[PathBuf], project: &workspace::Project) -> Option<Executable> {
+    paths.iter().find_map(|path| match path.is_absolute() {
+        true => executable(path, project),
+        false => resolve(path.to_str()?, project),
     })
 }
 
@@ -205,25 +238,6 @@ fn resolve(raw: &str, project: &workspace::Project) -> Option<Executable> {
         .find_map(|dir| executable(&dir.join(&path), project))
 }
 
-fn builtins() -> BTreeMap<&'static str, &'static str> {
-    #[cfg(windows)]
-    let entries = [
-        ("PowerShell", "pwsh.exe"),
-        ("Windows PowerShell", "powershell.exe"),
-        ("Command Prompt", "cmd.exe"),
-        ("Git Bash", "${env:ProgramFiles}\\Git\\bin\\bash.exe"),
-    ];
-    #[cfg(not(windows))]
-    let entries = [
-        ("bash", "bash"),
-        ("zsh", "zsh"),
-        ("sh", "sh"),
-        ("fish", "fish"),
-        ("pwsh", "pwsh"),
-    ];
-    BTreeMap::from(entries)
-}
-
 /// The icon, the color and perhaps the name for the terminals of a profile.
 fn face(name: &str, value: &Value) -> Face {
     let text = |value: &Value| {
@@ -236,9 +250,10 @@ fn face(name: &str, value: &Value) -> Face {
     let source = value["source"].as_str().and_then(symbols::of_profile);
     Face {
         name: (value["overrideName"] == true).then(|| name.to_owned()),
-        icon: text(icon)
-            .or_else(|| text(&icon["id"]))
-            .or_else(|| source.map(str::to_owned)),
+        icon: text(icon).or_else(|| text(&icon["id"])).or_else(|| {
+            let usual = source.or_else(|| symbols::of_profile(name));
+            usual.map(str::to_owned)
+        }),
         color: text(&value["color"]).or_else(|| text(&icon["color"]["id"])),
         ..Default::default()
     }
@@ -250,20 +265,21 @@ fn shell(
     project: &workspace::Project,
     base: &BTreeMap<String, Option<String>>,
 ) -> Result<Shell> {
+    #[cfg(windows)]
+    let source = (value["source"].as_str())
+        .filter(|_| value["path"].is_null())
+        .and_then(|source| found::source(source, project));
+    #[cfg(not(windows))]
+    let source = None::<found::Found>;
     let path = match &value["path"] {
         Value::String(file) => resolve(file, project),
         Value::Array(files) if files.len() <= 16 && files.iter().all(Value::is_string) => files
             .iter()
             .filter_map(Value::as_str)
             .find_map(|file| resolve(file, project)),
-        Value::Null if cfg!(windows) => value["source"].as_str().and_then(|source| {
-            let entries = builtins();
-            resolve(entries.get(source)?, project).or_else(|| {
-                (source == "PowerShell")
-                    .then(|| resolve("powershell.exe", project))
-                    .flatten()
-            })
-        }),
+        Value::Null => source
+            .as_ref()
+            .and_then(|found| first(&found.paths, project)),
         _ => None,
     }
     .context("Terminal profile needs an available executable outside the workspace.")?;
@@ -279,6 +295,8 @@ fn shell(
                     .context("Expected a terminal argument string.")?,
             )?);
         }
+    } else if let Some(source) = source {
+        args = source.args.into_iter().map(str::to_owned).collect();
     }
     let mut env = base.clone();
     overlay(&mut env, &value["env"])?;
@@ -288,11 +306,36 @@ fn shell(
         env,
         there: None,
         face: face(name, value),
+        open: None,
+        is_extra: false,
     })
+}
+
+/// The shell of the system, for someone who has chosen none.
+fn usual() -> Shell {
+    let path = found::usual().filter(|path| found::is_there(path));
+    let name = path.as_deref().and_then(Path::file_stem);
+    let name = name.and_then(|name| name.to_str()).unwrap_or_default();
+    // On macOS each terminal has a login shell. Only that one sets the PATH.
+    let is_login = cfg!(target_os = "macos") && matches!(name, "bash" | "zsh" | "fish");
+    Shell {
+        face: Face::new(None, symbols::of_shell(name)),
+        args: is_login.then(|| "-l".into()).into_iter().collect(),
+        path: path.map(|path| Executable {
+            resolved: workspace::canonicalize(&path).unwrap_or_else(|_| path.clone()),
+            requested: path,
+        }),
+        env: BTreeMap::new(),
+        there: None,
+        open: None,
+        is_extra: false,
+    }
 }
 
 pub(super) struct Catalog {
     pub default: Option<String>,
+    /// The variables for all shells.
+    env: BTreeMap<String, Option<String>>,
     system: Shell,
     profiles: BTreeMap<String, Shell>,
     /// Shells get nothing that the files of the login shell set.
@@ -320,6 +363,8 @@ impl Catalog {
             env: BTreeMap::new(),
             there: Some(program),
             face,
+            open: None,
+            is_extra: false,
         };
         let usual = shells.shell.rsplit(['/', '\\']).next().unwrap_or_default();
         let usual = usual.strip_suffix(".exe").unwrap_or(usual);
@@ -329,6 +374,7 @@ impl Catalog {
         };
         let mut catalog = Self {
             default: None,
+            env: BTreeMap::new(),
             system: shell(system, Face::new(None, symbols::of_shell(usual))),
             profiles: BTreeMap::new(),
             bare: false,
@@ -347,7 +393,11 @@ impl Catalog {
                 color: profile.color.clone(),
                 ..Default::default()
             };
-            let shell = shell(profile.program.clone(), face);
+            let shell = Shell {
+                open: profile.open.clone(),
+                is_extra: profile.detected,
+                ..shell(profile.program.clone(), face)
+            };
             catalog.profiles.insert(name.clone(), shell);
         }
         catalog
@@ -386,27 +436,20 @@ impl Catalog {
                 path: Some(wsl.clone()),
                 face: Face::new(None, Some(wsl::icon(&system))),
                 args: vec!["-d".into(), system],
-                env: self.system.env.clone(),
+                env: self.env.clone(),
                 there: None,
+                open: None,
+                is_extra: false,
             };
             self.profiles.insert(name, shell);
         }
     }
 
     pub(super) fn restricted() -> Self {
-        let usual = env::var_os(if cfg!(windows) { "ComSpec" } else { "SHELL" });
-        let usual = usual.map(PathBuf::from);
-        let usual = usual.as_deref().and_then(Path::file_stem);
-        let icon = usual.and_then(|name| symbols::of_shell(name.to_str()?));
         Self {
             default: None,
-            system: Shell {
-                path: None,
-                args: vec![],
-                env: BTreeMap::new(),
-                there: None,
-                face: Face::new(None, icon),
-            },
+            env: BTreeMap::new(),
+            system: usual(),
             profiles: BTreeMap::new(),
             bare: false,
             skipped: 0,
@@ -428,27 +471,20 @@ impl Catalog {
         );
         catalog.default = default.as_str().map(str::to_owned);
         catalog.bare = user["terminal.integrated.inheritEnv"] == false;
-        overlay(&mut catalog.system.env, &user[key("env")])?;
-        for (name, program) in builtins() {
-            if profiles.get(name).is_none()
-                && let Some(path) = resolve(program, project)
-            {
-                // On macOS each terminal has a login shell. Only that one
-                // sets the PATH there.
-                let is_login = cfg!(target_os = "macos") && matches!(name, "bash" | "zsh" | "fish");
-                catalog.profiles.insert(
-                    name.into(),
-                    Shell {
-                        path: Some(path),
-                        args: is_login.then(|| "-l".into()).into_iter().collect(),
-                        env: catalog.system.env.clone(),
-                        there: None,
-                        face: Face::new(None, symbols::of_profile(name)),
-                    },
-                );
+        overlay(&mut catalog.env, &user[key("env")])?;
+        catalog.system.env = catalog.env.clone();
+        let mut order = vec![];
+        let all = found::all(project).into_iter();
+        #[cfg(feature = "smoke")]
+        let all = all.chain(found::MORE.lock().unwrap().clone());
+        for found in all {
+            order.push(found.name.clone());
+            if profiles.get(&found.name).is_none() {
+                catalog.add_found(found, project);
             }
         }
         if let Some(profiles) = profiles.as_object() {
+            order.extend(profiles.keys().cloned());
             ensure!(
                 profiles.len() <= 256,
                 "Too many terminal profiles. Edit user settings.json."
@@ -460,7 +496,7 @@ impl Catalog {
                 if !name.trim().is_empty()
                     && name.len() <= 128
                     && !name.chars().any(char::is_control)
-                    && let Ok(profile) = shell(name, value, project, &catalog.system.env)
+                    && let Ok(profile) = shell(name, value, project, &catalog.env)
                 {
                     catalog.profiles.insert(name.clone(), profile);
                 } else {
@@ -468,7 +504,52 @@ impl Catalog {
                 }
             }
         }
+        catalog.name_usual(&order);
         Ok(catalog)
+    }
+
+    fn add_found(&mut self, found: found::Found, project: &workspace::Project) {
+        let Some(path) = first(&found.paths, project) else {
+            return;
+        };
+        let mut args: Vec<String> = found.args.iter().map(|arg| (*arg).to_owned()).collect();
+        let mut open = found.is_open.then(|| path.requested.display().to_string());
+        if let Some((file, is_open)) = found.needs {
+            if !file.is_file() {
+                return;
+            }
+            let file = file.display().to_string();
+            open = open.or_else(|| is_open.then(|| file.clone()));
+            args.push(file);
+        }
+        let mut env = self.env.clone();
+        env.extend(
+            found
+                .env
+                .map(|(name, value)| (name.to_owned(), Some(value.to_owned()))),
+        );
+        let face = Face::new(None, symbols::of_profile(&found.name));
+        let shell = Shell {
+            path: Some(path),
+            args,
+            env,
+            there: None,
+            face,
+            open,
+            is_extra: found.is_extra,
+        };
+        self.profiles.insert(found.name, shell);
+    }
+
+    /// The first profile that starts the shell of the system says how.
+    fn name_usual(&mut self, order: &[String]) {
+        let stem = |shell: &Shell| Some(shell.path.as_ref()?.requested.file_stem()?.to_owned());
+        let usual = stem(&self.system);
+        let mut shells = order.iter().filter_map(|name| self.profiles.get(name));
+        let same = shells.find(|shell| usual.is_some() && stem(shell) == usual);
+        if let Some(shell) = same.filter(|shell| shell.open.is_none()) {
+            self.system = shell.clone();
+        }
     }
 
     fn find(&self, name: Option<&str>) -> Result<&Shell> {
@@ -504,6 +585,56 @@ impl Catalog {
         Ok(())
     }
 
+    /// Whether nobody asked for a shell, neither the user nor VS Code.
+    pub(super) fn is_extra(&self, selection: &Selection) -> bool {
+        let shell = self.find(selection.name.as_deref());
+        shell.is_ok_and(|shell| shell.is_extra)
+    }
+
+    /// What a profile runs from a folder that others can change.
+    pub(super) fn open_to_others(&self, selection: &Selection) -> Option<&str> {
+        self.find(selection.name.as_deref()).ok()?.open.as_deref()
+    }
+
+    /// The program of a profile with its arguments, in one line.
+    pub(super) fn summary(&self, selection: &Selection) -> String {
+        let Ok(shell) = self.find(selection.name.as_deref()) else {
+            return String::new();
+        };
+        let (path, args) = match &shell.there {
+            Some(there) => {
+                let args = match &there.args {
+                    Value::Array(args) => {
+                        let args = args.iter().filter_map(Value::as_str);
+                        args.map(str::to_owned).collect()
+                    }
+                    Value::String(line) => {
+                        return format!("{} {line}", there.path.as_deref().unwrap_or_default());
+                    }
+                    _ => vec![],
+                };
+                (there.path.clone().unwrap_or_default(), args)
+            }
+            None => {
+                let path = shell.path.as_ref().map(|path| path.requested.display());
+                (
+                    path.map(|path| path.to_string()).unwrap_or_default(),
+                    shell.args.clone(),
+                )
+            }
+        };
+        let quoted = args
+            .iter()
+            .map(|arg| match arg.contains(' ') || arg.is_empty() {
+                true => format!("\"{arg}\""),
+                false => arg.clone(),
+            });
+        std::iter::once(path)
+            .chain(quoted)
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+
     pub(super) fn face(&self, selection: &Selection) -> Result<Face> {
         Ok(self.find(selection.name.as_deref())?.face.clone())
     }
@@ -517,7 +648,7 @@ impl Catalog {
         asked: &mut BTreeMap<String, Option<String>>,
     ) -> Result<()> {
         for (name, value) in &self.find(selection.name.as_deref())?.env {
-            let is_general = self.system.env.get(name) == Some(value);
+            let is_general = self.env.get(name) == Some(value);
             if !is_general || !asked.contains_key(name) {
                 asked.insert(name.clone(), value.clone());
             }
@@ -532,7 +663,7 @@ impl Catalog {
             true => a.eq_ignore_ascii_case(b),
             false => a == b,
         };
-        for (name, value) in &self.system.env {
+        for (name, value) in &self.env {
             if !asked.keys().any(|known| same(known, name)) {
                 asked.insert(name.clone(), value.clone());
             }

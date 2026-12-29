@@ -70,7 +70,8 @@ pub(super) fn of_profile(name: &str) -> Option<&'static str> {
         "PowerShell" | "Windows PowerShell" | "pwsh" => "terminal-powershell",
         "Command Prompt" => "terminal-cmd",
         "Git Bash" => "terminal-git-bash",
-        "bash" => "terminal-bash",
+        "bash" | "bash (MSYS2)" => "terminal-bash",
+        "tmux" => "terminal-tmux",
         _ => return None,
     })
 }

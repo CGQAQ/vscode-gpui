@@ -150,11 +150,12 @@ export function createTerminals({ terminals, environment, authority, send, log }
       });
       try {
         const [profiles, shell] = await Promise.all([
-          call('$getProfiles', asker, get('profiles'), get('defaultProfile') ?? undefined, false),
+          call('$getProfiles', asker, get('profiles'), get('defaultProfile') ?? undefined, true),
           call('$getDefaultSystemShell', undefined),
         ]);
-        return { value: { system, shell, profiles: profiles.map(({ profileName, path, args, env, icon, color, overrideName, isDefault }) =>
-          ({ name: profileName, path, args, env, icon: icon?.id, color, overrides: !!overrideName, usual: !!isDefault })) } };
+        return { value: { system, shell, profiles: profiles.map(({ profileName, path, args, env, icon, color, overrideName, isDefault, isAutoDetected, isUnsafePath, requiresUnsafePath }) =>
+          ({ name: profileName, path, args, env, icon: icon?.id, color, overrides: !!overrideName, usual: !!isDefault, detected: !!isAutoDetected,
+            open: isUnsafePath ? path : requiresUnsafePath || undefined })) } };
       } finally { answers.dispose(); }
     },
     /** Start a program. `start` is a folder, and `settings` has what the server looks at itself. */

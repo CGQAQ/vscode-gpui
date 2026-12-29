@@ -107,10 +107,12 @@ test('the shells are those of the other computer', async t => {
   assert.equal(name, system);
   assert(usual);
   const mine = profiles.find(({ name }) => name === 'Mine');
-  assert.deepEqual(mine, { name: 'Mine', path: process.execPath, args: ['-i'], env: { A: 'b' }, icon: 'star', overrides: true, usual: true });
+  assert.deepEqual(mine, { name: 'Mine', path: process.execPath, args: ['-i'], env: { A: 'b' }, icon: 'star', overrides: true, usual: true, detected: false });
   assert(!profiles.some(({ name }) => name === 'Gone'));
   // Those of VS Code are there as well.
-  if (system === 'windows') assert(profiles.some(({ name }) => name === 'Command Prompt'));
+  if (system === 'windows') assert(profiles.some(({ name, detected }) => name === 'Command Prompt' && !detected));
+  // Each computer has more shells than a setting names.
+  assert(profiles.some(({ detected }) => detected));
 });
 
 test('a new connection goes on with a program', async t => {

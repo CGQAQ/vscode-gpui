@@ -1,6 +1,6 @@
 # Code GPUI roadmap
 
-**Current release** [0.856.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.857.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 This page says [what works and what is missing](#what-works-today), and [what nobody has seen working yet](#behavior-still-to-verify).
 
@@ -58,6 +58,7 @@ What comes first is at the top.
 
 ## Recent milestones
 
+- [x] **0.857** · Terminals [find the shells of a computer](docs/terminal.md#choose-the-shell-and-its-environment) as VS Code does, and start PowerShell on Windows.
 - [x] **0.856** · [Groups of tasks](docs/tasks.md#run-a-group-of-tasks) can start servers and watchers, which go on after a program and serve the next one.
 - [x] **0.855** · F5 starts [what Run and Debug shows](docs/debugging.md#choose-what-starts), and extensions start their debuggers without a question.
 - [x] **0.854** · [Tasks](docs/tasks.md) of a trusted folder start without a question.

@@ -251,7 +251,16 @@ On Windows, the lines on the screen become one line again. Lines above the scree
 
 ## Choose the shell and its environment
 
-**Terminal: Select Default Profile** chooses the shell for new terminals, and **New Terminal With Profile...** opens one with another shell. Press **Alt+Enter** in the list, or hold Alt and click, to put it beside the terminal in use. On Windows, each Linux system of WSL has a profile too. On macOS, the profiles for Bash, Zsh and Fish start a login shell. Your own profiles belong into your user settings, never into those of a folder:
+**Terminal: Select Default Profile** chooses the shell for new terminals, and **New Terminal With Profile...** opens one with another shell. Press **Alt+Enter** in the list, or hold Alt and click, to put it beside the terminal in use. Code GPUI finds the shells of your computer by itself:
+
+- On macOS and Linux it offers all shells of `/etc/shells`, and Bash, Zsh, Fish, tmux and PowerShell if they are in your `PATH`. A second Bash, for example of Homebrew, is called `bash (2)`. On macOS, the profiles for Bash, Zsh and Fish start a login shell.
+- On Windows it offers PowerShell, the Command Prompt, Git Bash, Cygwin, MSYS2, Cmder and each Linux system of WSL.
+
+If you choose no profile, new terminals start the shell of your account, or the newest PowerShell on Windows. The menu beside **New Terminal** has only the common shells and your own profiles. **Terminal: Create New Terminal (With Profile)** lists all.
+
+Cygwin, MSYS2 and Cmder are usually in folders that everybody who uses the computer can change. Code GPUI asks before it starts something from there.
+
+Your own profiles belong into your user settings, never into those of a folder:
 
 ```json
 "terminal.integrated.profiles.windows": {
@@ -269,7 +278,7 @@ Variables in `terminal.integrated.env.windows`, `terminal.integrated.env.osx` an
 
 Terminals only show UTF-8. If the variable `LANG` doesn't say so, Code GPUI sets it to the language of its own texts, such as `en_US.UTF-8` or `de_DE.UTF-8`.
 
-In Restricted Mode, terminals start the shell of the system and ignore your profiles.
+In Restricted Mode, terminals start the usual shell and ignore your profiles.
 
 These settings start with `terminal.integrated`:
 

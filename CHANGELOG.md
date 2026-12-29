@@ -1,5 +1,15 @@
 # Milestones
 
+## 0.857.0
+
+Terminals find your shells, as in VS Code.
+
+- On Windows, [a new terminal](docs/terminal.md#choose-the-shell-and-its-environment) starts the newest PowerShell instead of the Command Prompt. If you prefer the Command Prompt, choose it with **Terminal: Select Default Profile**.
+- On macOS and Linux, the list of profiles has all shells of `/etc/shells`, such as a newer Bash of Homebrew, and tmux. We could not try this on a Mac yet.
+- On Windows it has Cygwin, MSYS2 and Cmder too. Because other people can often change their folders, Code GPUI asks before it uses them. It also finds PowerShell and Git Bash from the Microsoft Store, from Scoop and in other folders.
+- The list shows the path of each shell and how it starts.
+- On Linux, a new terminal no longer starts a login shell. Bash reads `.bashrc` then.
+
 ## 0.856.0
 
 Groups of tasks work as in VS Code.
