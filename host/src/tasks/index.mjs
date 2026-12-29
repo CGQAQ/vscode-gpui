@@ -230,10 +230,8 @@ export function createTasks({ ext, menus, activate, resolveInputs, workspace, te
   /** The shell for tasks that don't name one. */
   async function shellOf(tasks) {
     const own = ownSetting(automationOf(computer.platform));
-    if (!computer.far || own?.path || !tasks.some(({ execution }) => execution && !execution.customExecution && execution.process == null)) return own;
-    const { path, args = [], env } = await usualShell();
-    // As in VS Code, a task doesn't log in on a Mac.
-    return { path, env, args: computer.platform === 'darwin' ? args.filter(arg => arg !== '-l') : args };
+    if (own?.path || !tasks.some(({ execution }) => execution && !execution.customExecution && execution.process == null)) return own;
+    return await usualShell() ?? own;
   }
 
   // Always bind the answer of the window to one immutable launch plan. It says

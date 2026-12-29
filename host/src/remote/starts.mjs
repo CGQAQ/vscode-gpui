@@ -40,18 +40,18 @@ export function workspaceThere({ remote, folder, layout }, id) {
   };
 }
 
-/** The shell over there that new terminals have. Whoever needs it waits until the window knows it. */
-export function usualShellThere() {
+/** The shell that new terminals have. In a window for another computer, whoever needs it waits until the window knows it. */
+export function usualShell(isThere) {
   let shell;
   const known = Promise.withResolvers();
   return {
     tell(value) {
       shell = value;
-      known.resolve();
+      if (value) known.resolve();
     },
     async wait() {
-      await raceTimeout(known.promise, PATIENCE);
-      if (!shell) throw new Error('The shells of the other computer are not known yet. Try again.');
+      if (isThere) await raceTimeout(known.promise, PATIENCE);
+      if (!shell && isThere) throw new Error('The shells of the other computer are not known yet. Try again.');
       return shell;
     },
   };

@@ -1,5 +1,14 @@
 # Milestones
 
+## 0.859.0
+
+Tasks run in your usual shell.
+
+- A shell task that doesn't name a shell runs in [the shell of new terminals](docs/tasks.md#choose-the-shell-for-tasks), with the arguments and variables of its profile. On Windows, tasks always used the old Windows PowerShell until now. On a Mac, the shell reads `.zprofile` first, so it finds tools that are only in the `PATH` from there. We could not try this on a Mac yet.
+- `terminal.integrated.automationProfile.windows`, `.osx` and `.linux` still choose another shell for tasks.
+- A task with `options.shell.args` but without `executable` gets the flag that runs a command. Until now it didn't start.
+- A shell of a Linux system (WSL) can run tasks too.
+
 ## 0.858.0
 
 The list of terminal profiles works as in VS Code.

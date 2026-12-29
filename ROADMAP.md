@@ -1,6 +1,6 @@
 # Code GPUI roadmap
 
-**Current release** [0.858.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.859.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 This page says [what works and what is missing](#what-works-today), and [what nobody has seen working yet](#behavior-still-to-verify).
 
@@ -58,6 +58,7 @@ What comes first is at the top.
 
 ## Recent milestones
 
+- [x] **0.859** · Tasks run in [the shell of new terminals](docs/tasks.md#choose-the-shell-for-tasks) with its startup files, unless they name another one.
 - [x] **0.858** · The [list of terminal profiles](docs/terminal.md#choose-the-shell-and-its-environment) has those of extensions, icons, sections and a button for a profile of your own.
 - [x] **0.857** · Terminals [find the shells of a computer](docs/terminal.md#choose-the-shell-and-its-environment) as VS Code does, and start PowerShell on Windows.
 - [x] **0.856** · [Groups of tasks](docs/tasks.md#run-a-group-of-tasks) can start servers and watchers, which go on after a program and serve the next one.

@@ -224,6 +224,22 @@ export function visiblePlan(plan) {
   return plan;
 }
 
+/** The words that make a shell run a command and end. */
+function commandFlags(kind) {
+  if (['powershell', 'pwsh'].includes(kind)) return ['-Command'];
+  // Without a shell over there, a line with several words is no program.
+  if (kind === 'wsl') return ['-e', 'sh', '-c'];
+  if (kind === 'cmd') return ['/d', '/c'];
+  return ['-c'];
+}
+
+/** As in VS Code, a word that is there stays the only one, unless something for it follows. */
+function withFlags(args, flags) {
+  const missing = flags.filter(flag => args.every((arg, index) => arg.toLowerCase() !== flag.toLowerCase()
+    || index + 1 < args.length && !args.slice(index + 1).every(next => next.startsWith('-'))));
+  return [...args, ...missing];
+}
+
 /** What runs for a task. `shown` has the same without passwords, if there are any. */
 export function plan(task, layout, file, inputs, shell, shown, computer = here) {
   if (shown) return { ...plan(task, layout, file, inputs, shell, undefined, computer), shown: plan(task, layout, file, shown, shell, undefined, computer) };
@@ -263,11 +279,13 @@ export function plan(task, layout, file, inputs, shell, shown, computer = here) 
     const usual = far ? undefined : platform === 'win32' ? 'powershell.exe' : process.env.SHELL || '/bin/sh';
     executable = sub(options.executable || own.path || usual);
     const kind = shellName(executable, computer.paths), powershell = ['powershell', 'pwsh'].includes(kind), prompt = kind === 'cmd';
+    if (prompt && /^[\\/]{2}[^\\/]/.test(cwd)) throw new Error("Can't execute a shell command on an UNC drive using cmd.exe.");
     const first = own.path ? own.args ?? [] : powershell ? ['-NoProfile', '-NonInteractive'] : [];
-    const defaults = [...first, ...powershell ? ['-Command'] : prompt ? ['/d', '/c'] : ['-c']];
     const line = commandLine(execution, sub, executable, options.shell?.quoting ?? options.shellQuoting, computer);
     if (!line.trim()) throw new Error('The task command is empty');
-    const flags = (options.shellArgs ?? defaults).map(sub);
+    // A shell of the task's own gets just its words, if it has any.
+    const words = options.executable && options.shellArgs || withFlags(options.shellArgs ?? first, commandFlags(kind));
+    const flags = words.map(sub);
     args = [...flags, line];
     // Quotes in an argument reach the Command Prompt with a backslash. From a variable they come as they are.
     if (prompt && line.includes('"') && far) {

@@ -143,7 +143,7 @@ import { createGitThere, isOwnCommand, runsGit } from './remote/git.mjs';
 import { withOwnAddresses } from './remote/pages.mjs';
 import { createPipes } from './remote/pipes.mjs';
 import { createPortsThere } from './remote/ports.mjs';
-import { usualShellThere, workspaceThere } from './remote/starts.mjs';
+import { usualShell, workspaceThere } from './remote/starts.mjs';
 
 // The same file is also the program of the extension hosts beside this one.
 if (own) await serve();
@@ -451,10 +451,10 @@ const terminals = createTerminals({
 terminalRows(rowPlaces, terminals.number);
 const inputs = createInputResolver({ request, execute, send,
   answers: lastAnswers(join(URI.joinPath(init.environment.workspaceStorageHome, init.workspace.id).fsPath, 'inputs.json')) });
-const shellThere = usualShellThere();
+const terminalShell = usualShell(mode.remote !== undefined);
 const tasks = createTasks({ ext, menus, activate, resolveInputs: inputs.resolve, workspace: programWorkspace, terminals,
   extensions: gate.isOpen('MainThreadTask') ? init.extensions.allExtensions : [],
-  authority: mode.remote, isProvided: mode.folders !== undefined, files: () => docs.files, usualShell: shellThere.wait,
+  authority: mode.remote, isProvided: mode.folders !== undefined, files: () => docs.files, usualShell: terminalShell.wait,
   diagnostics: ui.problems, isOpen: docs.has,
   activeFile, userFile: userTasks(dataDir), send, request, report, dispatch, ui,
   setting: key => configuration.defaults.merge(configuration.userLocal, configuration.workspace).getValue(key),
@@ -1093,10 +1093,11 @@ settings.start(ext.ExtHostConfiguration, () => {
 }, docs.isDirty);
 await themes.initialize();
 // One of another computer is known later, and this computer has nothing like it.
-const usualShell = mode.remote !== undefined ? '' : process.platform === 'win32' ? process.env.ComSpec || 'cmd.exe' : process.env.SHELL || '/bin/sh';
+const systemShell = mode.remote !== undefined ? '' : process.platform === 'win32' ? process.env.ComSpec || 'cmd.exe' : process.env.SHELL || '/bin/sh';
 // The window tells which profile new terminals have, now and after each change.
-async function defaultShell({ name = 'Default', path = usualShell, args, env, automation } = {}) {
-  if (path) shellThere.tell({ path, args, env });
+async function defaultShell({ name = 'Default', path: told, args, env, automation } = {}) {
+  const path = told ?? systemShell;
+  terminalShell.tell(told ? { path, args, env: env ?? {} } : undefined);
   const profile = { profileName: name, path, args, isDefault: true };
   // The one for tasks also runs the programs of debuggers.
   const own = typeof automation?.path === 'string' && { profileName: name, path: named(automation.path), args: automation.args, isDefault: false };

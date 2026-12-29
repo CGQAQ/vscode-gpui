@@ -6,7 +6,7 @@ const names = { escape: Escape, strong: Strong, weak: Weak };
 
 const posix = { escape: { escapeChar: '\\', charsToEscape: ' "\'' }, strong: "'", weak: '"' };
 const powershell = { escape: { escapeChar: '`', charsToEscape: ' "\'()' }, strong: "'", weak: '"' };
-const shells = { cmd: { strong: '"' }, powershell, pwsh: powershell, bash: posix, zsh: posix, sh: posix, dash: posix, ksh: posix, fish: posix };
+const shells = { cmd: { strong: '"' }, powershell, pwsh: powershell, bash: posix, zsh: posix, sh: posix, dash: posix, ksh: posix, fish: posix, wsl: posix };
 
 const list = value => Array.isArray(value) && value.every(item => typeof item === 'string');
 const text = value => typeof value === 'string' ? value : list(value) ? value.join(' ') : undefined;

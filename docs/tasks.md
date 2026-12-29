@@ -310,7 +310,9 @@ A shell task can have its arguments in `args`. One with a blank gets the strong 
 
 ## Choose the shell for tasks
 
-Shell tasks that don't name a shell of their own run in the one of `terminal.integrated.automationProfile.windows`, `.osx` or `.linux` in your user settings:
+Shell tasks that don't name a shell of their own run in [the shell of new terminals](terminal.md#choose-the-shell-and-its-environment), with the arguments and variables of its profile. The shell reads its startup files first, for example `.zprofile` on a Mac or your PowerShell profile on Windows.
+
+To run them in another shell, name it with `terminal.integrated.automationProfile.windows`, `.osx` or `.linux` in your user settings:
 
 ```json
 "terminal.integrated.automationProfile.windows": {
@@ -320,7 +322,11 @@ Shell tasks that don't name a shell of their own run in the one of `terminal.int
 }
 ```
 
-Code GPUI adds the flag that runs a command: `-c`, `-Command` for PowerShell, or `/d /c` for the Command Prompt. The terminal of a task shows the whole command. The setting has no effect in the settings of a folder. [Programs of a debugger](debugging.md#run-a-program-in-a-terminal) use this shell too, but not its `env`.
+A task can also have a shell of its own, for example `"options": { "shell": { "executable": "bash", "args": ["-c"] } }`.
+
+Code GPUI adds the flag that runs a command: `-c`, `-Command` for PowerShell, or `/d /c` for the Command Prompt. The Command Prompt can't run a task in a folder of the network, such as `\\server\share`. The terminal of a task shows the whole command.
+
+Profiles count only in your user settings, not in those of a folder. [Programs of a debugger](debugging.md#run-a-program-in-a-terminal) use this shell too, but not its `env`.
 
 ## See what happened
 

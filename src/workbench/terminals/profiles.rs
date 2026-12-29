@@ -46,7 +46,7 @@ pub(in crate::workbench) fn preferences() -> impl Iterator<Item = host::Preferen
         (
             "automationProfile",
             "Automation Profile",
-            "The shell for tasks and for programs of a debugger, with a path, args and env. Without one, tasks use Windows PowerShell on Windows and your usual shell elsewhere.",
+            "The shell for tasks and for programs of a debugger, with a path, args and env. Without one, they use the shell of new terminals.",
             "json",
         ),
     ]
@@ -190,8 +190,9 @@ impl Workbench {
             .collect();
         let named = user[key("defaultProfile")].is_string();
         let automation = user[key("automationProfile")].clone();
-        // The host doesn't look for PowerShell.
-        let greets = greet && (named || automation.is_object() || cfg!(windows));
+        // The host doesn't look for PowerShell. On a Mac, shells log in.
+        let is_special = cfg!(any(windows, target_os = "macos"));
+        let greets = greet && (named || automation.is_object() || is_special);
         if std::mem::replace(&mut self.terminals.usual, user.clone()) == user && !greets {
             return;
         }
@@ -199,10 +200,12 @@ impl Workbench {
         let look = cx.background_spawn(async move {
             let command = Catalog::of_system(&user, &project).and_then(|catalog| {
                 let choice = catalog.selected()?;
-                Ok((choice.name.clone(), catalog.command(&choice)?))
+                let mut definition = catalog.definition(&choice)?;
+                let env = definition["env"].take();
+                Ok((choice.name.clone(), catalog.command(&choice)?, env))
             });
             let mut event = json!({"type": "defaultShell", "automation": automation});
-            if let Ok((name, command)) = command
+            if let Ok((name, command, env)) = command
                 && !command.is_default_prog()
             {
                 let mut words = (command.get_argv().iter()).map(|word| word.to_string_lossy());
@@ -211,6 +214,7 @@ impl Workbench {
                 }
                 event["path"] = json!(words.next());
                 event["args"] = words.map(|word| json!(word)).collect();
+                event["env"] = env;
             }
             event
         });
@@ -223,12 +227,14 @@ impl Workbench {
     fn tell_shell_there(&mut self, greet: bool) {
         let shell = Catalog::of(self, self.uses_own_shells()).and_then(|catalog| {
             let choice = catalog.selected()?;
-            catalog.program(&choice)
+            let mut definition = catalog.definition(&choice)?;
+            Ok((catalog.program(&choice)?, definition["env"].take()))
         });
-        let Ok(shell) = shell else { return };
+        let Ok((shell, env)) = shell else { return };
         let automation = &self.settings.user[self.shell_setting("automationProfile").as_str()];
         let mut event = json!({
-            "type": "defaultShell", "path": shell.path, "args": shell.args, "automation": automation,
+            "type": "defaultShell", "path": shell.path, "args": shell.args, "env": env,
+            "automation": automation,
         });
         if let Some(name) = shell.name {
             event["name"] = name.into();

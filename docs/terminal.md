@@ -293,7 +293,7 @@ These settings start with `terminal.integrated`:
 | `useWslProfiles` | `true` | Offer the Linux systems of WSL |
 | `allowInUntrustedWorkspace` | `false` | Use your profiles in Restricted Mode too. A shell or its startup files can run something from a folder that you don't trust |
 
-The shell for tasks is [another setting](tasks.md#choose-the-shell-for-tasks).
+Tasks run in this shell too. [Another setting](tasks.md#choose-the-shell-for-tasks) chooses one just for them.
 
 ## Answer programs that always ask the same
 
