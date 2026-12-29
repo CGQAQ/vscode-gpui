@@ -1,6 +1,6 @@
 # Code GPUI roadmap
 
-**Current release** [0.884.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.885.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 This page says [what works and what is missing](#what-works-today), and [what nobody has seen working yet](#behavior-still-to-verify).
 
@@ -58,6 +58,7 @@ What comes first is at the top.
 
 ## Recent milestones
 
+- [x] **0.885** · No sudden end of the app while a web page opens on Windows.
 - [x] **0.884** · [Changed settings](docs/settings.md) reach extensions at once.
 - [x] **0.883** · Repairs after a full test, such as undo in the [Markdown Editor](docs/markdown.md#write-in-the-finished-page).
 - [x] **0.882** · Git's texts in the [language of a pack](docs/display-language.md).
@@ -761,7 +762,7 @@ Run the [desktop checks](CONTRIBUTING.md#run-desktop-checks) to repeat them.
 - [ ] Type with an input method. Work with split editors and restored windows for a while, with a real keyboard.
 - [ ] End a debugged program and a task, and check in the Task Manager that nothing of them is left.
 - [ ] Open two files of one folder from two terminals with `--wait --reuse-window --goto`. Close the second one first. Only its terminal must go on.
-- [ ] Change the displays while a web page opens. GPUI ends the app if Windows reports a change at that moment. This was seen once and needs a repair in GPUI.
+- [ ] Change the displays while a web page opens. A workflow checks this only with made-up reports of Windows.
 
 Two checks with Bash need Unix. The checks for ended programs and for some mouse actions look less closely on Windows.
 

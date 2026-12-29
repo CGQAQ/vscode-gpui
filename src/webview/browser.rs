@@ -477,6 +477,7 @@ pub(super) fn plain(text: &str) -> String {
 #[cfg(native_pages)]
 mod native {
     use super::*;
+    use crate::webview::calmly;
     #[cfg(windows)]
     use crate::webview::windows::Child;
     use gpui::{Styled as _, prelude::*};
@@ -561,7 +562,7 @@ mod native {
             };
             let title = reporter.clone();
             let own = files.clone();
-            let view = Rc::new(
+            let view = Rc::new(calmly(|| {
                 builder
                     .with_focused(false)
                     .with_devtools(cfg!(windows))
@@ -576,8 +577,8 @@ mod native {
                     .with_document_title_changed_handler(move |text| {
                         title.tell(|news| news.title = Some(plain(&text)));
                     })
-                    .build_as_child(window)?,
-            );
+                    .build_as_child(window)
+            })?);
             // Only the place is shared with pages of extensions. A tab never
             // gets their scripts, files or rights.
             let surface = Child::new(&view, window, cx)?;
@@ -884,7 +885,8 @@ mod native {
                     return Ok(Box::pin(async { Ok(()) }));
                 }
                 let mut context = wry::WebContext::new(Some(storage.folder.clone()));
-                let view = windows_builder(&mut context, storage).build_as_child(window)?;
+                let builder = windows_builder(&mut context, storage);
+                let view = calmly(|| builder.build_as_child(window))?;
                 Ok(Box::pin(async move {
                     let core = view.webview();
                     let done = edge::clear(&core).await;

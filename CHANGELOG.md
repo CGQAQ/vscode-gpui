@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.885.0
+
+- On Windows, the app could end by itself when a web page opened after a click or a key: a browser tab, a Markdown preview or a page of an extension. Now everything else waits for the short moment in which the page starts.
+
 ## 0.884.0
 
 - Extensions hear of a [changed setting](docs/settings.md) at once, so the next command already works with it. Before, it took them up to half a second.

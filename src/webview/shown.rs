@@ -119,7 +119,7 @@ impl Native {
                 hear(&request.uri().to_string(), request.body());
             });
         }
-        let browser = builder.build_as_child(window);
+        let browser = calmly(|| builder.build_as_child(window));
         #[cfg(windows)]
         let browser = browser.map_err(|error| anyhow::anyhow!(
             "Cannot start WebView2. Check that the Microsoft Edge WebView2 Runtime is installed. {error}"

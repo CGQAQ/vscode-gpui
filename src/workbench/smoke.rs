@@ -3252,6 +3252,8 @@ mod page_keys_probe;
 mod page_rights_probe;
 #[path = "smoke/page_search.rs"]
 mod page_search_probe;
+#[path = "smoke/page_start.rs"]
+mod page_start_probe;
 #[path = "smoke/page_windows.rs"]
 mod page_windows_probe;
 #[path = "smoke/pairs.rs"]
@@ -3966,6 +3968,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_PAGE_DEVICE_PROBE").is_some() {
         page_device_probe::exercise(&view, cx, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_PAGE_START_PROBE").is_some() {
+        page_start_probe::exercise(&view, cx, draw).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_PAGE_SEARCH_PROBE").is_some() {

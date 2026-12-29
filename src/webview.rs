@@ -19,6 +19,16 @@ pub use asks::{
 #[allow(dead_code)]
 #[path = "webview/browser.rs"]
 mod browser;
+#[cfg(windows)]
+#[path = "webview/calm.rs"]
+mod calm;
+#[cfg(windows)]
+use calm::calmly;
+/// Only WebView2 takes messages while a page starts.
+#[cfg(target_os = "macos")]
+fn calmly<T>(run: impl FnOnce() -> T) -> T {
+    run()
+}
 #[allow(unused_imports)]
 pub use browser::{
     Ask, Browser, Certificate, Failure, Files, News, PageMenu, Phase, Reporter, Start, Storage,

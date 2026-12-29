@@ -1104,6 +1104,8 @@ export const probes = [
     'Verified a page of an extension that gets no camera, microphone or location, without a question.'],
   ['extensions', 'PAGE_DEVICE', 'smoke/page_device.rs',
     'Verified devices in a browser tab with a script: sizes, scales, dots, touches and the way back.'],
+  ['extensions', 'PAGE_START', 'smoke/page_start.rs',
+    'Verified pages that start with a click while timers and tasks go on and displays change.'],
   ['extensions', 'PAGE_SEARCH', 'smoke/page_search.rs',
     'Verified find in a browser tab with a script: words over several elements, blanks, hidden parts, frames, shadow trees, scrolling and the selection at the end.'],
   ['extensions', 'SEARCH_PROGRAM', 'smoke/search_program.rs',
