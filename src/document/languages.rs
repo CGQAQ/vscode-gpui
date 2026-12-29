@@ -250,6 +250,11 @@ pub fn title(id: &str) -> String {
     name.filter(|name| !name.is_empty()).unwrap_or(id).into()
 }
 
+/// Whether anything is known about a language.
+pub fn is_known(id: &str) -> bool {
+    REGISTRY.read().unwrap().names.contains_key(id)
+}
+
 /// A name for a new file, so that it has the language again when it is open.
 pub fn suggest(name: &str, id: &str) -> String {
     let all = REGISTRY.read().unwrap();

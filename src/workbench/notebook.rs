@@ -71,7 +71,7 @@ pub(super) use layout::PROFILE;
 pub(super) use layout::{GUIDED, Labels};
 pub(super) use outline::{Before, SectionAction, Shown};
 pub(super) use places::Place;
-pub(super) use preferences::{has_tag, preferences};
+pub(super) use preferences::preferences;
 pub(super) use sticky::TOGGLE as STICKY;
 pub(super) use texts::INDENTATION;
 #[cfg(feature = "smoke")]

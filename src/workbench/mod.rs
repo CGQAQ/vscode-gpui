@@ -7415,6 +7415,8 @@ pub struct Workbench {
     extension_runtime: BTreeMap<String, host::ExtensionRuntime>,
     builtin_commands: Vec<host::Contribution>,
     preferences: Vec<host::Preference>,
+    /// The extensions that changed defaults, in the places of the settings.
+    default_sources: Value,
     comment_syntax: BTreeMap<String, host::CommentSyntax>,
     bracket_pairs: BTreeMap<String, Vec<[String; 2]>>,
     brackets: brackets::Store,
@@ -7741,6 +7743,7 @@ impl Workbench {
             extension_runtime: BTreeMap::new(),
             builtin_commands: vec![],
             preferences: vec![],
+            default_sources: Value::Null,
             comment_syntax: Default::default(),
             bracket_pairs: Default::default(),
             brackets: Default::default(),

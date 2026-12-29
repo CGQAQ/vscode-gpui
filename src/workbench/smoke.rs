@@ -1052,6 +1052,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = settings_page_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_SETTING_NOTES_PROBE").is_some() {
+        let launch = setting_notes_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_SETTINGS_ROWS_PROBE").is_some() {
         let launch = settings_rows_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -3368,6 +3372,8 @@ mod search_view;
 mod second_editor_probe;
 #[path = "smoke/selecting.rs"]
 mod selecting_probe;
+#[path = "smoke/setting_notes.rs"]
+mod setting_notes_probe;
 #[path = "smoke/settings_commands.rs"]
 mod settings_commands_probe;
 #[path = "smoke/settings_facts.rs"]
@@ -4914,6 +4920,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_SETTINGS_PAGE_PROBE").is_some() {
         settings_page_probe::exercise(&view, cx, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_SETTING_NOTES_PROBE").is_some() {
+        setting_notes_probe::exercise(&view, cx, draw, click).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_SETTINGS_ROWS_PROBE").is_some() {

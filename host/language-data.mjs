@@ -10,7 +10,7 @@ import { unpack as unpackArchive } from './unpack.mjs';
 
 const target = name => join(import.meta.dirname, 'src', name + '.json');
 export const files = { languages: target('languages'), comments: target('comment-syntax'),
-  snippets: target('language-snippets'), defaults: target('language-defaults') };
+  snippets: target('language-snippets'), defaults: target('language-defaults'), sources: target('language-default-sources') };
 
 // Code OSS registers plain text in its code instead of a file.
 const plaintext = { id: 'plaintext', aliases: ['Plain Text', 'text'], extensions: ['.txt'] };
@@ -46,7 +46,7 @@ export async function bundled() {
   const pattern = /^[^/]+\/extensions\/(?!prompt-basics|copilot|vscode-)[^/]+\/(?:package(?:\.nls)?\.json|(?:languages\/)?[^/]*language-configuration\.json|snippets\/[^/]+\.code-snippets)$/;
   return unpack(pattern, dir => {
     const languages = new Map([[plaintext.id, structuredClone(plaintext)]]);
-    const comments = {}, defaults = {}, snippets = [];
+    const comments = {}, defaults = {}, sources = {}, snippets = [];
     // These files allow comments and trailing commas.
     const read = path => {
       const { config, error } = typescript.parseConfigFileTextToJson(path, readFileSync(path, 'utf8'));
@@ -72,13 +72,15 @@ export async function bundled() {
         const syntax = language.configuration && commentSyntax(read(join(dir, name, language.configuration)));
         if (syntax && Object.keys(syntax).length) comments[language.id] = syntax;
       }
+      const nls = (contributes.snippets || contributes.configurationDefaults) && read(join(dir, name, 'package.nls.json'));
       for (const [key, value] of Object.entries(contributes.configurationDefaults ?? {})) {
-        if (key.startsWith('[')) Object.assign(defaults[key] ??= {}, value);
+        if (!key.startsWith('[')) continue;
+        Object.assign(defaults[key] ??= {}, value);
+        for (const setting of Object.keys(value)) (sources[key] ??= {})[setting] = nls.displayName;
       }
       for (const { language } of contributes.grammars ?? []) {
         if (languages.has(language)) languages.get(language).grammar = true;
       }
-      const nls = contributes.snippets && read(join(dir, name, 'package.nls.json'));
       const files = new Map();
       for (const { language, path } of contributes.snippets ?? []) files.set(path, [...files.get(path) ?? [], language]);
       for (const [path, ids] of files) {
@@ -92,7 +94,7 @@ export async function bundled() {
     }
     check(languages.values());
     const sorted = object => Object.fromEntries(Object.entries(object).sort(([a], [b]) => a < b ? -1 : 1));
-    return { languages: [...languages.values()], comments: sorted(comments), snippets, defaults: sorted(defaults) };
+    return { languages: [...languages.values()], comments: sorted(comments), snippets, defaults: sorted(defaults), sources: sorted(sources) };
   });
 }
 
@@ -115,8 +117,8 @@ function check(languages) {
 const rows = items => '[\n' + items.map(item => '  ' + JSON.stringify(item)).join(',\n') + '\n]\n';
 const entries = object => '{\n' + Object.entries(object).map(([key, value]) =>
   '  ' + JSON.stringify(key) + ': ' + JSON.stringify(value)).join(',\n') + '\n}\n';
-export function text({ languages, comments, snippets, defaults }) {
-  return { languages: rows(languages), comments: entries(comments), snippets: rows(snippets), defaults: entries(defaults) };
+export function text({ languages, comments, snippets, defaults, sources }) {
+  return { languages: rows(languages), comments: entries(comments), snippets: rows(snippets), defaults: entries(defaults), sources: entries(sources) };
 }
 
 if (process.argv[1] === import.meta.filename) {

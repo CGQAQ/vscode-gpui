@@ -123,6 +123,8 @@ export function collectSettings(extensions, defaults) {
     const localized = value => plain(label(typeof value === 'string' ? value : plain(value?.value))).slice(0, 1024);
     const heading = group => localized(group?.title) || plain(info.name).slice(0, 128) || info.id;
     const headings = [...new Set(ranked.map(heading))];
+    // These only count in a trusted folder. The page can look for them.
+    const restricted = new Set([description.capabilities?.untrustedWorkspaces?.restrictedConfigurations].flat());
     for (const group of categories) {
       if (!group?.properties || typeof group.properties !== 'object') continue;
       for (const [key, schema] of Object.entries(group.properties)) {
@@ -139,7 +141,7 @@ export function collectSettings(extensions, defaults) {
           deprecated: deprecated ? true : undefined,
           rank: headings.indexOf(title),
           extension: headings.length > 1 ? plain(info.name).slice(0, 128) || info.id : title,
-          order: Number.isFinite(schema.order) ? schema.order : undefined, tags: words(schema.tags), keywords: words(schema.keywords) };
+          order: Number.isFinite(schema.order) ? schema.order : undefined, tags: [...words(schema.tags), ...restricted.has(key) ? ['requireTrustedWorkspace'] : []], keywords: words(schema.keywords) };
         const simple = scalar(schema, localized);
         const shape = simple ?? collection(schema, defaults[key], localized);
         let property = { ...base, ...shape };

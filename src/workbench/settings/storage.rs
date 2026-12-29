@@ -219,6 +219,33 @@ impl Scope {
         }
     }
 
+    /// Only some settings can have a value for a language.
+    fn language_of<'a>(&self, preference: &host::Preference, language: &'a str) -> &'a str {
+        match self.supports(preference, language) {
+            true => language,
+            false => "",
+        }
+    }
+
+    /// The defaults of languages in VS Code, and those of extensions.
+    fn defaults<'a>(settings: &'a Settings, language: &str) -> [Option<&'a Value>; 2] {
+        let own = (!language.is_empty()).then_some(&*language::DEFAULTS);
+        [own, Some(&settings.defaults)]
+    }
+
+    /// What counts if nobody changes the setting.
+    pub fn usual<'a>(
+        &self,
+        settings: &'a Settings,
+        preference: &'a host::Preference,
+        language: &str,
+    ) -> &'a Value {
+        let language = self.language_of(preference, language);
+        let layers = Self::defaults(settings, language);
+        let found = language::resolve(&layers, &preference.key, language);
+        found.map_or(&preference.default, |(_, _, value)| value)
+    }
+
     pub fn effective<'a>(
         &self,
         settings: &'a Settings,
@@ -238,18 +265,13 @@ impl Scope {
                 .layer(settings)
                 .filter(|_| scope.counts(settings, preference))
         });
-        let layers = std::iter::once(Some(&settings.defaults))
-            .chain(files)
-            .collect::<Vec<_>>();
-        let language = if self.supports(preference, language) {
-            language
-        } else {
-            ""
-        };
+        let language = self.language_of(preference, language);
+        let usual = Self::defaults(settings, language).into_iter();
+        let layers = usual.chain(files).collect::<Vec<_>>();
         if let Some((i, tag, value)) = language::resolve(&layers, &preference.key, language) {
             let mut label = match i {
-                0 => "Default".into(),
-                _ => scopes[i - 1].label(project),
+                0 | 1 => "Default".into(),
+                _ => scopes[i - 2].label(project),
             };
             if !tag.is_empty() {
                 label.push(' ');

@@ -1,5 +1,5 @@
-//! What VS Code registers for its settings: who may set them, the limits of
-//! their numbers and their usual values on each system. The Settings page takes
+//! What VS Code registers for its settings: who may set them, their tags, the
+//! limits of their numbers and their usual values on each system. The Settings page takes
 //! that over. `npm run settings --prefix host` writes the list.
 use super::*;
 use host::Preference;
@@ -14,6 +14,8 @@ struct Fact {
     _without: Vec<String>,
     /// Missing where only the user decides here, and also a folder there.
     scope: Option<String>,
+    /// For the filter `@tag:`, and for words beside the name.
+    tags: Vec<String>,
     /// Only for numbers: `number` or `integer`.
     kind: Option<String>,
     nullable: bool,
@@ -124,6 +126,7 @@ pub(in crate::workbench) fn apply(row: &mut Preference) {
         row.scope.clone_from(scope);
     }
     row.deprecated |= fact.old;
+    row.tags.clone_from(&fact.tags);
     if fact.mac.default.is_some() || fact.linux.default.is_some() {
         row.default = default(fact).cloned().unwrap_or_default();
     }

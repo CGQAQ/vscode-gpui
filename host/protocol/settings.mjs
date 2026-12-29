@@ -1,6 +1,6 @@
 // Compare the settings that Code OSS registers with the rows of the Settings
 // page. `--write` first writes down what the page takes from VS Code as it is:
-// scopes, limits of numbers, patterns and the usual values of each system.
+// scopes, tags, limits of numbers, patterns and the usual values of each system.
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -42,8 +42,10 @@ const numeric = type => [type].flat().find(type => type === 'number' || type ===
 
 const theirs = option('registered') ? JSON.parse(readFileSync(option('registered'), 'utf8')) : await registered();
 // The app does the work of the Git extension itself.
-const { properties } = JSON.parse(readFileSync(resolve(source, 'extensions/git/package.json'), 'utf8')).contributes.configuration;
-const git = Object.entries(properties).map(([id, { scope = 'window', ...item }]) => ({ id, ...item, scope: scopes.indexOf(scope) }));
+const { capabilities, contributes: { configuration: { properties } } } = JSON.parse(readFileSync(resolve(source, 'extensions/git/package.json'), 'utf8'));
+const distrusted = capabilities?.untrustedWorkspaces?.restrictedConfigurations ?? [];
+const git = Object.entries(properties).map(([id, { scope = 'window', ...item }]) =>
+  ({ id, ...item, scope: scopes.indexOf(scope), ...distrusted.includes(id) && { restricted: true } }));
 const known = Object.fromEntries(Object.values(systems).map(system =>
   [system, new Map([...theirs[system].settings, ...git].filter(({ id }) => !foreign.test(id) && (!outOfScope.test(id) || id === 'workbench.browser.userAgent')).map(item => [item.id, item]))]));
 
@@ -54,11 +56,15 @@ const reasonFor = (what, id) => settingReasons.find(entry => {
   return found && used.add(what + ' ' + found);
 });
 
+/** Words for the filter `@tag:`. Those of experiments of Microsoft say nothing here. */
+const tagsOf = ({ tags = [], restricted }) =>
+  [...tags.filter(tag => !/^onExp$/i.test(tag)), ...restricted ? ['requireTrustedWorkspace'] : []];
+
 /** What the page takes over. A default that differs on purpose is not in it. */
 function facts(item, own, ownScope) {
-  const kind = !item.enum && numeric(item.type), text = !item.enum && [item.type].flat().includes('string');
+  const kind = !item.enum && numeric(item.type), text = !item.enum && [item.type].flat().includes('string'), tags = tagsOf(item);
   return {
-    ...!ownScope && { scope: scopes[item.scope] }, ...kind && { kind }, ...kind && [item.type].flat().includes('null') && { nullable: true },
+    ...!ownScope && { scope: scopes[item.scope] }, ...tags.length && { tags }, ...kind && { kind }, ...kind && [item.type].flat().includes('null') && { nullable: true },
     ...kind && Object.fromEntries([['minimum', 'minimum'], ['maximum', 'maximum'], ['exclusiveMinimum', 'above'], ['exclusiveMaximum', 'below']]
       .filter(([name]) => item[name] !== undefined).map(([name, own]) => [own, item[name]])),
     ...text && item.pattern && { pattern: item.pattern }, ...text && item.pattern && item.patternErrorMessage && { patternError: item.patternErrorMessage },

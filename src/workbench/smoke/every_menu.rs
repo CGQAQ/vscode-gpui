@@ -9,13 +9,14 @@ use gpui::{
 use source_control::{git_fixture::run, merge};
 use std::{cell::RefCell, collections::HashMap, net::TcpListener, sync::LazyLock};
 
-/// The workflows that click buttons by their names.
+/// The workflows that click buttons and links by their names.
 static ACTIVE: LazyLock<bool> = LazyLock::new(|| {
     let probes = [
         "DIAGRAMS",
         "EVERY_MENU",
         "LANGUAGE_DETECTION",
         "REMOTE_EXPLORER",
+        "SETTING_NOTES",
         "SHARE_BUTTON",
     ];
     probes

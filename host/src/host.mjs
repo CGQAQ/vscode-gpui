@@ -200,7 +200,7 @@ if (!workspaceArg) throw new Error('Expected a workspace path followed by extens
 const workspace = resolve(workspaceArg);
 const mode = readMode(process.env.CODE_GPUI_RESTRICTED);
 delete process.env.CODE_GPUI_RESTRICTED;
-const { add: addManifests, info, inactive, builtins, builtinCommands, preferences, settingDefaults, schemaSources, views, containers, remoteHelp, welcome, guides, viewActions, icons, customEditors, init, far, configuration, languages, modes, storage, settings, profileStorage, followStorage, dataDir } = await setup(workspace, roots, report, mode);
+const { add: addManifests, info, inactive, builtins, builtinCommands, preferences, settingDefaults, defaultSources, schemaSources, views, containers, remoteHelp, welcome, guides, viewActions, icons, customEditors, init, far, configuration, languages, modes, storage, settings, profileStorage, followStorage, dataDir } = await setup(workspace, roots, report, mode);
 
 const toMain = new Emitter();
 const toHost = new Emitter();
@@ -1109,7 +1109,7 @@ metered.start();
 // can't start, doesn't end the others. A closed pipe means that nobody reads.
 process.on('uncaughtException', error => { if (error?.code !== 'EPIPE') log(error?.stack || error); });
 /** What the window has to know about all extensions. */
-const tellExtensions = more => send({ type: 'ready', extensions: info, inactive, builtins, builtinCommands, preferences, settingDefaults, icons, languages: [...languages], modes,
+const tellExtensions = more => send({ type: 'ready', extensions: info, inactive, builtins, builtinCommands, preferences, settingDefaults, defaultSources, icons, languages: [...languages], modes,
   comments: syntax.snapshot('comments'), brackets: syntax.snapshot('brackets'),
   rules: syntax.snapshot('rules'), locale: hostLanguage(), ...more });
 tellExtensions();

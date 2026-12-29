@@ -28,6 +28,7 @@ pub(in crate::workbench) enum Action {
     Everywhere(String, bool),
     /// Show only what an administrator fixes.
     Managed,
+    Visit(places::Visit),
     Cancel,
     Confirm,
 }
@@ -694,6 +695,16 @@ impl Workbench {
                     .update(cx, |s, cx| s.set_value(managed::FILTER, w, cx));
                 w.focus(&page.filter.focus_handle(cx), cx);
             }
+            Action::Visit(places::Visit(key, place)) => {
+                if let Some(scope) = place.scope {
+                    page.scope = scope;
+                }
+                let query = places::query(&page.filter.read(cx).value(), &key, &place.language);
+                page.filter.update(cx, |s, cx| s.set_value(query, w, cx));
+                page.select(0);
+                w.focus(&page.focus, cx);
+                self.refresh_preferences(cx);
+            }
             Action::Everywhere(key, on) => {
                 ensure!(page.draft.is_none(), "Save or cancel this setting first.");
                 self.apply_everywhere(&key, on, cx)?;
@@ -924,15 +935,8 @@ mod tests {
         ] {
             assert!(is_wanted(&advanced, query), "{query}");
         }
-        for key in filters::ADVANCED {
-            assert!(view::preferences::native().any(|p| p.key == key && !is_wanted(&p, "")));
-        }
-        let found = view::preferences::native().filter(|p| matches(p, "@tag:accessibility", false));
-        let found: Vec<_> = found.map(|p| p.key).collect();
-        let accessible = filters::ACCESSIBLE;
-        assert!(accessible.iter().all(|key| found.iter().any(|k| k == key)));
-        let named = view::preferences::native().filter(|p| p.key.starts_with("accessibility."));
-        assert_eq!(found.len(), accessible.len() + named.count());
+        let expert = "editor.suggest.reopenOnDelete";
+        assert!(view::preferences::native().any(|p| p.key == expert && !is_wanted(&p, "")));
         assert_eq!(language("@lang:c++ width").unwrap(), "c++");
         assert!(language("@lang:rust][go").is_err());
         assert!(language("@lang:rust @lang:go").is_err());

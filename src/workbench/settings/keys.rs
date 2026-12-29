@@ -298,6 +298,33 @@ impl Workbench {
                 Box::new(Cmd(EVERYWHERE)),
             );
         }
+        let notes = self.setting_notes(page, item);
+        if notes.untrusted {
+            menu = menu
+                .separator()
+                .menu("Manage Workspace Trust", Box::new(Cmd(trust::MANAGE)));
+        }
+        let visit =
+            |place: &places::Place| Box::new(places::Visit(item.key.clone(), place.clone()));
+        if !notes.places.is_empty() && !notes.managed {
+            menu = menu.separator();
+            // More of them are in the note.
+            for place in notes.places.iter().take(12) {
+                let label = format!("Go to Value in {}", place.label());
+                menu = menu.menu(label, visit(place));
+            }
+        }
+        if !notes.languages.is_empty() && !notes.managed {
+            let list = notes
+                .languages
+                .iter()
+                .fold(NativeMenu::new(), |list, place| {
+                    list.entry(place.label().into(), false, false, visit(place))
+                });
+            menu = menu
+                .separator()
+                .submenu("Go to Default for a Language", list);
+        }
         menu_key::show("setting", menu, at, w, cx);
     }
 

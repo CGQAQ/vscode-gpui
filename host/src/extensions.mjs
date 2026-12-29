@@ -1060,7 +1060,9 @@ export async function setup(workspace, roots, report, mode) {
   const logs = process.env.CODE_GPUI_LOGS_DIR || join(dataDir, 'logs', id);
   const stateFile = (shared, extension) => join(shared ? global : storage, hash(extension) + '.json');
   const everything = { ...registry.usual, ...defaults };
-  const settingDefaults = changedDefaults([messageDefaults, ...extensions.map(entry => entry.description)], everything, registry.scopeOf);
+  const newDefaults = () => changedDefaults([messageDefaults, ...extensions.map(({ description: { name, contributes }, info: { name: title } }) =>
+    ({ name, title, contributes }))], everything, registry.scopeOf);
+  const { changed: settingDefaults, sources: defaultSources } = newDefaults();
   Object.assign(defaults, settingDefaults);
   const settings = createSettings(layout, dataDir, { ...everything, ...settingDefaults }, {
     ...registry, userFile: process.env.CODE_GPUI_USER_SETTINGS, userTasks: userTasks(dataDir),
@@ -1157,11 +1159,11 @@ export async function setup(workspace, roots, report, mode) {
     }
     const list = added.map(({ description }) => description);
     for (const key of registry.add(list)) everything[key] = defaults[key];
-    const changed = changedDefaults([messageDefaults, ...allExtensions], everything, registry.scopeOf);
+    const { changed, sources: defaultSources } = newDefaults();
     Object.assign(defaults, changed);
     addStorage(list);
     modes.push(...registerModes(list, settings.configuration, languages, report));
-    return { added, list, icons, settingDefaults: changed, preferences: collectSettings(extensions, defaults),
+    return { added, list, icons, settingDefaults: changed, defaultSources, preferences: collectSettings(extensions, defaults),
       defaults: { ...everything, ...changed } };
   }
 
@@ -1176,7 +1178,7 @@ export async function setup(workspace, roots, report, mode) {
     viewActions, icons,
     languages, modes,
     schemaSources: { extensions: sources, defaults, languages, home: dataDir },
-    configuration: settings.configuration, settings, settingDefaults, preferences: collectSettings(extensions, defaults),
+    configuration: settings.configuration, settings, settingDefaults, defaultSources, preferences: collectSettings(extensions, defaults),
     storage: storageService, profileStorage, followStorage: changed => follow(global, changed), dataDir,
     init: {
       version: CODE_OSS_VERSION, quality: 'stable', parentPid: process.ppid,

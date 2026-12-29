@@ -2458,6 +2458,9 @@ pub enum Event {
         /// Settings with another default, also in blocks for languages.
         #[serde(default)]
         setting_defaults: Value,
+        /// The names of the extensions that these are from.
+        #[serde(default)]
+        default_sources: Value,
         inactive: Vec<Extension>,
         /// The languages of extensions.
         #[serde(default)]

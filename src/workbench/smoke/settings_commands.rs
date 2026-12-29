@@ -195,8 +195,11 @@ pub(super) async fn exercise(
         "editor.accessibilitySupport",
         "editor.ariaLabel",
         "editor.screenReaderAnnounceInlineSuggestion",
+        "workbench.reduceMotion",
         "window.zoomLevel",
         "window.zoomPerWindow",
+        "terminal.integrated.focusAfterRun",
+        "terminal.integrated.minimumContrastRatio",
     ];
     assert_eq!(others, expected);
     assert!(found.len() > 25, "{found:?}");

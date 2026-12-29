@@ -1,6 +1,6 @@
 # Code GPUI roadmap
 
-**Current release** [0.850.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.851.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 This page says [what works and what is missing](#what-works-today), and [what nobody has seen working yet](#behavior-still-to-verify).
 
@@ -58,6 +58,7 @@ What comes first is at the top.
 
 ## Recent milestones
 
+- [x] **0.851** · The Settings page says [where else a setting is changed](docs/settings.md#the-words-beside-a-name), which extension changed its default, and whether it is new.
 - [x] **0.850** · [Recent commands of a terminal](docs/terminal.md#run-a-command-again) can be pinned, removed and seen in the terminal, with what they printed.
 - [x] **0.849** · Lists, [Quick Open](docs/quick-open.md) and symbols find names, order them and mark letters as VS Code does.
 - [x] **0.848** · On Linux, extensions stay signed in: their secrets are in [the keyring of the desktop](docs/accounts.md#where-secrets-are-on-linux).
@@ -670,7 +671,7 @@ The [changelog](CHANGELOG.md) records earlier releases and individual fixes.
 | [Editor](docs/tabs.md) | Edit in tabs, [groups](docs/layout.md), halves of a tab and [windows of their own](docs/editor-windows.md). Use several cursors, folding, the [minimap](docs/minimap.md), Sticky Scroll, breadcrumbs and [snippets](docs/snippets.md). [One Undo](docs/refactoring.md) takes back a change in many files. | On Linux, you can't [drag text](docs/selecting.md#limits) to another program or from there. All lines have the same height, and all letters the same size. |
 | [Files](docs/explorer.md) | Create, rename, move and delete files, and take that back. Look at [pictures](docs/images.md), [PDF files](docs/pdf.md), [sound and videos](docs/sound-and-video.md). [Unsaved text](docs/recovery.md) and [older versions](docs/local-history.md) of a file don't get lost. | The Recycle Bin is only for files of this computer. Elsewhere, [Undo](docs/explorer.md#undo-changes-to-files) brings back smaller files. |
 | [Search](docs/search.md) | Search and replace in all files, take a replacement back, and keep results in a [Search Editor](docs/search.md#use-a-search-editor). | A replacement leaves out files that are too large for an editor, and those that don't fit their encoding. |
-| [Languages](docs/languages.md) | See all languages of VS Code with their colors. [JavaScript, TypeScript](docs/typescript.md), [JSON](docs/json.md), [HTML, CSS](docs/web-languages.md) and [Markdown](docs/markdown.md) have suggestions and find mistakes without an extension. Other languages get this from extensions. | [CSS, SCSS and Less](docs/web-languages.md#css-scss-and-less) only know the names in the same file. |
+| [Languages](docs/languages.md) | See all languages of VS Code with their colors. [JavaScript, TypeScript](docs/typescript.md), [JSON](docs/json.md), [HTML, CSS](docs/web-languages.md) and [Markdown](docs/markdown.md) have suggestions and find mistakes without an extension. Other languages get this from extensions. | [CSS, SCSS and Less](docs/web-languages.md#css-scss-and-less) only know the names in the same file. The **Markdown Editor** of VS Code 1.150, which shows Markdown with its layout while you type, is not there. |
 | [Comparisons](docs/comparisons.md) | Edit both files, take changes back, find moved code, and compare many files or [notebooks](docs/notebooks.md) in one tab. | You [can't type](docs/comparisons.md#limits) in the original while the comparison has one column. |
 | [Git](docs/git.md) | [Commit](docs/commits.md), [branch](docs/branches.md), stash and sync in [several repositories](docs/repositories.md). Look into the [graph](docs/graph.md), [stage single lines](docs/changed-lines.md) and [resolve conflicts](docs/merging.md). | During a rebase, each name of a file that [both sides renamed](docs/merging.md#files-that-both-sides-renamed) has an entry of its own. Pictures and other files without text have no merge editor. |
 | [Terminal](docs/terminal.md) | Use several shells beside each other, as editors or in windows of their own. [Text and folder](docs/terminal.md#terminals-that-come-back) come back after a restart. | After a restart, a new shell starts. The programs of the old one have ended. |

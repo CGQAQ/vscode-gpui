@@ -1152,6 +1152,7 @@ impl Workbench {
                 builtin_commands,
                 preferences,
                 setting_defaults,
+                default_sources,
                 inactive,
                 modes,
                 locale,
@@ -1200,6 +1201,7 @@ impl Workbench {
                 self.tools_get_host();
                 self.builtin_commands = builtin_commands;
                 self.set_contributed_preferences(preferences,cx);
+                self.default_sources = default_sources;
                 if self.settings.defaults != setting_defaults {
                     self.settings.defaults = setting_defaults;
                     self.apply_settings(cx);

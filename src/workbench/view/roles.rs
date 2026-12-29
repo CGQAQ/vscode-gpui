@@ -138,7 +138,9 @@ impl Spoken for Stateful<Div> {
         let name = known(name);
         #[cfg(feature = "smoke")]
         let own = match role {
-            Role::Button | Role::ComboBox => crate::workbench::smoke::marked(self, &name),
+            Role::Button | Role::ComboBox | Role::Link => {
+                crate::workbench::smoke::marked(self, &name)
+            }
             _ => self,
         };
         #[cfg(not(feature = "smoke"))]

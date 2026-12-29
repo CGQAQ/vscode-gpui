@@ -84,7 +84,8 @@ pub(super) async fn exercise(
     // Others have two of the words in their names.
     let others = found(cx, "reopen on delete");
     assert!(!others.iter().any(|name| name == advanced), "{others:?}");
-    assert_eq!(found(cx, "@tag:advanced"), [advanced]);
+    let experts = found(cx, "@tag:advanced");
+    assert!(experts.iter().any(|name| name == advanced), "{experts:?}");
     assert_eq!(found(cx, advanced), [advanced]);
     set(
         cx,

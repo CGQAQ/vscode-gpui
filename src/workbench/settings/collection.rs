@@ -258,12 +258,14 @@ impl Inherited {
         let files = scopes
             .iter()
             .map(|s| s.layer(settings).filter(|_| s.counts(settings, item)));
-        let layers: Vec<_> = std::iter::once(Some(&settings.defaults))
+        let own = (!language.is_empty()).then_some(&*language::DEFAULTS);
+        let layers: Vec<_> = [own, Some(&settings.defaults)]
+            .into_iter()
             .chain(files)
             .collect();
         let named = |index: usize| match index {
-            0 => "Default".to_string(),
-            _ => scopes[index - 1].label(project),
+            0 | 1 => "Default".to_string(),
+            _ => scopes[index - 2].label(project),
         };
         let mut entries = Vec::new();
         // Search overlays its own rules on top of all files.exclude rules,
@@ -287,7 +289,7 @@ impl Inherited {
             language::tag(language)
         };
         language::visit(&layers, &item.key, language, |rank, index, tag, value| {
-            if index == 0 || scopes[index - 1] != *scope || tag != target {
+            if index < 2 || scopes[index - 2] != *scope || tag != target {
                 let mut source = named(index);
                 if !tag.is_empty() {
                     source.push(' ');

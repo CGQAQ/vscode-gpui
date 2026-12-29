@@ -3,6 +3,7 @@ use gpui_kit::component::input::Textarea;
 mod components;
 mod contents;
 mod list_drag;
+mod notes;
 
 struct Setting {
     key: &'static str,
@@ -4307,7 +4308,7 @@ fn setting_row(
         format!(
             "Effective · {}    From {source}    Default · {}",
             label(effective),
-            label(&item.default)
+            label(page.scope.usual(&app.settings, item, &page.language))
         )
     };
     if !item.owner.is_empty() {
@@ -4327,6 +4328,7 @@ fn setting_row(
                 app.setting_menu(index, event.position(), w, cx);
             }))
     };
+    let notes = app.setting_notes(page, item);
     let title = if item.owner.is_empty() {
         format!("{}    {}", item.title, item.key)
     } else {
@@ -4342,6 +4344,7 @@ fn setting_row(
                 &*item.title,
                 &label(current),
                 if managed { managed::TITLE } else { "" },
+                &notes.spoken(),
                 &item.help,
             ]),
         )
@@ -4385,17 +4388,24 @@ fn setting_row(
             )
         }))
         .child(
-            div()
-                .truncate()
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(rgb(theme::color(
-                    cx,
-                    "settings.headerForeground",
-                    p.editor,
-                    p.bright,
-                )))
+            row()
+                .min_w_0()
+                .gap(px(8.))
                 .mr(px(28.))
-                .child(title),
+                .child(
+                    div()
+                        .min_w_0()
+                        .truncate()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(rgb(theme::color(
+                            cx,
+                            "settings.headerForeground",
+                            p.editor,
+                            p.bright,
+                        )))
+                        .child(title),
+                )
+                .children(notes::render(app, &notes, &item.key, index, cx)),
         )
         .child(div().truncate().text_size(px(12.)).child(item.help.clone()))
         .child(controls)
@@ -4534,7 +4544,8 @@ impl Workbench {
                 }
             }
             if item.kind != "json" && item.collection.is_none() {
-                content = content.child(format!("Default · {}", label(&item.default)));
+                let usual = draft.scope.usual(&self.settings, item, &draft.language);
+                content = content.child(format!("Default · {}", label(usual)));
             }
             return area.child(content).child(
                 row()

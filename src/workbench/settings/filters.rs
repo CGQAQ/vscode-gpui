@@ -2,51 +2,6 @@
 use super::*;
 use host::Preference;
 
-/// Built-in settings that VS Code marks as important for accessibility.
-pub(super) const ACCESSIBLE: [&str; 5] = [
-    signals::READER,
-    reading::LABEL,
-    "editor.screenReaderAnnounceInlineSuggestion",
-    "window.zoomLevel",
-    "window.zoomPerWindow",
-];
-
-/// Settings for experts that the page leaves out.
-pub(super) const ADVANCED: [&str; 1] = ["editor.suggest.reopenOnDelete"];
-
-/// Settings that make the window ask a server, or stop it from that.
-const ONLINE: &[&str] = &[
-    "extensions.autoCheckUpdates",
-    "extensions.autoUpdate",
-    "extensions.ignoreRecommendations",
-    "extensions.showRecommendationsOnlyOnDemand",
-    "network.meteredConnection",
-    "update.mode",
-    "update.showReleaseNotes",
-];
-
-/// Settings that a folder can't have before it is trusted, in VS Code. Here
-/// that is true for all of them.
-const RESTRICTED: &[&str] = &[
-    "editor.inlineSuggest.fontFamily",
-    "editor.unicodeHighlight.*",
-    "http.*",
-    "task.allowAutomaticTasks",
-    "terminal.integrated.allowedLinkSchemes",
-    "terminal.integrated.allowInUntrustedWorkspace",
-    "terminal.integrated.automationProfile.*",
-    "terminal.integrated.autoReplies",
-    "terminal.integrated.cwd",
-    "terminal.integrated.defaultProfile.*",
-    "terminal.integrated.enableImages",
-    "terminal.integrated.enableKittyKeyboardProtocol",
-    "terminal.integrated.env.*",
-    "terminal.integrated.profiles.*",
-    "terminal.integrated.shellIntegration.*",
-    "terminal.integrated.suggest.*",
-    "workbench.externalBrowser",
-];
-
 const TAGS: [&str; 12] = [
     "@modified",
     managed::FILTER,
@@ -83,19 +38,12 @@ fn is_in(key: &str, names: &[&str]) -> bool {
     })
 }
 
+/// VS Code gives most tags. A few settings about accessibility have none there.
 pub(super) fn tagged(item: &Preference, tag: &str) -> bool {
-    let tags = |tag: &str| item.tags.iter().any(|t| t.eq_ignore_ascii_case(tag));
-    let key = item.key.as_str();
-    tags(tag)
-        || item.owner.is_empty()
-            && match tag.to_lowercase().as_str() {
-                "accessibility" => key.starts_with("accessibility.") || is_in(key, &ACCESSIBLE),
-                "advanced" => is_in(key, &ADVANCED),
-                "usesonlineservices" => is_in(key, ONLINE),
-                "requiretrustedworkspace" => is_in(key, RESTRICTED),
-                "workspacetrust" => key.starts_with("security.workspace.trust."),
-                tag => notebook::has_tag(key, tag),
-            }
+    item.tags.iter().any(|own| own.eq_ignore_ascii_case(tag))
+        || tag.eq_ignore_ascii_case("accessibility")
+            && item.owner.is_empty()
+            && (item.key.starts_with("accessibility.") || item.key == reading::LABEL)
 }
 
 /// The words of a search. A filter can have blanks between quotes.
@@ -206,13 +154,21 @@ mod tests {
             assert!(!find(&format!("@feature:{name}")).is_empty(), "{name}");
         }
         assert!(find("@feature:nothing").is_empty());
-        let online = find("@tag:usesOnlineServices");
-        assert!(
-            online.contains(&"extensions.autoUpdate".to_owned()),
-            "{online:?}"
-        );
-        for key in find("@tag:requireTrustedWorkspace") {
-            assert!(is_in(&key, RESTRICTED), "{key}");
+        for (tag, key) in [
+            ("usesOnlineServices", "extensions.autoUpdate"),
+            ("requireTrustedWorkspace", "terminal.integrated.cwd"),
+            ("workspaceTrust", "security.workspace.trust.enabled"),
+            ("accessibility", "accessibility.underlineLinks"),
+            ("accessibility", reading::LABEL),
+            ("notebookLayout", "notebook.globalToolbar"),
+            ("notebookOutputLayout", "notebook.output.wordWrap"),
+            ("preview", "editor.occurrencesHighlightDelay"),
+            ("experimental", "scm.repositories.explorer"),
+            ("advanced", "editor.suggest.reopenOnDelete"),
+        ] {
+            let found = find(&format!("@tag:{tag}"));
+            assert!(found.iter().any(|name| name == key), "{tag}: {found:?}");
+            assert!(found.len() < 120, "{tag}: {}", found.len());
         }
         assert!(find("@stable").len() > 500);
         let item = view::preferences::native().next().unwrap();

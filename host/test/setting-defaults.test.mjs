@@ -4,7 +4,8 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { launch, project } from './helpers.mjs';
 
-const manifest = (name, contributes, main) => ({ name, publisher: 'test', version: '1.0.0', engines: { vscode: '*' }, contributes, ...main });
+const manifest = (name, contributes, main) => ({ name, displayName: name === 'first' ? undefined : 'The Second', publisher: 'test', version: '1.0.0',
+  engines: { vscode: '*' }, contributes, capabilities: { untrustedWorkspaces: { supported: 'limited', restrictedConfigurations: [name + '.path'] } }, ...main });
 
 test('extensions give settings other defaults, in general and for languages', async t => {
   const p = project(t);
@@ -50,8 +51,17 @@ test('extensions give settings other defaults, in general and for languages', as
     '[json][jsonc]': { 'first.size': 6 },
     'first.size': 5, 'first.map': { a: 1, b: 2 }, 'first.kept': 2,
   });
-  const shown = h.ready.preferences.find(item => item.key === 'first.size');
-  assert.equal(shown.default, 5);
+  // The page says who changed a default.
+  assert.deepEqual(h.ready.defaultSources, {
+    '[git-commit]': { 'editor.rulers': ['Git'], 'editor.wordWrap': ['Git'] },
+    '[json]': { 'editor.quickSuggestions': ['first', 'The Second'], 'editor.tabSize': ['first'] },
+    '[json][jsonc]': { 'first.size': ['The Second'] },
+    'first.size': ['The Second'], 'first.map': ['The Second'], 'first.kept': ['The Second'],
+  });
+  const row = key => h.ready.preferences.find(item => item.key === key);
+  assert.equal(row('first.size').default, 5);
+  assert.deepEqual(row('first.path').tags, ['requireTrustedWorkspace']);
+  assert.deepEqual(row('first.size').tags, []);
   h.command('test.read');
   assert.deepEqual(await h.message(), [5, 6, { a: 1, b: 2 }, '', 3, 2, 4, '', true, 5]);
   await h.stop();

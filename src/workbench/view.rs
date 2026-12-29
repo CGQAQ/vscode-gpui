@@ -2701,6 +2701,7 @@ impl Workbench {
             .on_action(cx.listener(Self::section_action))
             .on_action(cx.listener(Self::terminal_tab_action))
             .on_action(cx.listener(Self::sign_action))
+            .on_action(cx.listener(Self::visit_setting))
             .on_action(cx.listener(Self::start_offered))
             .on_action(cx.listener(Self::set_terminal_list))
             .on_action(cx.listener(Self::edit_point))

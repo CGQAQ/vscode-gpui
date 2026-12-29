@@ -455,6 +455,8 @@ export const probes = [
     'Verified new, copied and temporary profiles, their settings in windows and extensions, folders that remember them, a new name, deletion after a question, and a profile named at the start.'],
   ['settings', 'SETTINGS_PAGE', 'smoke/settings_page.rs',
     'Verified the Settings page without a mouse: search, filters from a list, earlier searches, categories, the menu of a setting, copies, reset, scopes and the JSON file.'],
+  ['settings', 'SETTING_NOTES', 'smoke/setting_notes.rs',
+    'Verified notes beside settings: other places with links, languages, defaults of extensions, new settings, all profiles, and folders without trust.'],
   ['settings', 'SETTINGS_ROWS', 'smoke/settings_rows.rs',
     'Verified settings that only the file had: tables for languages and names of tabs, a list, the language of new files, and choices with their explanations.'],
   ['settings', 'SETTINGS_FACTS', 'smoke/settings_facts.rs',

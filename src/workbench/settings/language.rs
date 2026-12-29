@@ -10,7 +10,7 @@ pub(super) static DEFAULTS: std::sync::LazyLock<Value> = std::sync::LazyLock::ne
         .expect("the bundled defaults of languages are valid")
 });
 
-fn identifiers(mut key: &str) -> Option<Vec<&str>> {
+pub(super) fn identifiers(mut key: &str) -> Option<Vec<&str>> {
     let mut ids = vec![];
     let mut seen = HashSet::new();
     while !key.is_empty() {

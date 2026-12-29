@@ -1,5 +1,14 @@
 # Milestones
 
+## 0.851.0
+
+The Settings page says more about each setting.
+
+- [Words beside a name](docs/settings.md#the-words-beside-a-name) say if you, the workspace or a language changes the setting somewhere else. Click a link to go there. The menu of the setting has the same links.
+- They also say if the setting is new, for experts, the same in all profiles, or waits until you trust the folder.
+- If an extension brings another default, the page shows this one and names the extension. The same goes for the defaults that a language has in VS Code: with `@lang:python`, the page showed the general ones until now.
+- `@tag:` finds the same settings as in VS Code. That makes three more [settings for experts](docs/settings.md#use-the-page-with-the-keyboard), which are only in the list if you search for them: `extensions.requestTimeout`, `terminal.integrated.enableKittyKeyboardProtocol` and `terminal.integrated.enableWin32InputMode`.
+
 ## 0.850.0
 
 Find a command of the terminal again.

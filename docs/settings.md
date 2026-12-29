@@ -58,6 +58,20 @@ The keys belong to commands such as `settings.action.focusTOC`, so you can [chan
 
 Settings for experts are not in the list. Search for `@tag:advanced` or for the whole name of one to see it. Set `workbench.settings.alwaysShowAdvancedSettings` to `true` to see them all the time.
 
+## The words beside a name
+
+| Words | What they say |
+| --- | --- |
+| **Preview**, **Experimental** | The setting is for something new that can still change |
+| **Advanced** | The setting is for experts |
+| **Modified in**, **Also modified in** | Another scope or a language has a value, too. Click the link to go there |
+| **Modified elsewhere**, **Also modified elsewhere** | There are several such places, or languages with another default. Point at the words for a list of links |
+| **Applies to all profiles** | The value stays when you change the [profile](profiles.md) |
+| **Requires workspace trust** | The value in the folder doesn't count, because [you don't trust the folder](trust.md). Click the words to change that |
+| **Default value changed** | An extension brings another default. Point at the words to see which one |
+
+The menu of the setting has the same links, so you can also go there with the keyboard. A screen reader reads the words after the value of the setting.
+
 ## Lists and tables
 
 Settings with several entries, such as `files.associations` or `workbench.editor.customLabels.patterns`, open as a table when you edit them. The arrow keys select an entry. Press A to add one, Enter to change it and Delete to remove it. Ctrl+Enter, or ⌘Enter on macOS, saves the table, and Escape leaves everything as it was. In a list, drag an entry to put it before or after another one.

@@ -305,31 +305,6 @@ fn rows() -> Vec<Row> {
     ]
 }
 
-/// Settings that change how a notebook looks, and those only for its outputs.
-const LAYOUT: &str = "\
-    cellToolbarLocation showCellStatusBar cellExecutionTimeVerbosity diff.enablePreview \
-    diff.overviewRuler cellToolbarVisibility undoRedoPerCell compactView cellFocusIndicator \
-    insertToolbarLocation globalToolbar stickyScroll.enabled stickyScroll.mode \
-    consolidatedOutputButton showFoldingControls dragAndDropEnabled consolidatedRunButton \
-    globalToolbarShowLabel output.textLineLimit markup.fontSize markdown.lineHeight \
-    output.lineHeight output.fontSize output.fontFamily output.scrolling output.wordWrap \
-    formatOnSave.enabled insertFinalNewline find.filters markup.fontFamily \
-    experimental.insertToolbarAlignment";
-const OUTPUTS: &str = "\
-    output.textLineLimit output.linkifyFilePaths output.minimalErrorRendering output.lineHeight \
-    output.fontSize output.fontFamily output.scrolling output.wordWrap";
-
-/// Whether a setting has a tag that VS Code gives to those of notebooks.
-pub(in crate::workbench) fn has_tag(key: &str, tag: &str) -> bool {
-    let keys = match tag {
-        "notebooklayout" => LAYOUT,
-        "notebookoutputlayout" => OUTPUTS,
-        _ => return false,
-    };
-    let key = key.strip_prefix("notebook.");
-    key.is_some_and(|key| keys.split_whitespace().any(|own| own == key))
-}
-
 pub(in crate::workbench) fn preferences() -> impl Iterator<Item = Preference> {
     rows()
         .into_iter()
