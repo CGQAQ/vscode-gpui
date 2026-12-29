@@ -22,26 +22,18 @@ pub enum TaskState {
     Infos,
 }
 
-// Debug terminal payloads may contain credentials. Do not log arguments
-// or environment while formatting events or diagnosing a failed launch.
+/// What a debugger runs in a terminal outside of the app. Passwords can be in
+/// its words and variables, so no log gets them.
 #[derive(Deserialize)]
-pub struct DebugRequest {
-    pub adapter: String,
-    pub session: String,
-    pub title: String,
-    pub cwd: PathBuf,
+pub struct Outside {
     pub args: Vec<String>,
+    pub cwd: PathBuf,
     pub env: BTreeMap<String, Option<String>>,
-    /// Outside of the app.
-    pub external: bool,
-    /// On the other computer of the window.
-    #[serde(default)]
-    pub far: bool,
 }
 
-impl std::fmt::Debug for DebugRequest {
+impl std::fmt::Debug for Outside {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("DebugRequest { .. }")
+        f.write_str("Outside { .. }")
     }
 }
 

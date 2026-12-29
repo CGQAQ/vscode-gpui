@@ -268,7 +268,7 @@ export class Session {
     const capabilities = await this.request('initialize', {
       clientID: 'code-gpui', clientName: 'Code GPUI', adapterID: this.dto.type, locale: 'en',
       linesStartAt1: true, columnsStartAt1: true, pathFormat: 'path', supportsVariableType: true,
-      supportsRunInTerminalRequest: true, supportsArgsCanBeInterpretedByShell: false, supportsStartDebuggingRequest: true,
+      supportsRunInTerminalRequest: true, supportsArgsCanBeInterpretedByShell: true, supportsStartDebuggingRequest: true,
       supportsMemoryReferences: true, supportsMemoryEvent: true, supportsInvalidatedEvent: true,
     });
     this.#capabilities = capabilities ?? {};
@@ -317,8 +317,8 @@ export class Session {
         this.#reverseLaunches++;
         try {
           ({ body, message: failure } = await this.terminals.run(this, message.arguments));
-        } catch {
-          failure = 'Could not launch the reviewed debug terminal.';
+        } catch (error) {
+          failure = error.message || 'The debug terminal could not start.';
         } finally {
           this.#reverseLaunches--;
         }
@@ -1223,7 +1223,6 @@ export class Session {
       ? this.cursor.clear().catch(() => {}) : undefined;
     this.#stopping = true;
     this.#settled.resolve();
-    this.terminals.dispose(this);
     this.#pauseId = undefined;
     this.#exception = undefined;
     this.#invalidateFrame();

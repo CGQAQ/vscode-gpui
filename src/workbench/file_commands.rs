@@ -131,6 +131,20 @@ fn lines(paths: impl Iterator<Item = PathBuf>, separator: &Value) -> String {
     paths.collect::<Vec<_>>().join(line)
 }
 
+/// The reason if the terminal does not start.
+pub(super) fn start_outside(
+    shell: &Shell,
+    mut command: std::process::Command,
+    cx: &gpui::App,
+) -> Result<(), String> {
+    let child = command.spawn();
+    let mut child = child.map_err(|error| format!("Could not start {}. {error}", shell.program))?;
+    // This only collects what is left of it.
+    let done = cx.background_executor().spawn(async move { child.wait() });
+    done.detach();
+    Ok(())
+}
+
 impl Workbench {
     /// The file that the active editor shows. For a comparison this is the
     /// changed side.
@@ -338,22 +352,14 @@ impl Workbench {
     pub(super) fn open_outside(
         &mut self,
         shell: &Shell,
-        mut command: std::process::Command,
+        command: std::process::Command,
         cx: &mut Context<Self>,
     ) -> bool {
-        match command.spawn() {
-            Ok(mut child) => {
-                // This only collects what is left of it.
-                let done = cx.background_executor().spawn(async move { child.wait() });
-                done.detach();
-                true
-            }
-            Err(error) => {
-                let text = format!("Could not start {}. {error}", shell.program);
-                self.message("error", text, cx);
-                false
-            }
+        let started = start_outside(shell, command, cx);
+        if let Err(text) = &started {
+            self.message("error", text.clone(), cx);
         }
+        started.is_ok()
     }
 
     /// Limit the search to the folders. It starts once there is text to find.

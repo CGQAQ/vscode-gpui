@@ -146,20 +146,15 @@ test('what a program needs first and its terminal are on the other computer', as
     return event;
   };
   const root = displayPath(files);
+  // The shell over there gets the line of the program.
+  h.send({ type: 'defaultShell', name: 'bash', path: '/bin/bash', args: [] });
   start('Terminal');
-  const review = await h.next('debugTerminalReview');
-  assert.deepEqual([review.config.far, displayPath(review.config.cwd), review.config.env, review.config.args.at(-1), review.config.external],
-    [true, join(root, 'sub'), { BOXED: 'yes', CODE_GPUI_ONLY_HERE: null }, 'two words', false]);
-  h.result(review, true);
-  h.result(await h.next('startDebugTerminal'), 7);
+  const shell = await terminal('open');
+  assert.deepEqual([shell.name, shell.icon, shell.shell], ['Boxed', 'debug', '/bin/bash']);
+  h.send({ type: 'terminal', id: shell.id, op: 'pid', pid: 7 });
+  h.send({ type: 'terminal', id: shell.id, op: 'shellOutput', data: Buffer.from('$ ').toString('base64') });
+  assert.match((await terminal('input')).text, /^ \/usr\/bin\/env BOXED=yes -u CODE_GPUI_ONLY_HERE .*program\.cjs two\\ words \r$/);
   await says('The program has a number: true.');
-  action('stop');
-  await h.next('closeDebugTerminal');
-  await ends();
-  start('Terminal');
-  h.result(await h.next('debugTerminalReview'), true);
-  h.result(await h.next('startDebugTerminal'), 'There is no such program.', false);
-  await says('No terminal: There is no such program.');
   action('stop');
   await ends();
   // A window over there would help nobody.
@@ -168,7 +163,6 @@ test('what a program needs first and its terminal are on the other computer', as
   action('stop');
   await ends();
 
-  h.send({ type: 'defaultShell', name: 'bash', path: '/bin/bash', args: [] });
   start('Prepared');
   const confirm = await h.next('taskConfirm');
   assert.deepEqual([confirm.command[0], displayPath(confirm.command[1])], ['prepare', root]);

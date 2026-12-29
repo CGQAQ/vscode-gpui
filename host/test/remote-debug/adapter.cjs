@@ -24,7 +24,7 @@ exports.connect = (send, kind) => {
   return message => {
     const { command, arguments: args = {} } = message;
     if (message.type === 'response') {
-      pid = message.body?.processId;
+      pid = message.body?.shellProcessId;
       say(message.success ? `The program has a number: ${pid > 0}.` : 'No terminal: ' + message.message);
       return go();
     }

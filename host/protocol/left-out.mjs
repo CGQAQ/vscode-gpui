@@ -72,8 +72,8 @@ export const leftOut = [
     accessibility.verbosity.automations accessibility.verbosity.connectionDiagnostics accessibility.verbosity.emptyFileEditorSearch
     accessibility.verbosity.newSessionWelcome accessibility.verbosity.remotes accessibility.verbosity.session*
     workbench.action.moveEditorIntoNewPart* workbench.action.moveEditorToPart workbench.action.movePart*`],
-  ['Always so in this app', 'They ask for something that this app does anyway: a program that you debug gets a new terminal, no part of a window looks like frosted glass, nothing on the welcome page moves by itself, the system looks for ligatures in the font, and on Wayland the keys come from the compositor.', `
-    debug.terminal.clearBeforeReusing keyboard.waylandKeymap terminal.integrated.fontLigatures.fallbackLigatures
+  ['Always so in this app', 'They ask for something that this app does anyway: no part of a window looks like frosted glass, nothing on the welcome page moves by itself, the system looks for ligatures in the font, and on Wayland the keys come from the compositor.', `
+    keyboard.waylandKeymap terminal.integrated.fontLigatures.fallbackLigatures
     workbench.reduceTransparency workbench.welcomePage.preferReducedMotion`],
   ['Old names', 'VS Code only says that this name is old, and nothing reads it. Its five followers work.', 'editor.gotoLocation.multiple'],
   ['Old names', 'VS Code reads this one only when `workbench.list.defaultFindMode` has no valid value. That setting works here.', 'workbench.list.keyboardNavigation'],

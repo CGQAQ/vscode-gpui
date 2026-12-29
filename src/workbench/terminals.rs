@@ -11,7 +11,6 @@ mod chosen;
 mod closing;
 pub(super) mod commands;
 mod debug;
-mod debug_there;
 pub(super) mod editor;
 mod environment;
 pub(in crate::workbench) mod history;
@@ -86,8 +85,6 @@ pub(super) struct Terminals {
     local: std::collections::BTreeSet<Id>,
     /// What extensions add to the shells of each folder.
     environment: Vec<host::terminals::Contribution>,
-    reviews: BTreeMap<u64, debug::Reservation>,
-    debugged: debug_there::Debugged,
     layout: Layout,
     list: list::List,
     naming: Option<naming::Naming>,
@@ -121,8 +118,6 @@ impl Terminals {
             panes: Default::default(),
             local: Default::default(),
             environment: vec![],
-            reviews: Default::default(),
-            debugged: Default::default(),
             layout: Default::default(),
             list: list::List::new(cx),
             naming: None,
@@ -584,11 +579,6 @@ impl Workbench {
         if matches!(id, Id::Shell(_)) {
             self.tell_terminal(id, "close", json!({}));
         }
-        if matches!(id, Id::Debug(_)) {
-            // A focused editor or an outstanding draw may retain the Entity.
-            // Stop the process now rather than waiting for the final reference.
-            pane.terminal.update(cx, |term, cx| term.stop_task(cx));
-        }
         if let Some(ix) = self.editor_index_for_terminal(id) {
             // The host already disposed this instance. Removing the editor
             // must not send a second close or focus an unrelated editor.
@@ -661,8 +651,6 @@ impl Workbench {
     }
 
     pub(super) fn drop_extension_terminals(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.terminals.reviews.clear();
-        self.terminals.debugged = Default::default();
         self.terminals.later = Default::default();
         let ids: Vec<_> = self
             .terminals

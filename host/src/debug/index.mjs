@@ -32,7 +32,7 @@ export const startDebugging = 'workbench.action.debug.start';
 /** `computer` is the one with the folder of the window. Its programs and files count for everything here. */
 export function createDebug({ ext, extensions, configuration, docs, computer = here, activeFile = docs.activeFile, request, resolveInputs, resolveVariables, send, report, workspace, activate, dispatch, runDebugTask, menus, places, saveAll, saveDraft, execute, testRuns }) {
   const api = ext.ExtHostDebugService;
-  const terminals = debugTerminals({ send, request, workspace, computer });
+  const terminals = debugTerminals({ api, request, workspace, computer });
   const texts = taskFiles(() => docs.files);
   const providers = new Map();
   const breakpoints = new Map();
@@ -968,7 +968,7 @@ export function createDebug({ ext, extensions, configuration, docs, computer = h
     },
     isActive: () => !!active,
     addWatch: expression => publish({ kind: 'addWatch', expression }),
-    cancelReviews() { reviews.cancel(); terminals.reset(); },
+    cancelReviews() { reviews.cancel(); },
     /** The extension host with these debuggers has ended. */
     lost(handles) {
       for (const handle of handles) this.service.$acceptDAError(handle, 'Error', 'Extension host shut down');

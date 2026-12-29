@@ -123,6 +123,10 @@ await build({
       context.onResolve({ filter: /\/amdX\.js$/ }, ({ importer }) => {
         if (importer.endsWith('encoding.ts')) return { path: resolve('src/codec-loader.mjs') };
       });
+      // The window knows whether a shell runs a program, so no native module looks for it.
+      context.onResolve({ filter: /^@vscode\/windows-process-tree$/ }, ({ importer }) => {
+        if (/[\\/]debug[\\/]node[\\/]terminals\.ts$/.test(importer)) return { path: resolve('src/debug/process-tree.mjs') };
+      });
       context.onResolve({ filter: /^\.\/extHostExtensionService\.js$/ }, ({ importer }) => {
         if (importer.endsWith('extHost.node.services.ts')) return { path: resolve('src/browser.mjs') };
       });

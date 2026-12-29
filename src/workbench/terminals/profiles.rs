@@ -41,7 +41,7 @@ pub(in crate::workbench) fn preferences() -> impl Iterator<Item = host::Preferen
         (
             "automationProfile",
             "Automation Profile",
-            "The shell for tasks, with a path, args and env. Without one it is Windows PowerShell on Windows and your usual shell elsewhere.",
+            "The shell for tasks and for programs of a debugger, with a path, args and env. Without one, tasks use Windows PowerShell on Windows and your usual shell elsewhere.",
             "json",
         ),
     ]
@@ -371,7 +371,7 @@ impl Workbench {
             return self.tell_shell_there(greet);
         }
         let own = self.uses_own_shells();
-        let groups = ["defaultProfile", "profiles", "env"].map(key);
+        let groups = ["defaultProfile", "profiles", "env", "automationProfile"].map(key);
         let keys =
             (groups.iter().map(String::as_str)).chain(["terminal.integrated.useWslProfiles"]);
         let user: Value = keys
@@ -379,7 +379,9 @@ impl Workbench {
             .filter(|_| own)
             .collect();
         let named = user[key("defaultProfile")].is_string();
-        if std::mem::replace(&mut self.terminals.usual, user.clone()) == user && !(greet && named) {
+        let automation = user[key("automationProfile")].clone();
+        let greets = greet && (named || automation.is_object());
+        if std::mem::replace(&mut self.terminals.usual, user.clone()) == user && !greets {
             return;
         }
         let project = self.workspace.project.clone();
@@ -388,7 +390,7 @@ impl Workbench {
                 let choice = catalog.selected()?;
                 Ok((choice.name.clone(), catalog.command(&choice)?))
             });
-            let mut event = json!({"type": "defaultShell"});
+            let mut event = json!({"type": "defaultShell", "automation": automation});
             if let Ok((name, command)) = command
                 && !command.is_default_prog()
             {
@@ -411,7 +413,10 @@ impl Workbench {
             catalog.program(&choice)
         });
         let Ok(shell) = shell else { return };
-        let mut event = json!({"type": "defaultShell", "path": shell.path, "args": shell.args});
+        let automation = &self.settings.user[self.shell_setting("automationProfile").as_str()];
+        let mut event = json!({
+            "type": "defaultShell", "path": shell.path, "args": shell.args, "automation": automation,
+        });
         if let Some(name) = shell.name {
             event["name"] = name.into();
         }

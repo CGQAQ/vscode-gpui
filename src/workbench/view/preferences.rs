@@ -3643,6 +3643,12 @@ const SETTINGS: &[Setting] = &[
         values: &["false", "true"],
     },
     Setting {
+        key: "debug.terminal.clearBeforeReusing",
+        title: "Debug · Terminal · Clear Before Reusing",
+        help: "Clear the terminal of a program before the next start uses it.",
+        values: &["false", "true"],
+    },
+    Setting {
         key: "debug.showBreakpointsInOverviewRuler",
         title: "Debug · Show Breakpoints in Overview Ruler",
         help: "Mark the lines with breakpoints beside the scroll bar.",

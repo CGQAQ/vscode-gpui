@@ -133,7 +133,7 @@ fn rows(layout: &Layout) -> Vec<(Id, &'static str)> {
 
 fn button(name: &'static str, tip: &'static str, id: Id, colors: Palette) -> Stateful<Div> {
     let id = match id {
-        Id::Shell(id) | Id::Debug(id) | Id::Extension(id) => id,
+        Id::Shell(id) | Id::Extension(id) => id,
     };
     div()
         .id((name, id))

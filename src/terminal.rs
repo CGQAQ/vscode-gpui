@@ -9,7 +9,6 @@ mod children;
 pub mod conform;
 mod contrast;
 mod cursor;
-mod debug;
 mod dropped;
 mod echo;
 mod ending;
@@ -49,6 +48,7 @@ pub mod suggest;
 mod targets;
 mod win32;
 pub use actions::{Shell, sequence};
+pub(crate) use children::runs_something;
 pub(crate) use contrast::readable;
 pub use echo::WITHOUT as SLOW;
 pub use ending::End;
@@ -441,14 +441,7 @@ impl Session {
 
     fn close(&mut self) -> Option<async_channel::Receiver<()>> {
         let mut child = self.child.take()?;
-        let task = self.task && !(cfg!(unix) && self.is_debug());
-        // A private debug terminal owns the whole PTY session. Its leader
-        // can already be a zombie while a descendant still holds the PTY.
-        // Signal the group while we still own its unreaped leader PID.
-        #[cfg(unix)]
-        if self.is_debug() {
-            debug::terminate_group(child.as_ref());
-        }
+        let task = self.task;
         let (done, stopped) = async_channel::bounded(1);
         // Some platforms give the shell a grace period after SIGHUP.
         thread::spawn(move || {
@@ -709,10 +702,6 @@ impl Terminal {
         cx.new(|cx| {
             if let Some(changed) = changed {
                 Self::watch(changed, 0, cx);
-                #[cfg(unix)]
-                if session.is_debug() {
-                    Self::monitor_debug_group(cx);
-                }
             }
             cx.on_release(|this: &mut Self, cx| this.drop_pictures(cx))
                 .detach();
@@ -793,13 +782,6 @@ impl Terminal {
                     if this.session.task && this.session.child.is_none() {
                         return false;
                     }
-                    #[cfg(unix)]
-                    if this.session.is_debug()
-                        && let Some(child) = this.session.child.as_ref()
-                        && debug::group_running(child.as_ref())
-                    {
-                        return true;
-                    }
                     let status = this.session.child.as_mut().map(|child| child.try_wait());
                     let patient = this.session.task || this.run.is_some() && rounds < 25;
                     if patient && matches!(status, Some(Ok(None))) {
@@ -810,12 +792,7 @@ impl Terminal {
                         .and_then(Result::ok)
                         .flatten()
                         .map(|status| status.exit_code());
-                    if this.session.is_debug() && code.is_some() {
-                        // try_wait already reaped the process. Never signal a reused ID.
-                        this.session.child.take();
-                    } else {
-                        this.session.close();
-                    }
+                    this.session.close();
                     cx.emit(TerminalEvent::Exit(code));
                     let far = this.session.there().map(|there| &there.far);
                     // The text stays, and the user can start it again.

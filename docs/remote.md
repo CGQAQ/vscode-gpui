@@ -194,7 +194,7 @@ Tasks that [run when a folder opens](tasks.md#review-folder-open-tasks) wait for
 
 Breakpoints, the call stack, loaded scripts and links in the Debug Console open the files over there. A link such as `http://localhost:3000` forwards its port first.
 
-With `"console": "integratedTerminal"`, the program runs in a terminal of the other computer. The review before that names the computer. `"externalTerminal"` doesn't work there, because no window can open over there. The debugger gets an error then.
+With `"console": "integratedTerminal"`, the program runs in a terminal of the other computer. `"externalTerminal"` doesn't work there, because no window can open over there. The debugger gets an error then.
 
 A debugger of your own computer only runs if its author allows that for its extension.
 

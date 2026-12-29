@@ -6,6 +6,19 @@ use std::{fs, sync::OnceLock};
 
 pub(in crate::workbench) static PROFILE: OnceLock<PathBuf> = OnceLock::new();
 
+/// New terminals get a shell that keeps no history. The folder is for the
+/// settings of the user.
+pub(in crate::workbench) fn plain_shell(profile: &Path) {
+    let shell = match cfg!(windows) {
+        true => json!({"path": std::env::var("ComSpec").unwrap(), "args": ["/d", "/q"]}),
+        false => json!({"path": "/bin/sh"}),
+    };
+    let settings = json!({(key("defaultProfile")): "Plain", (key("profiles")): {"Plain": shell}});
+    fs::create_dir(profile).unwrap();
+    fs::write(profile.join("settings.json"), settings.to_string()).unwrap();
+    PROFILE.set(profile.to_owned()).unwrap();
+}
+
 fn command(tag: &str) -> Value {
     #[cfg(unix)]
     let (path, args) = (

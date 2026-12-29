@@ -280,9 +280,11 @@ With `noDebug` the program runs without the debugger. If an extension sends such
 
 ### Run a program in a terminal
 
-Many debuggers can run your program in a terminal, for example with `"console": "integratedTerminal"` in its configuration. Code GPUI first shows the program with its arguments, folder and variables. **Run Once** starts it.
+Many debuggers can run your program in a terminal, for example with `"console": "integratedTerminal"` in its configuration. The line for the program goes into a shell, where you see its arguments and variables.
 
-Each start asks again. The folder has to be inside the workspace. When you stop the debugger, Code GPUI ends the program and all that it started, but a program can free itself from the terminal and go on. A debugger can't hand over a line for the shell to read, only a program and its arguments. On macOS and Linux it can't take away the variable `SHELL`.
+The shell stays when the program ends or when you stop it, and the next start uses it again. If it is still busy, another shell opens. Set `debug.terminal.clearBeforeReusing` to `true` to clear the shell before each start.
+
+It is the shell that new terminals have. If you have [another one for tasks](tasks.md#choose-the-shell-for-tasks), your programs run in that one.
 
 With `"console": "externalTerminal"`, the terminal of your system opens in a window of its own. On Windows and Linux the window stays open when the program ends, until you press a key. On macOS, the settings of the terminal decide that. **Stop** ends what the debugger knows about, but does not close this window.
 

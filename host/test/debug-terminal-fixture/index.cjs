@@ -21,7 +21,7 @@ function adapter() {
       switch (message.command) {
         case 'initialize':
           capability = message.arguments.supportsRunInTerminalRequest &&
-            message.arguments.supportsArgsCanBeInterpretedByShell === false;
+            message.arguments.supportsArgsCanBeInterpretedByShell === true;
           send({ type: 'event', event: 'initialized' });
           return reply(message, {});
         case 'launch': {
@@ -54,7 +54,7 @@ exports.activate = context => context.subscriptions.push(
   vscode.debug.registerDebugConfigurationProvider('terminalFixture', {
     provideDebugConfigurations() {
       return [
-        { type: 'terminalFixture', name: 'Reviewed terminal', request: 'launch' },
+        { type: 'terminalFixture', name: 'Terminal', request: 'launch' },
         { type: 'terminalFixture', name: 'Terminal outside', request: 'launch', external: true },
       ];
     },

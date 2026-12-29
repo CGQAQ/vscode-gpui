@@ -17,12 +17,11 @@ pub(super) struct Told {
 
 impl Id {
     /// The number of a terminal, and whether it is a shell of the window and
-    /// not a terminal of an extension. The debugger keeps its own to itself.
-    pub(super) fn address(self) -> Option<(u64, bool)> {
+    /// not a terminal of an extension.
+    pub(super) fn address(self) -> (u64, bool) {
         match self {
-            Self::Extension(id) => Some((id, false)),
-            Self::Shell(id) => Some((id, true)),
-            Self::Debug(_) => None,
+            Self::Extension(id) => (id, false),
+            Self::Shell(id) => (id, true),
         }
     }
 }
@@ -32,15 +31,14 @@ impl Workbench {
         if self.is_local_shell(id) {
             return;
         }
-        if let Some((number, own)) = id.address() {
-            data["type"] = json!("terminal");
-            data["op"] = json!(op);
-            data["id"] = json!(number);
-            if own {
-                data["own"] = json!(true);
-            }
-            self.send(data);
+        let (number, own) = id.address();
+        data["type"] = json!("terminal");
+        data["op"] = json!(op);
+        data["id"] = json!(number);
+        if own {
+            data["own"] = json!(true);
         }
+        self.send(data);
     }
 
     /// The variables that a shell gets stay here. Some let Git ask for passwords.
@@ -90,7 +88,7 @@ impl Workbench {
         let last = last.filter(|id| self.terminals.panes.contains_key(id));
         let front = self.selected_terminal_id().or(last);
         let front = front.or_else(|| self.current_terminal_id());
-        let front = front.filter(|id| id.address().is_some() && !self.is_local_shell(*id));
+        let front = front.filter(|id| !self.is_local_shell(*id));
         if self.terminals.front.replace(front) == front {
             return;
         }

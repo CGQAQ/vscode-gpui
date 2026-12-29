@@ -65,7 +65,7 @@ impl Workbench {
         };
         // The one under the pointer is the first.
         all.sort_by_key(|other| *other != id);
-        let all = all.into_iter().filter_map(Id::address);
+        let all = all.into_iter().map(Id::address);
         let all: Vec<_> = all.map(|(id, own)| json!({"id":id, "own":own})).collect();
         let keys = self.terminal_keys(w, cx);
         let known = keys.all().iter().map(|(name, value)| {

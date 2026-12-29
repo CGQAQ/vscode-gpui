@@ -1,8 +1,11 @@
-//! The only process approved here is a local, in-tree Node fixture.
+//! A debugger that wants its program in a terminal. The program is a small
+//! script of the project for Node, and the shell keeps no history.
 use super::*;
 use host::debug::Status;
+use terminals::Id;
 
 pub(super) fn launch(root: &Path, file: &Path) -> Launch {
+    terminals::profiles::probe::plain_shell(&root.with_file_name("plain-profile"));
     Launch {
         project: workspace::Project::single(root.to_owned()),
         disable_extensions: false,
@@ -13,132 +16,129 @@ pub(super) fn launch(root: &Path, file: &Path) -> Launch {
     }
 }
 
+/// The terminals with their names, and how often a program said each word.
+fn shells(app: &Workbench) -> Vec<(Id, String)> {
+    app.terminal_names()
+}
+
+fn said(app: &Workbench, cx: &App, text: &str) -> usize {
+    let front = app.active_terminal();
+    front.map_or(0, |term| term.read(cx).all_text().matches(text).count())
+}
+
 pub(super) async fn exercise(
     view: &Entity<Workbench>,
     cx: &mut gpui::AsyncApp,
     draw: impl Fn(&mut gpui::AsyncApp, &str),
     key: impl Fn(&mut gpui::AsyncApp, &'static str),
 ) {
-    wait_until!(view, cx, |app: &Workbench, _: &App| app
-        .is_loaded("gpui.debug-terminal-fixture"));
+    macro_rules! wait_for {
+        ($check:expr) => {
+            wait_until!(view, cx, $check)
+        };
+    }
+    wait_for!(|app: &Workbench, _: &App| app.is_loaded("gpui.debug-terminal-fixture"));
     let command = |cx: &mut gpui::AsyncApp, id| {
         view.downgrade()
             .update_in(cx, |app, w, cx| app.command(&Cmd(id), w, cx))
             .unwrap();
+        draw(cx, "");
     };
-    for attempt in 0..4 {
-        command(cx, "debug.start");
-        wait_until!(view, cx, |app: &Workbench, _: &App| app.picker.is_some()
-            && app
-                .choices
-                .iter()
-                .any(|choice| choice.title == "Reviewed terminal"));
-        key(cx, "enter");
-        wait_until!(view, cx, |app: &Workbench, _: &App| app
-            .tasks
-            .reviewing()
-            .is_some());
-        let review = view.read_with(cx, |app, _| {
-            assert!(app.active_terminal().is_none());
-            app.tasks.reviewing().unwrap()
-        });
-        if attempt == 0 {
-            draw(cx, "debug-terminal-review");
-            view.update(cx, |app, cx| app.answer_task(review, false, cx));
-            wait_until!(view, cx, |app: &Workbench, _: &App| app.debug.status
-                == Status::Running
-                && app.output.iter().any(|s| s.contains("\"succeeded\":false")));
-        } else if attempt > 1 {
-            view.update(cx, |app, cx| app.answer_task(review, true, cx));
-            wait_until!(view, cx, |app: &Workbench, cx: &App| {
-                let Some(term) = app.active_terminal() else {
-                    return false;
-                };
-                let Some(pid) = term.read(cx).pid() else {
-                    return false;
-                };
-                app.debug.status == Status::Running
-                    && term
-                        .read(cx)
-                        .contents()
-                        .contains(&format!("Fixture ready {pid}"))
-                    && app
-                        .output
-                        .iter()
-                        .any(|s| s.contains(&format!("\"processId\":{pid}")))
+    macro_rules! choose {
+        ($title:literal) => {
+            wait_for!(|app: &Workbench, _: &App| {
+                app.picker.is_some() && app.choices.iter().any(|row| row.title == $title)
             });
-            if attempt == 2 {
-                view.read_with(cx, |app, _| assert!(!app.may_move_terminal()));
-                draw(cx, "debug-terminal");
-                view.update(cx, |app, cx| {
-                    app.active_terminal()
-                        .unwrap()
-                        .update(cx, |term, cx| term.send_text("\r".into(), cx));
-                });
-                wait_until!(view, cx, |app: &Workbench, cx: &App| app
-                    .active_terminal()
-                    .is_some_and(|t| t.read(cx).pid().is_none()
-                        && t.read(cx).contents().contains("Fixture complete")));
-            }
-        }
-        #[cfg(unix)]
-        let process = view.read_with(cx, |app, cx| {
-            app.active_terminal().and_then(|t| t.read(cx).pid())
-        });
-        command(cx, "debug.stopAll");
-        wait_until!(view, cx, |app: &Workbench, _: &App| app.debug.status
-            == Status::Idle
-            && app.active_terminal().is_none()
-            && !app.tasks.busy());
-        #[cfg(unix)]
-        if let Some(pid) = process {
-            wait_until!(view, cx, |_: &Workbench, _: &App| {
-                // SAFETY: signal zero only queries the disposable fixture PID.
-                unsafe {
-                    libc::kill(pid as i32, 0) == -1
-                        && std::io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH)
-                }
+            view.update(cx, |app, _| {
+                let at = app.choices.iter().position(|row| row.title == $title);
+                app.selected = at.unwrap();
             });
-        }
-        view.update(cx, |app, cx| {
-            app.answer_task(review, true, cx);
-            assert!(app.active_terminal().is_none());
-        });
+            key(cx, "enter");
+        };
     }
-    // One outside of the app needs the same review. The check does not open it.
+    let running = |app: &Workbench, _: &App| app.debug.status == Status::Running;
+    let idle = |app: &Workbench, _: &App| app.debug.status == Status::Idle;
+    let answered = |app: &Workbench, text: &str| app.output.iter().any(|line| line.contains(text));
+
+    // Nobody has to allow it again in a trusted folder.
+    command(cx, "debug.start");
+    choose!("Terminal");
+    wait_for!(|app: &Workbench, cx: &App| said(app, cx, "Fixture ready") == 1);
+    wait_for!(running);
+    let (first, number) = view.read_with(cx, |app, cx| {
+        assert!(app.tasks.reviewing().is_none());
+        let [(id, name)] = &shells(app)[..] else {
+            panic!("{:?}", shells(app));
+        };
+        assert!(name.contains("Fixture"), "{name}");
+        let number = app.active_terminal().unwrap().read(cx).pid().unwrap();
+        (*id, number)
+    });
+    let told = format!("\"shellProcessId\":{number}");
+    wait_for!(|app: &Workbench, _: &App| answered(app, &told));
+    view.downgrade()
+        .update_in(cx, |app, w, cx| {
+            app.show_bottom(Bottom::Terminal, w, cx);
+        })
+        .unwrap();
+    draw(cx, "debug-terminal");
+
+    // The program ends, and its shell waits for the next one.
+    let press_enter = |cx: &mut gpui::AsyncApp| {
+        view.update(cx, |app, cx| {
+            let term = app.active_terminal().unwrap();
+            term.update(cx, |term, cx| term.send_text("\r".into(), cx));
+        });
+    };
+    press_enter(cx);
+    wait_for!(|app: &Workbench, cx: &App| said(app, cx, "Fixture complete") == 1);
+    command(cx, "debug.stopAll");
+    wait_for!(idle);
+    command(cx, "debug.start");
+    choose!("Terminal");
+    wait_for!(|app: &Workbench, cx: &App| said(app, cx, "Fixture ready") == 2);
+    wait_for!(running);
+    view.read_with(cx, |app, cx| {
+        assert_eq!(shells(app).len(), 1);
+        let term = app.active_terminal().unwrap();
+        assert_eq!(term.read(cx).pid(), Some(number));
+    });
+    draw(cx, "debug-terminal-again");
+
+    // This shell is busy, so a program beside it gets another one.
+    command(cx, "debug.selectAndStart");
+    choose!("Terminal");
+    choose!("Start Another Instance");
+    wait_for!(|app: &Workbench, cx: &App| {
+        shells(app).len() == 2 && said(app, cx, "Fixture ready") == 1
+    });
+    draw(cx, "debug-terminal-beside");
+    press_enter(cx);
+    wait_for!(|app: &Workbench, cx: &App| said(app, cx, "Fixture complete") == 1);
+    command(cx, "debug.stopAll");
+    wait_for!(idle);
+    view.read_with(cx, |app, _| {
+        assert!(shells(app).len() == 2 && shells(app)[0].0 == first);
+    });
+    command(cx, "workbench.action.terminal.killAll");
+    wait_for!(|app: &Workbench, _: &App| shells(app).is_empty());
+
+    // One outside of the app. The check does not open it.
     view.update(cx, |app, _| app.output.clear());
     command(cx, "debug.start");
-    let outside = |choice: &picker::Choice| choice.title == "Terminal outside";
-    wait_until!(view, cx, |app: &Workbench, _: &App| app.picker.is_some()
-        && app.choices.iter().any(outside));
-    view.update(cx, |app, _| {
-        app.selected = app.choices.iter().position(outside).unwrap();
-    });
-    key(cx, "enter");
-    wait_until!(view, cx, |app: &Workbench, _: &App| app
-        .tasks
-        .reviewing()
-        .is_some());
-    draw(cx, "debug-terminal-outside");
-    view.update(cx, |app, cx| {
-        let review = app.tasks.reviewing().unwrap();
-        app.answer_task(review, true, cx);
-    });
-    wait_until!(view, cx, |app: &Workbench, _: &App| app.debug.status
-        == Status::Running
-        && (app.output.iter())
-            .any(|s| s.contains("\"succeeded\":true,\"body\":{}")));
-    view.update(cx, |app, _| {
-        assert!(app.active_terminal().is_none());
+    choose!("Terminal outside");
+    wait_for!(running);
+    wait_for!(|app: &Workbench, _: &App| answered(app, "\"succeeded\":true,\"body\":{}"));
+    view.read_with(cx, |app, _| {
+        assert!(shells(app).is_empty() && app.tasks.reviewing().is_none());
         let [program] = &app.explorer.shown[..] else {
             panic!("{:?}", app.explorer.shown);
         };
         assert!(program.file_stem().is_some_and(|name| name == "node"));
     });
     command(cx, "debug.stopAll");
-    wait_until!(view, cx, |app: &Workbench, _: &App| app.debug.status
-        == Status::Idle);
+    wait_for!(idle);
     println!(
-        "Verified reviewed DAP terminal declines, cancellation, literal args, working directory, environment, process ID, input, exit and stop, and one outside of the app."
+        "Verified programs of a debugger in a shell that serves the next start, two of them side by side, their words, folder and variables, and one outside of the app."
     );
 }

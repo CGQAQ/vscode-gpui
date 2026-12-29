@@ -114,10 +114,8 @@ impl Workbench {
 
     /// The program runs now. Only then the other computer tells its number.
     pub(super) fn terminal_began(&mut self, id: Id, cx: &gpui::App) {
-        match id {
-            Id::Shell(_) => return self.introduce_shell(id, cx),
-            Id::Debug(id) => return self.debugged_began(id, cx),
-            Id::Extension(_) => {}
+        if matches!(id, Id::Shell(_)) {
+            return self.introduce_shell(id, cx);
         }
         let Some(pane) = self.terminals.panes.get(&id) else {
             return;

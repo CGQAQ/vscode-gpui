@@ -31,7 +31,7 @@ struct Process {
 
 /// Whether this process started others that still run. One alone does not
 /// count if its name is to be ignored.
-pub(super) fn runs_something(shell: u32, ignored: &[String]) -> bool {
+pub fn runs_something(shell: u32, ignored: &[String]) -> bool {
     is_busy(&processes(), shell, ignored)
 }
 

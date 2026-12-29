@@ -195,8 +195,10 @@ const targets = {
     $startDASession(owners, [handle, session]) {
       const host = owners.get('debugType', session.type);
       owners.set('debugAdapter', handle, host);
+      owners.set('debugSession', session.id, host);
       return { host };
     },
+    $runInTerminal: at('debugSession', (_, session) => session),
     $sendDAMessage: at('debugAdapter'), $stopDASession: at('debugAdapter'),
     // An extension may still write something to the console.
     $acceptDebugSessionTerminated: joined(nothing),

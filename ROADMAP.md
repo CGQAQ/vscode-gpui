@@ -1,6 +1,6 @@
 # Code GPUI roadmap
 
-**Current release** [0.852.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.853.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 This page says [what works and what is missing](#what-works-today), and [what nobody has seen working yet](#behavior-still-to-verify).
 
@@ -41,7 +41,7 @@ The calls above are for extensions. A [second list](host/protocol/parity.md) com
 | Code OSS 1.150.0 | Known by name | Missing |
 | --- | ---: | ---: |
 | Commands | 1947/1950 (99.8%) | 3 |
-| Settings | 1043/1066 (97.8%) | 23 |
+| Settings | 1044/1067 (97.8%) | 23 |
 <!-- parity:end -->
 
 Known means that the app has the command, or reads the setting. It can still behave differently. The guides in [docs](docs) say where. The list has a reason for most of the names that are missing.
@@ -58,6 +58,7 @@ What comes first is at the top.
 
 ## Recent milestones
 
+- [x] **0.853** · [Programs of a debugger](docs/debugging.md#run-a-program-in-a-terminal) run in a shell that stays, and start without a question in a trusted folder.
 - [x] **0.852** · [Extensions that need a missing one](docs/extensions.md#extensions-that-need-each-other), and outputs of notebooks that nothing can show, lead to what helps.
 - [x] **0.851** · The Settings page says [where else a setting is changed](docs/settings.md#the-words-beside-a-name), which extension changed its default, and whether it is new.
 - [x] **0.850** · [Recent commands of a terminal](docs/terminal.md#run-a-command-again) can be pinned, removed and seen in the terminal, with what they printed.

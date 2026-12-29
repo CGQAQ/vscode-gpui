@@ -97,13 +97,7 @@ impl Workbench {
         let key = tasks.key;
         if let Phase::Review(id, review) = &tasks.phase {
             let id = *id;
-            let (title, accept, note) = if review.debug_terminal {
-                (
-                    "Review debug terminal".to_owned(),
-                    "Run Once",
-                    "Runs with your permissions and inherited environment. Review the program, arguments and environment changes.",
-                )
-            } else if review.input_command {
+            let (title, accept, note) = if review.input_command {
                 (
                     "Review input command".to_owned(),
                     "Run Command",
@@ -127,15 +121,7 @@ impl Workbench {
                 )
             };
             // Debug quoting makes control characters and argument boundaries visible.
-            let command = if review.debug_terminal {
-                review
-                    .command
-                    .iter()
-                    .enumerate()
-                    .map(|(i, arg)| format!("[{i}]  {arg:?}"))
-                    .collect::<Vec<_>>()
-                    .join("\n")
-            } else if review.input_command {
+            let command = if review.input_command {
                 let id = review.command.first().map_or("", String::as_str);
                 let argument = review.command.get(1).map_or("(none)", String::as_str);
                 format!("Command  {id:?}\nArgument  {argument}")
@@ -154,7 +140,6 @@ impl Workbench {
                 .flex_1()
                 .min_h_0()
                 .overflow_y_scroll()
-                .when(review.debug_terminal, |view| view.overflow_x_scroll())
                 .text_color(rgb(colors.text))
                 .line_height(px(20.))
                 .child(div().child(format!("Source    {:?}", review.source)))
@@ -172,13 +157,7 @@ impl Workbench {
                     review.cwd
                 )))
                 .when(!review.environment.is_empty(), |s| {
-                    if review.debug_terminal {
-                        s.child(div().child(review.environment.join("\n")))
-                    } else {
-                        s.child(
-                            div().child(format!("Environment keys    {:?}", review.environment)),
-                        )
-                    }
+                    s.child(div().child(format!("Environment keys    {:?}", review.environment)))
                 })
                 .child(
                     div()

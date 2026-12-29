@@ -168,21 +168,6 @@ impl Terminal {
         terminal
     }
 
-    /// A program that the debugger wants. Nobody else hears what it prints.
-    pub fn debug_there(start: &Start, window: &mut Window, cx: &mut App) -> Entity<Self> {
-        let terminal = Self::open_there(start, None, window, cx);
-        terminal.update(cx, |term, _| {
-            term.session.task = true;
-            term.session.stream = OutputStream::Private;
-        });
-        terminal
-    }
-
-    /// The number over there, even if the program has ended.
-    pub fn last_number(&self) -> Option<u32> {
-        self.session.there()?.far.facts().pid
-    }
-
     /// The same after its program has ended.
     pub fn restart_there(&mut self, start: &Start, cx: &mut Context<Self>) {
         if self.restart_dir.is_none() || self.session.child.is_some() {

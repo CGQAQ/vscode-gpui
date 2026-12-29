@@ -26,23 +26,10 @@ console.log('picked', basket);
 
 pub(super) fn launch(root: &Path) -> Launch {
     let base = root.with_file_name("orchard");
-    let profile = root.with_file_name("orchard-profile");
     fs::create_dir_all(&base).unwrap();
-    fs::create_dir(&profile).unwrap();
     let script = base.join("orchard.mjs");
     fs::write(&script, SCRIPT).unwrap();
-    // A shell that keeps no history.
-    let shell = match cfg!(windows) {
-        true => json!({"path": std::env::var("ComSpec").unwrap(), "args": ["/d", "/q"]}),
-        false => json!({"path": "/bin/sh"}),
-    };
-    let key = terminals::profiles::key;
-    let settings = json!({
-        (key("defaultProfile")): "Plain",
-        (key("profiles")): {"Plain": shell},
-    });
-    fs::write(profile.join("settings.json"), settings.to_string()).unwrap();
-    terminals::profiles::probe::PROFILE.set(profile).unwrap();
+    terminals::profiles::probe::plain_shell(&root.with_file_name("orchard-profile"));
     Launch {
         project: workspace::Project::open(vec![base]).unwrap(),
         disable_extensions: false,
@@ -150,7 +137,48 @@ pub(super) async fn exercise(
     draw(cx, "js-debug-terminal");
     key(cx, "shift-f5");
     wait_for!(idle);
+
+    // A configuration can want the same for its program.
+    let launch = json!({"version": "0.2.0", "configurations": [{
+        "type": "node", "request": "launch", "name": "Pick",
+        "program": "${workspaceFolder}/orchard.mjs",
+        "console": "integratedTerminal", "env": {"SEASON": "late autumn"},
+    }]});
+    let folder = view.read_with(cx, |app, _| app.workspace.root.join(".vscode"));
+    fs::create_dir(&folder).unwrap();
+    fs::write(folder.join("launch.json"), launch.to_string()).unwrap();
+    let choose = |cx: &mut AsyncApp| {
+        view.downgrade()
+            .update_in(cx, |app, w, cx| {
+                app.command(&Cmd("debug.selectAndStart"), w, cx)
+            })
+            .unwrap();
+    };
+    choose(cx);
+    let pick = |choice: &picker::Choice| choice.title == "Pick";
+    wait_for!(|app: &Workbench, _: &App| app.choices.iter().any(pick));
+    view.update(cx, |app, _| {
+        app.selected = app.choices.iter().position(pick).unwrap();
+    });
+    key(cx, "enter");
+    wait_for!(stopped(10));
+    view.downgrade()
+        .update_in(cx, |app, w, cx| {
+            app.evaluate_in_console("process.env.SEASON", w, cx)
+        })
+        .unwrap();
+    wait_for!(printed("late autumn"));
+    draw(cx, "js-debug-launched");
+    key(cx, "f5");
+    wait_for!(|app: &Workbench, _: &App| value(app, "kind").as_deref() == Some("'Gala'"));
+    key(cx, "f5");
+    wait_for!(idle);
+    wait_for!(|app: &Workbench, cx: &App| {
+        let front = app.active_terminal();
+        front.is_some_and(|terminal| terminal.read(cx).contents().contains("picked"))
+    });
+    draw(cx, "js-debug-finished");
     println!(
-        "Verified a script that is debugged without a configuration, its values, console and stack, and a program in the terminal of the debugger."
+        "Verified a script that is debugged without a configuration, its values, console and stack, a program in the terminal of the debugger, and one that a configuration starts in a shell."
     );
 }

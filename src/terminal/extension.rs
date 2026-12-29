@@ -227,7 +227,7 @@ impl Terminal {
     /// A task that is done. The next key belongs to the host, which closes
     /// the terminal.
     pub(super) fn is_over(&self) -> bool {
-        self.process_task() && !self.session.is_debug() && self.session.child.is_none()
+        self.process_task() && self.session.child.is_none()
     }
 
     pub fn write_data(&mut self, text: &str, cx: &mut Context<Self>) {

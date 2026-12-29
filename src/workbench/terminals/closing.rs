@@ -80,9 +80,6 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let Id::Debug(id) = id {
-            return self.debugged_ended(id, end, cx);
-        }
         if let Some(problem) = &end.problem {
             if end.failed || self.terminal_setting("showExitAlert") != false {
                 let help = Button {

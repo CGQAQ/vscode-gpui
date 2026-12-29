@@ -3398,16 +3398,16 @@ pub enum Event {
         request_id: Option<u64>,
         event: notebook::NotebookEvent,
     },
-    DebugTerminalReview {
+    /// The program of a debugger, in a terminal outside of the app.
+    DebugOutside {
         request_id: u64,
-        config: Box<terminals::DebugRequest>,
+        #[serde(flatten)]
+        run: Box<terminals::Outside>,
     },
-    StartDebugTerminal {
+    /// Whether the shell with this number runs a program.
+    ShellBusy {
         request_id: u64,
-        review_id: u64,
-    },
-    CloseDebugTerminal {
-        review_id: u64,
+        pid: u32,
     },
     TaskConfirm {
         request_id: u64,

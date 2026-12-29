@@ -403,7 +403,7 @@ export const probes = [
   ['debug', 'DEBUG_SOURCE', 'smoke.rs',
     'Verified generated breakpoints via F9, conditions and gutter clicks, a breakpoint pause, session isolation and source tab cleanup.'],
   ['debug', 'DEBUG_TERMINAL', 'smoke/debug_terminal.rs',
-    'Verified reviewed DAP terminal declines, cancellation, literal args, working directory, environment, process ID, input, exit and stop, and one outside of the app.'],
+    'Verified programs of a debugger in a shell that serves the next start, two of them side by side, their words, folder and variables, and one outside of the app.'],
   ['debug', 'TEST_COVERAGE', 'smoke/coverage.rs',
     'Verified per-test and per-task UTF-16 coverage, filter cancellation, hit counts, missed-line navigation, rerun and edit invalidation and profile disposal.'],
   ['debug', 'COVERAGE_VIEW', 'smoke/coverage_view.rs',
@@ -881,7 +881,7 @@ export const probes = [
   ['extensions', 'CONFIGURATION_FILES', 'smoke/configuration_files.rs',
     'Verified names, texts, values and problems in the files for settings, shortcuts, launch configurations and tasks.'],
   ['extensions', 'JS_DEBUG', 'smoke/js_debug.rs',
-    'Verified a script that is debugged without a configuration, its values, console and stack, and a program in the terminal of the debugger.'],
+    'Verified a script that is debugged without a configuration, its values, console and stack, a program in the terminal of the debugger, and one that a configuration starts in a shell.'],
   ['extensions', 'EXTENSION_DEBUG', 'smoke/extension_debug.rs',
     'Verified an extension that is debugged in a window of its own without a configuration, a new start of that window, and its end.'],
   ['extensions', 'JS_PROFILE', 'smoke/js_profile.rs',
@@ -1200,7 +1200,7 @@ export function selection(platform, areas = [], ids = []) {
         if (id === 'TERMINAL_FIXES') row.skip = 'The Bash command fix exercise is compiled only on Unix.';
         if (id === 'PACK') row.limitation = 'The click target check is macOS-only.';
         if (id === 'POWER') row.limitation = 'Thermal state assertions are macOS-only.';
-        if (id === 'TASK_TERMINAL' || id === 'DEBUG_TERMINAL') {
+        if (id === 'TASK_TERMINAL') {
           row.limitation = 'Windows checks terminal state. The separate process existence assertion is Unix-only.';
         }
       } else {

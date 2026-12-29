@@ -6,7 +6,7 @@ Many settings only count in a trusted folder in VS Code. Here no setting of a fo
 
 | Code OSS 1.150.0 | Settings | Not on the page | Default | Values | Type | Scope | Limits | Only here | On purpose |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| | 1148 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 83 |
+| | 1155 | 0 | 0 | 0 | 0 | 0 | 1 | 0 | 83 |
 
 ## Not on the page
 
@@ -31,6 +31,8 @@ Other files can have it, or another file decides.
 ## Limits
 
 A limit of a number, a pattern or the mark of an old setting differs.
+
+- `editor.letterSpacing`: minimum `nothing`, here `-5`; maximum `nothing`, here `20`
 
 ## Only here
 

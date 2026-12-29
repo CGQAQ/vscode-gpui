@@ -1231,13 +1231,8 @@ impl Workbench {
                     cx,
                 );
             }
-            Event::DebugTerminalReview { request_id, config } => {
-                self.review_debug_terminal(request_id, *config, window, cx)
-            }
-            Event::StartDebugTerminal { request_id, review_id } => {
-                self.start_debug_terminal(request_id, review_id, window, cx)
-            }
-            Event::CloseDebugTerminal { review_id } => self.close_debug_terminal(review_id, window, cx),
+            Event::DebugOutside { request_id, run } => self.debug_outside(request_id, &run, cx),
+            Event::ShellBusy { request_id, pid } => self.tell_whether_busy(request_id, pid, cx),
             Event::TaskConfirm { request_id, review } => {
                 self.review_task(request_id, review, window, cx)
             }

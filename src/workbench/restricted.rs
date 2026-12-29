@@ -25,8 +25,7 @@ fn closed(event: &Event) -> Option<Option<u64>> {
         GitRepositories { request_id }
         | GitOriginal { request_id, .. }
         | NotebookEdits { request_id, .. }
-        | DebugTerminalReview { request_id, .. }
-        | StartDebugTerminal { request_id, .. }
+        | DebugOutside { request_id, .. }
         | TaskConfirm { request_id, .. } => Some(*request_id),
         WorkspaceFolders(edit) => Some(edit.request_id),
         GitRepositoryChanged { .. }
@@ -58,9 +57,7 @@ impl Workbench {
             Event::TaskConfirm { review, .. } => {
                 !self.is_virtual() || review.definition.is_some() || review.input_command
             }
-            Event::TerminalEnvironment { .. }
-            | Event::DebugTerminalReview { .. }
-            | Event::StartDebugTerminal { .. } => self.authority().is_some(),
+            Event::TerminalEnvironment { .. } => self.authority().is_some(),
             Event::WorkspaceFolders(_) => self.is_virtual(),
             // Notebooks also open in the folders of extensions.
             Event::Notebook { .. } | Event::NotebookEdits { .. } => true,
@@ -199,7 +196,7 @@ mod tests {
         for value in [
             json!({"type":"gitRepositories", "requestId":7}),
             json!({"type":"gitOriginal", "requestId":7, "path":"a"}),
-            json!({"type":"startDebugTerminal", "requestId":7, "reviewId":1}),
+            json!({"type":"debugOutside", "requestId":7, "args":["a"], "cwd":"b", "env":{}}),
             json!({"type":"notebookEdits", "requestId":7, "edits":[]}),
             json!({"type":"workspaceFolders", "requestId":7, "extensionName":"A", "revision":0, "index":0, "deleteCount":1, "additions":[]}),
         ] {

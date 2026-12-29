@@ -59,6 +59,8 @@ pub(super) fn launch(root: &Path, cx: &mut App) -> Launch {
     fs::create_dir_all(root.join(".vscode")).unwrap();
     let own = json!({"version": "0.2.0", "configurations": [config("Here", json!({}))]});
     fs::write(root.join(".vscode/launch.json"), own.to_string()).unwrap();
+    // Both sides have the same system here, and so the same names of settings.
+    terminals::profiles::probe::plain_shell(&root.with_file_name("remote-debug-profile"));
     Launch {
         project: workspace::Project::single(folder),
         files: vec![],
@@ -163,16 +165,10 @@ pub(super) async fn exercise(
     command(cx, "debug.stopAll");
     wait_for!(|app: &Workbench, _: &App| app.debug.status == Status::Idle);
 
-    // A program in a terminal needs a review that names the computer.
+    // The line of a program goes into a shell over there.
     command(cx, "debug.selectAndStart");
     wait_for!(|app: &Workbench, _: &App| app.picker.is_some() && app.choices.len() > 1);
     choose(cx, "Terminal");
-    wait_for!(|app: &Workbench, _: &App| app.tasks.reviewing().is_some());
-    draw(cx, "remote-debug-review");
-    view.update(cx, |app, cx| {
-        assert!(app.active_terminal().is_none());
-        app.answer_task(app.tasks.reviewing().unwrap(), true, cx)
-    });
     wait_for!(|app: &Workbench, cx: &App| {
         app.active_terminal().is_some_and(|term| {
             let term = term.read(cx);
@@ -185,7 +181,7 @@ pub(super) async fn exercise(
     draw(cx, "remote-debug-terminal");
     command(cx, "debug.stopAll");
     wait_for!(|app: &Workbench, _: &App| {
-        app.debug.status == Status::Idle && app.active_terminal().is_none()
+        app.debug.status == Status::Idle && app.active_terminal().is_some()
     });
 
     // Tests run there, and the places of their messages are files there.

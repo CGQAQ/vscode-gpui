@@ -304,7 +304,7 @@ Shell tasks that don't name a shell of their own run in the one of `terminal.int
 }
 ```
 
-Code GPUI adds the flag that runs a command: `-c`, `-Command` for PowerShell, or `/d /c` for the Command Prompt. The review before a task shows the whole command. The setting has no effect in the settings of a folder.
+Code GPUI adds the flag that runs a command: `-c`, `-Command` for PowerShell, or `/d /c` for the Command Prompt. The review before a task shows the whole command. The setting has no effect in the settings of a folder. [Programs of a debugger](debugging.md#run-a-program-in-a-terminal) use this shell too, but not its `env`.
 
 ## See what happened
 

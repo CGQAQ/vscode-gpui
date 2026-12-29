@@ -1,5 +1,16 @@
 # Milestones
 
+## 0.853.0
+
+Programs of a debugger start in a terminal at once.
+
+- With `"console": "integratedTerminal"`, [a program runs in your shell](docs/debugging.md#run-a-program-in-a-terminal), as in VS Code. Code GPUI no longer asks **Run Once** before each start. It is enough that you trust the folder.
+- The shell stays when the program ends. The next start uses it again.
+- On Windows, programs such as `npm` start too, not only `.exe` files. The folder of a program can be outside of the workspace.
+- All of this also works with a folder on another computer.
+- A terminal outside of the app, with `"externalTerminal"`, opens without the question too.
+- Set `debug.terminal.clearBeforeReusing` to clear the shell before each start.
+
 ## 0.852.0
 
 Help when an extension is missing.

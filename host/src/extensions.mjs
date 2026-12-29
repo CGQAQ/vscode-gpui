@@ -1030,6 +1030,7 @@ export async function setup(workspace, roots, report, mode) {
   defaults['debug.disassemblyView.showSourceCode'] = true;
   defaults['debug.showSubSessionsInToolBar'] = false;
   defaults['debug.hideLauncherWhileDebugging'] = false;
+  defaults['debug.terminal.clearBeforeReusing'] = false;
   defaults['debug.showBreakpointsInOverviewRuler'] = false;
   defaults['debug.showInlineBreakpointCandidates'] = true;
   defaults['debug.focusWindowOnBreak'] = true;

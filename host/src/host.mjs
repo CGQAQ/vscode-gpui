@@ -127,6 +127,7 @@ import { createScm } from './scm.mjs';
 import { createTesting } from './testing.mjs';
 import { testingProfileCommands } from './testing-profiles.mjs';
 import { createDebug, startDebugging } from './debug/index.mjs';
+import { askWindow } from './debug/process-tree.mjs';
 import { outputCommands, showsChannel } from './output.mjs';
 import { createUI } from './ui.mjs';
 import { sendPart } from './whole-edits.mjs';
@@ -470,6 +471,10 @@ const scm = createScm({ ext, activate, execute, send, dispatch, menus, places: r
 const testing = createTesting({ ext, activate, send, dispatch, request, menus, places: rowPlaces, storage, execute, choose: ui.choose, openTexts: docs.openTexts, files: () => docs.files,
   showPlaces: (args, related) => showLocations(GO, args, request, docs.opens, docs.placeTexts, related),
   setting: key => configuration.defaults.merge(configuration.userLocal, configuration.workspace).getValue(key), saveAll: () => saves.$saveAll(false) });
+askWindow(async pid => {
+  const { ok, value } = await request({ type: 'shellBusy', pid });
+  return !ok || value !== false;
+});
 const debug = createDebug({
   ext, extensions: gate.isOpen('MainThreadDebugService') ? init.extensions.allExtensions : [], configuration, docs, request, send, report, workspace: programWorkspace,
   computer: tasks.computer, activeFile, activate, dispatch, menus, places: rowPlaces,
@@ -1090,11 +1095,15 @@ await themes.initialize();
 // One of another computer is known later, and this computer has nothing like it.
 const usualShell = mode.remote !== undefined ? '' : process.platform === 'win32' ? process.env.ComSpec || 'cmd.exe' : process.env.SHELL || '/bin/sh';
 // The window tells which profile new terminals have, now and after each change.
-async function defaultShell({ name = 'Default', path = usualShell, args, env } = {}) {
+async function defaultShell({ name = 'Default', path = usualShell, args, env, automation } = {}) {
   if (path) shellThere.tell({ path, args, env });
   const profile = { profileName: name, path, args, isDefault: true };
-  await ext.ExtHostTerminalService.$acceptDefaultProfile(profile, profile);
+  // The one for tasks also runs the programs of debuggers.
+  const own = typeof automation?.path === 'string' && { profileName: name, path: named(automation.path), args: automation.args, isDefault: false };
+  await ext.ExtHostTerminalService.$acceptDefaultProfile(profile, own || profile);
 }
+// Only the other computer knows its variables.
+const named = path => mode.remote !== undefined ? path : path.replace(/\$\{env:([^}]+)}/g, (_, name) => process.env[name] ?? '');
 await defaultShell();
 terminals.start();
 await ext.ExtHostLanguages.$acceptLanguageIds([...languages]);

@@ -3,7 +3,6 @@
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(in crate::workbench) enum Id {
     Shell(u64),
-    Debug(u64),
     Extension(u64),
 }
 
@@ -12,7 +11,7 @@ impl Id {
     pub(super) fn host(self) -> Option<u64> {
         match self {
             Self::Extension(id) => Some(id),
-            Self::Shell(_) | Self::Debug(_) => None,
+            Self::Shell(_) => None,
         }
     }
 }
