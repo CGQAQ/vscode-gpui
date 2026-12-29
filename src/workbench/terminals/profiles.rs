@@ -2,20 +2,25 @@
 //! still goes through its Code OSS activation and registration lifecycle.
 use super::label::Face;
 use super::*;
+use crate::host::terminals::Offer;
 use crate::terminal::{Past, integration};
 use anyhow::{Context as _, Result, ensure};
+pub(in crate::workbench) use menu::Menu;
 use model::Catalog;
 pub(super) use model::Selection;
 pub(in crate::workbench) use model::key;
 use portable_pty::CommandBuilder;
 
+#[cfg(feature = "smoke")]
+#[path = "../smoke/profile_list.rs"]
+pub(in crate::workbench) mod list_probe;
 pub(in crate::workbench) mod local;
+mod menu;
 mod model;
 #[cfg(feature = "smoke")]
 pub(in crate::workbench) mod probe;
 
 pub(in crate::workbench) const SELECT: &str = "workbench.action.terminal.selectDefaultShell";
-pub(super) const EXTENSIONS: &str = "Extension Profiles…";
 pub(super) const SYSTEM: &str = "System Default";
 
 pub(in crate::workbench) fn preferences() -> impl Iterator<Item = host::Preference> {
@@ -69,222 +74,6 @@ pub(super) struct Shell {
     /// The workspace folder with the say about it.
     pub root: PathBuf,
     pub added: environment::Added,
-}
-
-enum Target {
-    Open(Selection),
-    Folder(usize, Selection),
-    Providers,
-    SetDefault,
-    Configure,
-}
-
-struct Row {
-    label: String,
-    detail: String,
-    target: Target,
-}
-
-pub(in crate::workbench) struct Menu {
-    project: workspace::Project,
-    trusted: bool,
-    default: Option<String>,
-    choosing_default: bool,
-    /// Alt puts the new terminal beside the one in use.
-    split: bool,
-    /// The user knows that others can change the program.
-    is_sure: bool,
-    current: Option<usize>,
-    rows: Vec<Row>,
-}
-
-impl Menu {
-    fn new(app: &Workbench, choosing_default: bool) -> Result<Self> {
-        let trusted = app.is_trusted();
-        let own = choosing_default || app.uses_own_shells();
-        let catalog = Catalog::of(app, own)?;
-        let mut current = None;
-        let mut rows = vec![];
-        for choice in catalog.choices() {
-            let mut detail = match own {
-                true => catalog.summary(&choice),
-                false => "Restricted Mode".into(),
-            };
-            if choice.name == catalog.default {
-                current = Some(rows.len());
-                detail.push_str(" · Default");
-            }
-            rows.push(Row {
-                label: choice.name.as_deref().unwrap_or(SYSTEM).to_owned(),
-                detail,
-                target: Target::Open(choice),
-            });
-        }
-        if !choosing_default {
-            if app.offers_extension_shells() {
-                rows.push(Row {
-                    label: EXTENSIONS.into(),
-                    detail: "Choose an extension terminal provider".into(),
-                    target: Target::Providers,
-                });
-            }
-            rows.push(Row {
-                label: "Select Default Profile…".into(),
-                detail: "User settings".into(),
-                target: Target::SetDefault,
-            });
-        }
-        let mut detail = app.shell_setting("profiles");
-        if catalog.skipped > 0 {
-            detail.push_str(&format!(" · {} unavailable", catalog.skipped));
-        }
-        rows.push(Row {
-            label: "Configure Terminal Profiles (JSON)…".into(),
-            detail,
-            target: Target::Configure,
-        });
-        Ok(Menu {
-            project: app.workspace.project.clone(),
-            trusted,
-            default: catalog.default,
-            choosing_default,
-            split: false,
-            is_sure: false,
-            current,
-            rows,
-        })
-    }
-
-    pub fn current(&self) -> Option<usize> {
-        self.current
-    }
-    pub fn prompt(&self) -> &str {
-        if self.choosing_default {
-            "Select Default Terminal Profile"
-        } else if matches!(
-            self.rows.first().map(|row| &row.target),
-            Some(Target::Folder(..))
-        ) {
-            "Select the working directory for the new terminal"
-        } else {
-            "Select a terminal profile"
-        }
-    }
-    pub fn choices(&self, mut add: impl FnMut(usize, &str, &str)) {
-        for (index, row) in self.rows.iter().enumerate() {
-            add(index, &row.label, &row.detail);
-        }
-    }
-
-    pub fn submit(
-        self,
-        item: Option<usize>,
-        app: &mut Workbench,
-        w: &mut Window,
-        cx: &mut Context<Workbench>,
-    ) {
-        let Some(index) = item else {
-            return;
-        };
-        if let Err(e) = self.run(index, app, w, cx) {
-            app.message("error", format!("Terminal profile unavailable. {e}"), cx);
-        }
-    }
-
-    fn run(
-        mut self,
-        index: usize,
-        app: &mut Workbench,
-        w: &mut Window,
-        cx: &mut Context<Workbench>,
-    ) -> Result<()> {
-        ensure!(
-            app.workspace.project == self.project
-                && self.trusted == app.is_trusted()
-                && !app.folder_changes.pending,
-            "Workspace changed. Select the profile again."
-        );
-        ensure!(index < self.rows.len(), "Profile not found.");
-        self.split |= w.modifiers().alt;
-        if let Target::Open(choice) = &self.rows[index].target
-            && !self.is_sure
-            && let Some(file) = Catalog::of(app, true)?.open_to_others(choice)
-        {
-            let question = format!(
-                "This terminal profile uses a potentially unsafe path that can be modified by another user: \"{file}\". Are you sure you want to use it?"
-            );
-            let question = phrase(&question);
-            let answer = w.ask(
-                PromptLevel::Warning,
-                &question,
-                None,
-                &["Yes", "Cancel"],
-                cx,
-            );
-            self.is_sure = true;
-            let next = cx.spawn_in(w, async move |app, cx| {
-                if answer.await == Ok(0) {
-                    let _ = app.update_here(cx, |app, w, cx| self.submit(Some(index), app, w, cx));
-                }
-            });
-            next.detach();
-            return Ok(());
-        }
-        let place = match app.selected_terminal_id().filter(|_| self.split) {
-            Some(id) if app.editor_index_for_terminal(id).is_some() => {
-                Destination::Editor(Some(-2))
-            }
-            Some(id) => Destination::Panel(Some(id)),
-            None => app.usual_place(),
-        };
-        match self.rows.swap_remove(index).target {
-            Target::Providers => app.choose_extension_shell(w, cx),
-            Target::SetDefault => app.choose_shell_profile(true, w, cx),
-            Target::Configure => app.open_preference_file("settings.user", w, cx),
-            Target::Open(choice) if self.choosing_default => {
-                let catalog = Catalog::of(app, true)?;
-                ensure!(
-                    self.default == catalog.default,
-                    "Default profile changed. Select it again."
-                );
-                catalog.validate(&choice)?;
-                ensure!(!app.changing_files(), "Wait for settings to finish saving.");
-                let key = app.shell_setting("defaultProfile");
-                app.write_preference(false, &key, json!(choice.name), cx)?;
-                app.message(
-                    "info",
-                    format!(
-                        "New terminals will use {}.",
-                        choice.name.as_deref().unwrap_or(SYSTEM)
-                    ),
-                    cx,
-                );
-            }
-            Target::Open(choice) if shell_folders(&self.project, None).len() > 1 => {
-                self.rows = shell_folders(&self.project, app.editor_file().as_deref())
-                    .into_iter()
-                    .map(|i| {
-                        let folder = &self.project.folders[i];
-                        Row {
-                            label: folder.name.clone(),
-                            detail: workspace::full_label(&folder.path),
-                            target: Target::Folder(i, choice.clone()),
-                        }
-                    })
-                    .collect();
-                self.current = None;
-                app.pick(Picker::TerminalProfile(Box::new(self)), w, cx);
-            }
-            Target::Open(choice) => {
-                let folder = self.project.main_index();
-                app.launch_shell(folder, place, Some(choice), None, w, cx)?
-            }
-            Target::Folder(folder, choice) => {
-                app.launch_shell(folder, place, Some(choice), None, w, cx)?
-            }
-        }
-        Ok(())
-    }
 }
 
 impl Workbench {
@@ -478,7 +267,14 @@ impl Workbench {
             .iter()
             .any(|(own, ..)| own.as_deref() == name);
         // The host has asked its extensions before.
-        if is_own || arg["sought"] == true || !self.offers_extension_shells() {
+        let offers = self.terminals.offers.iter();
+        let offer = offers.filter(|_| self.offers_extension_shells());
+        let offer = offer
+            .clone()
+            .find(|offer| Some(offer.label.as_str()) == name);
+        if let Some(offer) = offer.filter(|_| !is_own).cloned() {
+            self.start_offer(&offer, place, None, None, w, cx);
+        } else if is_own || arg["sought"] == true || !self.offers_extension_shells() {
             self.start_profile(name, place, None, w, cx);
         } else if self.host.is_some() || self.start_host(w, cx) {
             let id = "workbench.action.terminal.newWithProfile";
@@ -533,8 +329,9 @@ impl Workbench {
             Err(_) if self.authority().is_some() => return vec![(None, true, false)],
             Err(_) => Catalog::restricted(),
         };
+        let is_offered = self.usual_offer().is_some();
         let offers = catalog.choices().map(|choice| {
-            let usual = choice.name == catalog.default;
+            let usual = !is_offered && choice.name.as_deref() == catalog.usual();
             let is_extra = catalog.is_extra(&choice);
             (choice.name, usual, is_extra)
         });
@@ -545,10 +342,85 @@ impl Workbench {
         self.trust.trusted && !self.disable_extensions
     }
 
-    pub(super) fn choose_extension_shell(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        if self.require_trust(cx) && (self.host.is_some() || self.start_host(w, cx)) {
-            self.execute("workbench.action.terminal.newWithProfile");
+    /// The terminal of an extension that the user has chosen for new ones.
+    pub(super) fn usual_offer(&self) -> Option<Offer> {
+        let usual = self.chosen_profile()?;
+        let mut offers = self.terminals.offers.iter();
+        offers.find(|offer| offer.label == usual).cloned()
+    }
+
+    fn chosen_profile(&self) -> Option<&str> {
+        let key = self.shell_setting("defaultProfile");
+        let usual = self.settings.user.get(&key)?.as_str();
+        usual.filter(|_| self.offers_extension_shells())
+    }
+
+    /// Whether a new terminal has to wait, because only an extension can know
+    /// the chosen profile.
+    pub(super) fn awaits_offers(&self) -> bool {
+        !self.terminals.knows_offers
+            && self.host.is_some()
+            && self.chosen_profile().is_some_and(|name| {
+                let own = self.all_shells();
+                !own.iter().any(|(own, ..)| own.as_deref() == Some(name))
+            })
+    }
+
+    pub(in crate::workbench) fn receive_offers(
+        &mut self,
+        offers: Vec<Offer>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.terminals.offers = offers;
+        self.terminals.knows_offers = true;
+        self.start_waiting_shells(w, cx);
+    }
+
+    /// Without extensions, those that wait get the usual shell.
+    pub(in crate::workbench) fn forget_offers(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        self.terminals.offers.clear();
+        self.terminals.knows_offers = false;
+        self.start_waiting_shells(w, cx);
+    }
+
+    fn start_waiting_shells(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        for start in std::mem::take(&mut self.terminals.waiting) {
+            start(self, w, cx);
         }
+    }
+
+    /// Start a terminal of an extension, which can have a folder of its own.
+    /// Without an index the extension host asks for one.
+    pub(super) fn start_offer(
+        &mut self,
+        offer: &Offer,
+        place: Destination,
+        index: Option<usize>,
+        start: Option<&Path>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.require_trust(cx) || self.host.is_none() && !self.start_host(w, cx) {
+            return;
+        }
+        let number = |id: Id| {
+            let (Id::Shell(number) | Id::Extension(number)) = id;
+            json!({"id": number, "own": matches!(id, Id::Shell(_))})
+        };
+        let (location, beside) = match place {
+            Destination::Panel(beside) => ("view", beside.map(number)),
+            Destination::Editor(Some(-2)) => ("beside", None),
+            Destination::Editor(_) | Destination::Window => ("editor", None),
+        };
+        let folder = index.and_then(|index| self.workspace.project.folders.get(index));
+        let arg = json!({
+            "id": offer.id, "extension": offer.owner, "location": location, "beside": beside,
+            "folder": folder.map(|folder| crate::address::of(&folder.path)),
+            "cwd": start.map(crate::address::of),
+        });
+        let id = "workbench.action.terminal.newWithProfile";
+        self.send(json!({"type": "command", "id": id, "args": [arg]}));
     }
 
     /// The profiles of the person also count in Restricted Mode, where the

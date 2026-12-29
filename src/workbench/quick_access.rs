@@ -712,6 +712,9 @@ impl Workbench {
         if let Some(Picker::Runs(menu)) = &self.picker {
             return menu.buttons(choice);
         }
+        if let Some(Picker::TerminalProfile(menu)) = &self.picker {
+            return menu.buttons(choice.index);
+        }
         let Some(mode) = self.quick_mode() else {
             return vec![];
         };
@@ -759,6 +762,7 @@ impl Workbench {
             (_, _) if matches!(self.picker, Some(Picker::Runs(_))) => {
                 self.press_run_button(choice.index, button, w, cx);
             }
+            (Button::Profile, _) => self.configure_profile(choice.index, w, cx),
             (Button::Zero, _) => {
                 self.change_stored(|state| state.zero_offset ^= true, cx);
                 self.filter(cx);
@@ -1074,6 +1078,8 @@ pub(super) enum Button {
     Output,
     /// The file that a list comes from.
     File,
+    /// Put a shell into the settings.
+    Profile,
 }
 
 #[cfg(test)]

@@ -110,7 +110,14 @@ pub(super) struct Terminals {
     usual: Value,
     telling_usual: Option<Task<()>>,
     later: there::Later,
+    /// The profiles of extensions.
+    offers: Vec<host::terminals::Offer>,
+    knows_offers: bool,
+    /// New terminals that wait for them.
+    waiting: Vec<Start>,
 }
+
+type Start = Box<dyn FnOnce(&mut Workbench, &mut Window, &mut Context<Workbench>)>;
 
 impl Terminals {
     pub(super) fn new(cx: &gpui::App) -> Self {
@@ -136,6 +143,9 @@ impl Terminals {
             usual: json!({}),
             telling_usual: None,
             later: Default::default(),
+            offers: vec![],
+            knows_offers: false,
+            waiting: vec![],
         }
     }
 

@@ -7,7 +7,7 @@
   "contributes": {
     "terminal": {
       "profiles": [
-        { "id": "fixture.virtual", "title": "%sample.profile%" },
+        { "id": "fixture.virtual", "title": "%sample.profile%", "icon": "$(star)", "color": "terminal.ansiGreen" },
         { "id": "fixture.process", "title": "Process Profile" }
       ]
     }

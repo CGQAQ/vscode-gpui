@@ -1,5 +1,16 @@
 # Milestones
 
+## 0.858.0
+
+The list of terminal profiles works as in VS Code.
+
+- **Terminal: Create New Terminal (With Profile)** shows [the profiles of extensions beside your own](docs/terminal.md#choose-the-shell-and-its-environment). Until now they were in a second list. Each has its icon and color, and the other shells of your computer have a section of their own.
+- A terminal of an extension can be the one that new terminals use. Choose it with **Terminal: Select Default Profile**.
+- The gear beside a shell makes a profile of your own from it. You give it a name, and it goes into your user settings.
+- The menu beside the plus lists the terminals of extensions too, also for a split.
+- If your usual profile no longer exists, new terminals start the shell of the system. Until now they didn't start.
+- On Windows, the text that an extension shows at the top of its terminal stays there when the shell starts.
+
 ## 0.857.0
 
 Terminals find your shells, as in VS Code.

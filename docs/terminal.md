@@ -256,7 +256,11 @@ On Windows, the lines on the screen become one line again. Lines above the scree
 - On macOS and Linux it offers all shells of `/etc/shells`, and Bash, Zsh, Fish, tmux and PowerShell if they are in your `PATH`. A second Bash, for example of Homebrew, is called `bash (2)`. On macOS, the profiles for Bash, Zsh and Fish start a login shell.
 - On Windows it offers PowerShell, the Command Prompt, Git Bash, Cygwin, MSYS2, Cmder and each Linux system of WSL.
 
-If you choose no profile, new terminals start the shell of your account, or the newest PowerShell on Windows. The menu beside **New Terminal** has only the common shells and your own profiles. **Terminal: Create New Terminal (With Profile)** lists all.
+If you choose no profile, new terminals start the shell of your account, or the newest PowerShell on Windows. The menu beside **New Terminal** has only the common shells and your own profiles. **Terminal: Create New Terminal (With Profile)** lists all, in up to three sections: **profiles** has the common shells and your own profiles, **contributed** those of extensions, and **detected** the other shells of your computer. The usual one is the first of its section.
+
+The terminal of an extension can be your usual one too. If the extension is gone, or a profile no longer exists, new terminals start the shell of the system.
+
+To make a profile of your own from a shell in the list, press the gear beside it and enter a name. Code GPUI writes its path, arguments and variables into your user settings, where you can change them.
 
 Cygwin, MSYS2 and Cmder are usually in folders that everybody who uses the computer can change. Code GPUI asks before it starts something from there.
 

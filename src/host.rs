@@ -3371,6 +3371,10 @@ pub enum Event {
     NotebookFiles {
         patterns: serde_json::Map<String, Value>,
     },
+    /// The terminals that extensions can open.
+    TerminalProfiles {
+        profiles: Vec<terminals::Offer>,
+    },
     NotebookCompared(Box<notebook::Compared>),
     NotebookEdits {
         request_id: u64,

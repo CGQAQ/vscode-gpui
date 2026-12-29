@@ -2369,6 +2369,14 @@ impl Workbench {
                 .child((div().pt(px(5.)).text_size(px(12.))).child(note.to_owned()))
                 .children(mistake.map(|mistake| remark("error", mistake, cx)));
         }
+        if let Picker::TerminalProfile(menu) = picker
+            && let Some(note) = menu.note()
+        {
+            let mistake = menu.mistake(&self.query.read(cx).value());
+            let note = div().pt(px(5.)).text_size(px(12.)).child(translated(note));
+            let mistake = mistake.map(|mistake| remark("error", say(mistake).to_owned(), cx));
+            picker_view = picker_view.child(note).children(mistake);
+        }
         if let Picker::Terminal(menu) = picker
             && let Some(note) = menu.note()
         {
@@ -2511,6 +2519,7 @@ impl Workbench {
             && !matches!(picker, Picker::LocalHistory(menu) if menu.is_input())
             && !matches!(picker, Picker::SnippetFiles(menu) if menu.is_input())
             && !matches!(picker, Picker::Layouts(menu) if menu.is_input())
+            && !matches!(picker, Picker::TerminalProfile(menu) if menu.is_input())
             && !matches!(picker, Picker::Terminal(menu) if menu.is_input())
         {
             let message = match picker {

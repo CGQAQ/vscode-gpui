@@ -984,6 +984,8 @@ export const probes = [
     'Verified pages of extensions: another port of this computer, files that only an extension has, no forms, a picture of the folder and the state of a view after a restart.'],
   ['extensions', 'EXTENSION_SHELLS', 'smoke/extension_shells.rs',
     'Verified shells for extensions: those of the user with their commands, output and selection, one beside them with its own picture, and a terminal with its own size.'],
+  ['extensions', 'PROFILE_LIST', 'smoke/profile_list.rs',
+    'Verified the list of terminal profiles: its groups and icons, a new profile of the settings, and terminals of extensions as the usual ones and beside others.'],
   ['extensions', 'EXTENSION_TREES', 'smoke/extension_trees.rs',
     'Verified trees of extensions: tooltips with links and icons, boxes that follow each other, messages with buttons, progress at a view and at Source Control, and entries of the status bar that are there early.'],
   ['extensions', 'LIVE_INPUT', 'smoke.rs',

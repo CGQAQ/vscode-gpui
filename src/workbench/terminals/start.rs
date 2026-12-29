@@ -80,8 +80,14 @@ impl Workbench {
         let there = move |app: &mut Self, w: &mut Window, cx: &mut Context<Self>| {
             app.start_shell(index, place, from.as_deref(), w, cx);
         };
-        if self.in_main(panel, w, cx, there.clone()) || self.shells_first(w, cx, there) {
+        if self.in_main(panel, w, cx, there.clone()) || self.shells_first(w, cx, there.clone()) {
             return;
+        }
+        if let Some(offer) = self.usual_offer() {
+            return self.start_offer(&offer, place, Some(index), start, w, cx);
+        }
+        if self.awaits_offers() {
+            return self.terminals.waiting.push(Box::new(there));
         }
         if let Err(e) = self.launch_shell(index, place, None, start, w, cx) {
             self.message("error", format!("Could not start terminal. {e}"), cx);

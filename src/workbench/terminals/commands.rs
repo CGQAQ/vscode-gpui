@@ -267,6 +267,11 @@ impl Workbench {
                 self.create_shell_with(arg, w, cx);
                 return true;
             }
+            // An extension wants the user to choose.
+            "newWithProfile" => {
+                self.choose_shell_profile(false, w, cx);
+                return true;
+            }
             "new" if arg["cwd"].is_string() => {
                 self.shell_with_folder(arg, w, cx);
                 return true;

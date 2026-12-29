@@ -392,6 +392,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = extension_shells_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_PROFILE_LIST_PROBE").is_some() {
+        let launch = terminals::profiles::list_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_FILE_MARKS_PROBE").is_some() {
         let launch = file_marks_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -4227,6 +4231,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_EXTENSION_SHELLS_PROBE").is_some() {
         extension_shells_probe::exercise(&view, cx, draw, &root).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_PROFILE_LIST_PROBE").is_some() {
+        terminals::profiles::list_probe::exercise(&view, cx, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_FILE_MARKS_PROBE").is_some() {
@@ -15293,20 +15301,21 @@ async fn exercise(
             app.command(&Cmd("terminalProfile"), window, cx)
         })
         .unwrap();
-    wait_for!(|a: &Workbench, _: &App| matches!(a.picker, Some(Picker::TerminalProfile(_))));
+    let offered = |a: &Workbench| {
+        let mut rows = a.choices.iter();
+        rows.position(|row| row.title == "Virtual Profile")
+    };
+    wait_for!(
+        |a: &Workbench, _: &App| matches!(a.picker, Some(Picker::TerminalProfile(_)))
+            && offered(a).is_some()
+    );
+    draw(cx, "terminal-profile-picker");
     view.downgrade()
         .update_in(cx, |app, w, cx| {
-            let index = app
-                .choices
-                .iter()
-                .position(|row| row.title == "Extension Profiles…")
-                .unwrap();
+            let index = offered(app).unwrap();
             app.choose(index, w, cx);
         })
         .unwrap();
-    wait_for!(|a: &Workbench, _: &App| matches!(a.picker, Some(Picker::Extension { .. })));
-    draw(cx, "terminal-profile-picker");
-    key(cx, "enter");
     wait_for!(|a: &Workbench, cx: &App| a.bottom_visible
         && a.bottom == Bottom::Terminal
         && a.active_terminal()

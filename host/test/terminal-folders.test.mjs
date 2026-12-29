@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
+import { pathToFileURL } from 'node:url';
 import { launch, project } from './helpers.mjs';
 
 function workspace(t) {
@@ -58,9 +59,12 @@ test('extension process terminals resolve active, named and nested folders with 
 test('a contributed terminal profile uses the chosen root and respects cancellation', async t => {
   const p = workspace(t);
   const h = await launch(t, p, resolve('test/profile-fixture'));
+  const start = more => h.send({
+    type: 'command', id: 'workbench.action.terminal.newWithProfile',
+    args: [{ id: 'fixture.process', extension: 'gpui.profile-fixture', ...more }],
+  });
   for (const cancel of [true, false]) {
-    h.command('workbench.action.terminal.newWithProfile');
-    h.result(await h.next('pick'), 1);
+    start();
     const pick = await h.next('pick');
     assert.deepEqual(pick.items, p.folders.map(({ name, path }, handle) => ({ handle, label: name, description: path })));
     h.result(pick, 1, !cancel);
@@ -68,6 +72,10 @@ test('a contributed terminal profile uses the chosen root and respects cancellat
   const { event } = await h.next('terminal');
   assert.equal(event.op, 'open');
   assert.equal(event.cwd, p.second);
+  assert.equal((await h.next('terminal')).event.op, 'show');
+  // The window can know the folder already.
+  start({ folder: String(pathToFileURL(p.root)) });
+  assert.equal((await h.next('terminal')).event.cwd, p.root);
   assert.equal((await h.next('terminal')).event.op, 'show');
   await h.stop();
 });

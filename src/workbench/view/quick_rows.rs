@@ -227,6 +227,11 @@ impl Workbench {
                     icons.get("gear", icons::SETTINGS_GEAR),
                     "Configure Keybinding",
                 ),
+                Button::Profile => (
+                    "choice-profile",
+                    icons.get("terminal-configure-profile", icons::SETTINGS_GEAR),
+                    "Configure Terminal Profile",
+                ),
                 Button::Panel => (
                     "choice-panel",
                     icons.get("search", icons::SEARCH),

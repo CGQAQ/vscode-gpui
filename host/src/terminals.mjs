@@ -16,6 +16,9 @@ import { URI } from 'vs/base/common/uri.js';
 import { keyOf } from './texts.mjs';
 import { containingFolder, firstFolder, isMulti, namedFolder } from './workspace.mjs';
 
+// The number of the API for a group beside the active one.
+const SIDE = -2;
+
 function workingDirectory(workspace, config, activeFile) {
   const { cwd, location } = config;
   // A file URI already identifies a literal path, even if its filename
@@ -50,10 +53,24 @@ export function createTerminals({ menus, configuration, ext, send, dispatch, wor
       if (!Array.isArray(items)) continue;
       for (const profile of items) {
         if (typeof profile?.id === 'string' && profile.id && typeof profile.title === 'string') {
-          profiles.push({ id: profile.id, label: profile.title, owner: identifier.value });
+          profiles.push({ id: profile.id, label: profile.title, owner: identifier.value,
+            icon: typeof profile.icon === 'string' ? profile.icon.replace(/^\$\((.*)\)$/, '$1') : undefined,
+            color: typeof profile.color === 'string' ? profile.color : undefined });
         }
       }
     }
+    tellProfiles();
+  }
+  // An unactivated declaration can still be selected. Once explicitly
+  // unregistered it stays unavailable until a provider registers again.
+  const available = () => profiles.filter(({ id }) => profileProviders.get(id) !== null);
+  let told;
+  /** The window lists them beside its own. */
+  function tellProfiles() {
+    const text = JSON.stringify(available());
+    if (text === told) return;
+    told = text;
+    send({ type: 'terminalProfiles', profiles: available() });
   }
   add(extensions);
   const environment = createTerminalEnvironment({ api, workspace, extensions, storage, log, send, far });
@@ -233,7 +250,7 @@ export function createTerminals({ menus, configuration, ext, send, dispatch, wor
     }
     // Code - OSS can send the parent's temporary UUID or the assigned numeric ID.
     // Capture it before allocating the child, even for back-to-back creates.
-    const parent = config.location?.splitActiveTerminal ? active : entries.get(config.location?.parentTerminal);
+    const parent = config.location?.splitActiveTerminal ? active : entries.get(config.location?.gpuiBeside ?? config.location?.parentTerminal);
     const term = allocate(alias, name, custom, false);
     const env = Object.assign(Object.create(null), config.env);
     // Inherit only the values affected by a collection. Never mutate the host
@@ -270,7 +287,7 @@ export function createTerminals({ menus, configuration, ext, send, dispatch, wor
     const { defaults, userLocal, workspace: own } = configuration;
     const place = defaults.merge(userLocal, own).getValue('terminal.integrated.defaultLocation');
     const usual = place === 'editor' ? TerminalLocation.Editor : undefined;
-    const asked = { editor: TerminalLocation.Editor, view: TerminalLocation.Panel }[config.location?.gpuiPlace];
+    const asked = { editor: TerminalLocation.Editor, view: TerminalLocation.Panel, beside: { viewColumn: SIDE } }[config.location?.gpuiPlace];
     const location = config.location?.gpuiProfile ? asked ?? usual : config.location ?? usual;
     const hidden = config.hideFromUser || undefined;
     if (!hidden) dispatch(activate('onTerminal:*'));
@@ -283,7 +300,7 @@ export function createTerminals({ menus, configuration, ext, send, dispatch, wor
       completions: completions.options(term), dataEvents: term.output || undefined,
       args: Array.isArray(config.shellArgs) ? config.shellArgs : config.shellArgs ? [config.shellArgs] : [],
       line: far && typeof config.shellArgs === 'string' || undefined,
-      env, strict: !!config.strictEnv, message: config.initialText });
+      env, strict: !!config.strictEnv, message: config.initialText ? config.initialText + '\r\n' : undefined });
     await api.$acceptTerminalOpened(term.id, alias, name, { name });
     if (config.location?.gpuiProfile && !config.hideFromUser && !term.closed) {
       emit(term, 'show', { preserveFocus: false });
@@ -364,31 +381,22 @@ export function createTerminals({ menus, configuration, ext, send, dispatch, wor
       // Only request the native widget. No query or screen contents cross the bridge.
       if (active && (!active.task || active.desktopTask) && !active.closed) emit(active, 'find', { command });
     },
-    /** With a name nobody has to choose. The window has profiles of its own. */
-    async chooseProfile(options) {
-      const { profileName, location: place } = options ?? {};
-      // An unactivated declaration can still be selected. Once explicitly
-      // unregistered it stays unavailable until a provider registers again.
-      const available = profiles.filter(p => profileProviders.get(p.id) !== null)
-        .map(p => ({ ...p, registration: profileProviders.get(p.id) }));
-      const named = !!profileName && typeof profileName === 'string';
-      if (named && !available.some(p => p.label === profileName)) {
+    /** Start a terminal of an extension. The window has the list of all profiles, and starts its own. */
+    async startProfile(options) {
+      const { profileName, id, extension, location: place, beside, folder: root, cwd } = options ?? {};
+      const same = p => id ? p.id === id && p.owner === extension : !!profileName && p.label === profileName;
+      const profile = available().find(same);
+      if (!profile) {
+        if (id) throw new Error(`No terminal profile provider registered for id "${id}"`);
         const arg = { profileName, location: place, sought: true };
         return void await request({ type: 'nativeCommand', id: 'workbench.action.terminal.newWithProfile', arg });
       }
-      if (!available.length) {
-        send({ type: 'message', level: 'info', text: 'No loaded extensions contribute terminal profiles.' });
-        return;
-      }
-      const choice = named ? { ok: true, value: available.findIndex(p => p.label === profileName) } : await request({
-        type: 'pick', title: 'Create New Terminal', placeholder: 'Select a terminal profile',
-        items: available.map(({ label, owner }, handle) => ({ handle, label, description: owner })),
-      });
-      if (!choice.ok || !Number.isSafeInteger(choice.value)) return;
-      const profile = available[choice.value];
-      if (!profile) return;
-      const location = { gpuiProfile: true, gpuiPlace: place };
-      if (workspace.folders.length > 1) {
+      const registration = profileProviders.get(profile.id);
+      const gpuiBeside = beside ? (beside.own ? shells : entries).get(beside.id)?.id : undefined;
+      const location = { gpuiProfile: true, gpuiPlace: place, gpuiBeside };
+      const given = root && workspace.folders.find(folder => keyOf(folder.uri) === keyOf(URI.parse(root)));
+      if (given) location.gpuiFolder = keyOf(given.uri);
+      else if (workspace.folders.length > 1) {
         const choices = workspace.folders.slice();
         const folder = await request({
           type: 'pick', title: 'Create New Terminal', placeholder: 'Select the working directory for the new terminal',
@@ -400,13 +408,13 @@ export function createTerminals({ menus, configuration, ext, send, dispatch, wor
       }
       await activate('onTerminalProfile:' + profile.id);
       const provider = profileProviders.get(profile.id);
-      if (provider === null || (profile.registration && profile.registration !== provider)) return;
+      if (provider === null || (registration && registration !== provider)) return;
       if (provider?.owner.toLowerCase() !== profile.owner.toLowerCase()) {
         throw new Error(profile.owner + ' did not register terminal profile ' + profile.id);
       }
       // Both upstream launch paths forward the workbench location to $createTerminal.
       // Mark just this launch for reveal, even if another terminal opens concurrently.
-      await api.$createContributedProfileTerminal(profile.id, { location });
+      await api.$createContributedProfileTerminal(profile.id, { location, cwd: cwd ? URI.parse(cwd) : undefined });
     },
     /** The number of a terminal for extensions. */
     number: ({ id, own }) => (own ? shells : entries).get(id)?.id,
@@ -510,8 +518,8 @@ export function createTerminals({ menus, configuration, ext, send, dispatch, wor
       },
       $startLinkProvider() { setLinkProvider(true); },
       $stopLinkProvider() { setLinkProvider(false); },
-      $registerProfileProvider(id, owner) { profileProviders.set(id, { owner }); },
-      $unregisterProfileProvider(id) { profileProviders.set(id, null); },
+      $registerProfileProvider(id, owner) { profileProviders.set(id, { owner }); tellProfiles(); },
+      $unregisterProfileProvider(id) { profileProviders.set(id, null); tellProfiles(); },
       $setEnvironmentVariableCollection: environment.set,
       $createTerminal: open,
       $dispose: async id => close(await lookup(id), Reason.Extension),

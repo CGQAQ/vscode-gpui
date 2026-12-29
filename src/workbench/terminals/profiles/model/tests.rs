@@ -205,7 +205,7 @@ fn stale_and_restricted_launches_cannot_reuse_a_profile() {
     settings[key("profiles")]["Local"] = Value::Null;
     let deleted = Catalog::from_user(&settings, &project).unwrap();
     assert!(deleted.command(&choice).is_err());
-    assert!(deleted.selected().is_err());
+    assert_eq!(deleted.selected().unwrap().name, None);
 }
 
 #[test]
@@ -230,8 +230,11 @@ fn project_programs_and_unsafe_or_invalid_options_stay_out_of_the_picker() {
     });
     let catalog = Catalog::from_user(&settings, &project).unwrap();
     assert_eq!(catalog.skipped, 9);
-    assert!(catalog.selected().is_err());
-    assert!(catalog.find(Some("Good")).is_ok());
+    assert_eq!(catalog.selected().unwrap().name, None);
+    assert!(catalog.find(Some("Good")).is_ok() && catalog.find(Some("Local")).is_err());
+    let choice = catalog.find(Some("Good")).unwrap();
+    let choice = choice.pick(Some("Good".to_owned()));
+    assert_eq!(catalog.definition(&choice).unwrap(), json!({"path": exe}));
     #[cfg(unix)]
     {
         let symlink = exe.with_file_name("other");

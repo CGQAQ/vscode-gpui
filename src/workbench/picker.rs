@@ -625,7 +625,15 @@ impl Workbench {
                 book,
                 ..
             } => list = symbols::sought::rows(items, typed.trim(), book.is_none()),
-            Picker::TerminalProfile(menu) => menu.choices(add),
+            Picker::TerminalProfile(menu) => {
+                menu.choices(add);
+                for row in &mut list {
+                    if query.is_empty() {
+                        row.group = menu.group(row.index).map(Into::into);
+                    }
+                    (row.glyph, row.tint) = menu.picture(row.index, cx);
+                }
+            }
             Picker::Terminal(menu) => {
                 menu.choices(add);
                 if query.is_empty() {
@@ -1028,6 +1036,11 @@ impl Workbench {
         {
             return cx.notify();
         }
+        if let Some(Picker::TerminalProfile(menu)) = &self.picker
+            && menu.mistake(&query).is_some()
+        {
+            return;
+        }
         self.settle_preview(self.chosen_file().as_deref(), window, cx);
         let Some(picker) = self.picker.take() else {
             return;
@@ -1157,7 +1170,7 @@ impl Workbench {
                     self.jump(symbol.start, symbol.end, cx);
                 }
             }
-            Picker::TerminalProfile(menu) => menu.submit(item, self, window, cx),
+            Picker::TerminalProfile(menu) => menu.submit(item, &query, self, window, cx),
             Picker::Terminal(menu) => menu.submit(item, &query, self, window, cx),
             Picker::Runs(menu) => self.choose_run(*menu, item, how.side, window, cx),
             Picker::ViewLocation(menu) => menu.submit(item, self, window, cx),

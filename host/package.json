@@ -1,6 +1,6 @@
 {
   "name": "gpui-extension-host",
-  "version": "0.857.0",
+  "version": "0.858.0",
   "private": true,
   "license": "BSD-3-Clause",
   "type": "module",

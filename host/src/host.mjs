@@ -603,7 +603,7 @@ const terminalFind = new Set(['focusFind', 'findNext', 'findPrevious', 'hideFind
 
 const shellCommands = new Map([
   ['workbench.action.terminal.showQuickFixes', () => terminals.quickFixes()],
-  ['workbench.action.terminal.newWithProfile', options => terminals.chooseProfile(options)],
+  ['workbench.action.terminal.newWithProfile', options => terminals.startProfile(options)],
 ]);
 
 const inlineActions = new Map(['trigger', 'showNext', 'showPrevious', 'commit', 'hide', 'acceptNextWord', 'acceptNextLine', 'jump', 'commitAlternativeAction']

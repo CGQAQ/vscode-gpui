@@ -557,15 +557,64 @@ impl Catalog {
             Some(name) => self
                 .profiles
                 .get(name)
-                .context("Select a valid default profile or check the user settings."),
+                .context("Select another profile or check the user settings."),
             None => Ok(&self.system),
         }
     }
 
+    /// New terminals have the shell of the system if the chosen profile is
+    /// gone.
+    pub(super) fn usual(&self) -> Option<&str> {
+        self.default.as_deref().filter(|name| self.has(name))
+    }
+
+    pub(super) fn has(&self, name: &str) -> bool {
+        self.profiles.contains_key(name)
+    }
+
     pub(super) fn selected(&self) -> Result<Selection> {
-        Ok(self
-            .find(self.default.as_deref())?
-            .pick(self.default.clone()))
+        let usual = self.usual();
+        Ok(self.find(usual)?.pick(usual.map(str::to_owned)))
+    }
+
+    /// A profile as the settings have it, without the variables for all.
+    pub(super) fn definition(&self, selection: &Selection) -> Result<Value> {
+        self.validate(selection)?;
+        let shell = self.find(selection.name.as_deref())?;
+        let (path, args, env) = match &shell.there {
+            Some(there) => (json!(there.path), there.args.clone(), there.env.clone()),
+            None => {
+                let path = shell.path.as_ref().map(|path| &path.requested);
+                let env = shell
+                    .env
+                    .iter()
+                    .filter(|(name, value)| self.env.get(*name) != Some(*value));
+                (
+                    json!(path),
+                    json!(shell.args),
+                    json!(env.collect::<BTreeMap<_, _>>()),
+                )
+            }
+        };
+        let mut all = serde_json::Map::from_iter([("path".to_owned(), path)]);
+        let is_empty = |value: &Value| match value {
+            Value::Array(items) => items.is_empty(),
+            Value::Object(items) => items.is_empty(),
+            _ => value.is_null(),
+        };
+        let rest = [("args", args), ("env", env)].into_iter();
+        let rest = rest.filter(|(_, value)| !is_empty(value));
+        all.extend(rest.map(|(name, value)| (name.to_owned(), value)));
+        Ok(all.into())
+    }
+
+    #[cfg(test)]
+    pub(super) fn add_for_test(&mut self, name: &str, is_extra: bool) {
+        let shell = Shell {
+            is_extra,
+            ..self.system.clone()
+        };
+        self.profiles.insert(name.to_owned(), shell);
     }
 
     pub(super) fn choices(&self) -> impl Iterator<Item = Selection> + '_ {

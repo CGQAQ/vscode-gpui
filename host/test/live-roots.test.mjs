@@ -175,8 +175,10 @@ test('a folder selected in a terminal profile picker is never retargeted by inde
   const first = { path: p.root, name: 'App' }, extra = { path: second, name: 'Extra' };
   p.env = { CODE_GPUI_WORKSPACE_FOLDERS: JSON.stringify([first, extra]) };
   const h = await launch(t, p, 'test/profile-fixture');
-  h.command('workbench.action.terminal.newWithProfile');
-  h.result(await h.next('pick'), 1);
+  h.send({
+    type: 'command', id: 'workbench.action.terminal.newWithProfile',
+    args: [{ id: 'fixture.process', extension: 'gpui.profile-fixture' }],
+  });
   const folder = await h.next('pick');
   assert.equal(folder.items[1].label, 'Extra');
   h.send({ type: 'workspaceChanged', revision: 1, folders: [extra, first] });

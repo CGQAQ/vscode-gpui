@@ -456,6 +456,7 @@ impl Workbench {
         self.outline.disconnect();
         self.crumbs.disconnect();
         self.host = None;
+        self.forget_offers(window, cx);
         self.end_searches();
         self.accounts.now = Default::default();
         self.git_api = Default::default();
@@ -1029,6 +1030,7 @@ impl Workbench {
             }
             Event::NotebookVariables { repl, rows } => self.receive_variables(repl, rows, cx),
             Event::NotebookFiles { patterns } => self.notebook_files = patterns,
+            Event::TerminalProfiles { profiles } => self.receive_offers(profiles, window, cx),
             Event::NotebookCompared(compared) => self.notebook_compared(*compared, cx),
             Event::NotebookEdits { request_id, edits } => {
                 let selections = self.apply_notebook_edits(edits, window, cx);

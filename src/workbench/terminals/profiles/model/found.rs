@@ -30,6 +30,14 @@ impl Found {
     }
 }
 
+/// The profiles that VS Code has in its settings for each system.
+pub(in crate::workbench::terminals::profiles) fn common(system: &str) -> &'static [&'static str] {
+    match system {
+        "windows" => &["PowerShell", "Command Prompt", "Git Bash"],
+        _ => &["bash", "zsh", "fish", "tmux", "pwsh"],
+    }
+}
+
 /// The value of a variable of the system.
 #[cfg(any(windows, test))]
 type Vars<'a> = &'a dyn Fn(&str) -> Option<String>;
@@ -147,7 +155,7 @@ fn unix(list: &str, logins: &[PathBuf], is_mac: bool) -> Vec<Found> {
             ..Found::new(&name, [path.into()])
         });
     }
-    for name in ["bash", "zsh", "fish", "tmux", "pwsh"] {
+    for name in common("linux").iter().copied() {
         let same = |path: &&PathBuf| path.file_name().is_some_and(|file| file == name);
         let mut usual = Found::new(name, [name.into()]);
         usual.paths.extend(logins.iter().filter(same).cloned());

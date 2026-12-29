@@ -11,6 +11,17 @@ pub struct TerminalEvent {
     pub action: Action,
 }
 
+/// A terminal profile of an extension.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Offer {
+    pub id: String,
+    pub label: String,
+    /// The extension.
+    pub owner: String,
+    pub icon: Option<String>,
+    pub color: Option<String>,
+}
+
 /// How a task is doing.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]

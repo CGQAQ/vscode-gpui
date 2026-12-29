@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { launch, project } from './helpers.mjs';
 
 const fixture = resolve('test/terminal-fixture');
@@ -109,14 +110,25 @@ test('Cancelling an extension-created CustomExecution closes the pseudoterminal 
 const profileFixture = resolve('test/profile-fixture');
 const newWithProfile = 'workbench.action.terminal.newWithProfile';
 
-test('Choose a localized extension profile, activate on demand, reveal and interact with its PTY', async t => {
+// The window has the list of all profiles.
+const start = (h, id, more) => h.send({
+  type: 'command', id: newWithProfile, args: [{ id, extension: 'gpui.profile-fixture', ...more }],
+});
+
+test('the window gets the profiles of extensions, activates on demand, reveals and interacts with a PTY', async t => {
   const h = await launch(t, project(t), profileFixture);
+  const { profiles } = await h.next('terminalProfiles');
+  assert.deepEqual(profiles, [
+    { id: 'fixture.virtual', label: 'Virtual Profile', owner: 'gpui.profile-fixture', icon: 'star', color: 'terminal.ansiGreen' },
+    { id: 'fixture.process', label: 'Process Profile', owner: 'gpui.profile-fixture' },
+  ]);
+  // Without a profile the window shows its list.
   h.command(newWithProfile);
-  const pick = await h.next('pick');
-  assert.deepEqual(pick.items[0], { handle: 0, label: 'Virtual Profile', description: 'gpui.profile-fixture' });
-  h.result(pick, 1, false);
-  h.command(newWithProfile);
-  h.result(await h.next('pick'), 0);
+  const list = await h.next('nativeCommand');
+  assert.equal(list.id, newWithProfile);
+  assert.equal(list.arg.sought, true);
+  h.result(list);
+  start(h, 'fixture.virtual', { cwd: 'file:///nowhere' });
   const opened = await next(h, 'open');
   assert.equal(opened.name, 'Profile PTY');
   assert.equal(opened.custom, true);
@@ -130,23 +142,33 @@ test('Choose a localized extension profile, activate on demand, reveal and inter
 });
 
 test('Process profile supplies launch options and reveals its own terminal', async t => {
-  const h = await launch(t, project(t), profileFixture);
-  h.command(newWithProfile);
-  h.result(await h.next('pick'), 1);
+  const p = project(t);
+  const h = await launch(t, p, profileFixture);
+  // Its place and its folder are those of the window.
+  start(h, 'fixture.process', { location: 'beside', cwd: String(pathToFileURL(p.dir)) });
   const opened = await next(h, 'open');
+  assert.deepEqual([opened.editor.column, opened.cwd], [-2, p.dir]);
   assert.equal(opened.custom, false);
   assert.equal(opened.shell, shell);
   assert.deepEqual(opened.args, windows ? ['/d'] : ['-u']);
   assert.deepEqual(opened.env, { TEST_PROFILE: 'active' });
-  assert.equal(opened.message, 'Profile process ready');
+  assert.equal(opened.message, 'Profile process ready\r\n');
   assert.equal((await next(h, 'show')).id, opened.id);
+  start(h, 'fixture.process', { location: 'view', beside: { id: opened.id, own: false } });
+  const second = await next(h, 'open');
+  assert.deepEqual([second.parentId, second.editor, second.cwd], [opened.id, undefined, p.root]);
+  await next(h, 'show');
+  // Those of the user have their own numbers.
+  h.send({ type: 'terminal', op: 'shellOpened', id: 7, own: true, name: 'bash', args: [], cwd: p.root });
+  start(h, 'fixture.process', { location: 'view', beside: { id: 7, own: true } });
+  const third = await next(h, 'open');
+  assert.deepEqual([third.parentId, third.parentOwn], [7, true]);
   await h.stop();
 });
 
 test('Terminal links retain upstream identity, filter invalid ranges and discard stale activations', async t => {
   const h = await launch(t, project(t), profileFixture);
-  h.command(newWithProfile);
-  h.result(await h.next('pick'), 0);
+  start(h, 'fixture.virtual');
   const { id } = await next(h, 'open');
   await next(h, 'show');
   await next(h, 'data');
@@ -223,8 +245,7 @@ test('terminal Find commands target only the selected extension terminal', async
 
 test('PTY title changes reach both the terminal pane and the extension, and hide keeps the PTY alive', async t => {
   const h = await launch(t, project(t), profileFixture);
-  h.command(newWithProfile);
-  h.result(await h.next('pick'), 0);
+  start(h, 'fixture.virtual');
   const { id } = await next(h, 'open');
   await next(h, 'show');
   await next(h, 'data');
@@ -239,31 +260,26 @@ test('PTY title changes reach both the terminal pane and the extension, and hide
   await h.stop();
 });
 
-test('terminal profile disposal leaves other profiles available and invalidates a stale picker after re-registration', async t => {
+test('terminal profile disposal leaves other profiles available, and the window learns about it', async t => {
   const h = await launch(t, project(t), profileFixture);
-  h.command(newWithProfile);
-  h.result(await h.next('pick'), 0);
+  const labels = async () => (await h.next('terminalProfiles')).profiles.map(profile => profile.label);
+  assert.deepEqual(await labels(), ['Virtual Profile', 'Process Profile']);
+  start(h, 'fixture.virtual');
   const first = await next(h, 'open');
   await next(h, 'show');
   await next(h, 'data');
 
-  h.command(newWithProfile);
-  const old = await h.next('pick');
   h.command('fixture.toggleProfile');
   assert.equal(await h.message(), false);
-  h.command(newWithProfile);
-  const remaining = await h.next('pick');
-  assert.deepEqual(remaining.items.map(i => i.label), ['Process Profile']);
-  h.result(remaining, 0, false);
+  assert.deepEqual(await labels(), ['Process Profile']);
+  start(h, 'fixture.virtual');
+  assert.match((await h.next('error')).text, /No terminal profile provider registered for id "fixture.virtual"/);
   h.command('fixture.toggleProfile');
   assert.equal(await h.message(), true);
-  h.result(old, 0);
-  h.command(newWithProfile);
-  const restored = await h.next('pick');
-  assert.equal(restored.items[0].label, 'Virtual Profile');
-  h.result(restored, 1);
+  assert.deepEqual(await labels(), ['Virtual Profile', 'Process Profile']);
+  start(h, 'fixture.process');
   const second = await next(h, 'open');
   assert.equal(second.name, 'Profile process');
   assert.notEqual(first.id, second.id);
-  await h.stop();
+  await h.stop(/Error: No terminal profile provider registered/);
 });
