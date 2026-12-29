@@ -312,6 +312,10 @@ To use another terminal, set `terminal.external.windowsExec`, `terminal.external
 
 Some debuggers have a session for each part of a program. The debug toolbar only shows the session that the others belong to, and its **Stop** ends all of them. Set `debug.showSubSessionsInToolBar` to `true` to choose every session there, and to stop one alone. The list in Run and Debug always has every session.
 
+### Long work
+
+Some debuggers read symbols or load modules before a program runs. A line at the top of Run and Debug moves meanwhile. If it takes longer than a moment, a message says what the debugger does and how far it is. If your debugger can stop this work, the message has **Cancel**.
+
 ### Stop
 
 Press Shift+F5 or click the square in the toolbar. If your debugger can do that, it asks the program to end, so the program can save its work or close its connections first. It goes on in the toolbar until it is done. Press Shift+F5 once more to end it at once.

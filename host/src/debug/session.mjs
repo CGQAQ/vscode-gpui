@@ -6,6 +6,7 @@ import { CancellationTokenSource } from 'vs/base/common/cancellation.js';
 import { exceptionInfo } from './exception-info.mjs';
 import { disassemble, readMemory } from './instructions.mjs';
 import { completionArgs, consoleItems, consoleTriggers } from './console.mjs';
+import { hostLanguage } from '../localization.mjs';
 import { ConsoleLines } from './console-lines.mjs';
 import { Threads } from './threads.mjs';
 import { inlineScopes } from './inline-values.mjs';
@@ -115,8 +116,9 @@ export class Session {
   /** The epoch from which on the console evaluates at the same place. */
   #place = 0;
 
-  constructor({ api, send, computer, menus, visualizers, terminals, generated, handle, config, folderUri, scope, publish, focused, claim, setInlineFrame, startChild, complain, again, showsLazy, configure, syncSource, changing, breakpointEvent, pointHit, revealSource, registerModes, createLoadedSources, createExceptions, ended }) {
+  constructor({ api, send, computer, menus, visualizers, terminals, generated, handle, config, folderUri, scope, publish, focused, claim, setInlineFrame, startChild, complain, again, showsLazy, configure, syncSource, changing, breakpointEvent, pointHit, revealSource, registerModes, createLoadedSources, createExceptions, progress, ended }) {
     this.api = api;
+    this.progress = progress;
     // The one that the program runs on.
     this.computer = computer;
     this.menus = menus;
@@ -277,10 +279,10 @@ export class Session {
       return false;
     }
     const capabilities = await this.request('initialize', {
-      clientID: 'code-gpui', clientName: 'Code GPUI', adapterID: this.dto.type, locale: 'en',
+      clientID: 'code-gpui', clientName: 'Code GPUI', adapterID: this.dto.type, locale: hostLanguage(),
       linesStartAt1: true, columnsStartAt1: true, pathFormat: 'path', supportsVariableType: true, supportsVariablePaging: true,
       supportsRunInTerminalRequest: true, supportsArgsCanBeInterpretedByShell: true, supportsStartDebuggingRequest: true,
-      supportsMemoryReferences: true, supportsMemoryEvent: true, supportsInvalidatedEvent: true,
+      supportsMemoryReferences: true, supportsMemoryEvent: true, supportsInvalidatedEvent: true, supportsProgressReporting: true,
     });
     this.#capabilities = capabilities ?? {};
     this.registerModes(this.#capabilities.breakpointModes);
@@ -383,6 +385,9 @@ export class Session {
       }
       case 'process':
       case 'module': break;
+      case 'progressStart': return this.progress.start(body, progressId => this.#cancelWork(progressId));
+      case 'progressUpdate': return this.progress.update(body);
+      case 'progressEnd': return this.progress.end(body.progressId);
       case 'invalidated': return this.#invalidated(body.areas);
       case 'memory':
         this.publish({ kind: 'memoryChanged', reference: String(body.memoryReference), offset: body.offset || 0, count: body.count || 0 });
@@ -942,6 +947,11 @@ export class Session {
       triggers: consoleTriggers(this.#capabilities) });
   }
 
+  #cancelWork(progressId) {
+    if (this.#stopping || this.#capabilities.supportsCancelRequest !== true) return;
+    this.request('cancel', { progressId }, 2000).catch(() => {});
+  }
+
   // Hover, inline values and console completions share the DAP cancellation protocol.
   // Settle locally even when the adapter cannot cancel or sends a late reply.
   #cancelRequest(seq) {
@@ -1274,6 +1284,7 @@ export class Session {
       await this.request('disconnect', args, 2000).catch(() => {});
     }
     for (const finish of this.#pending.values()) finish(new Error('Debug session ended'));
+    this.progress.dispose();
     try {
       // Keep extension lifecycle events paired even when adapter disposal fails.
       try {

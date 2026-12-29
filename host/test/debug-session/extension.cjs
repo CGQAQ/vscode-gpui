@@ -72,6 +72,12 @@ function adapter({ configuration, name }) {
         case 'end':
           respond({});
           return event('terminated', args);
+        case 'cancel':
+          seen.push(['cancel', args]);
+          return respond({});
+        case 'say':
+          respond({});
+          return event(args.event, args.body);
         // The rest is for the console.
         case 'print':
           respond({});
@@ -94,6 +100,7 @@ exports.activate = context => {
     }),
     vscode.commands.registerCommand('session.seen', () => show({ seen: seen.splice(0), live })),
     vscode.commands.registerCommand('session.end', body => { vscode.debug.activeDebugSession.customRequest('end', body); }),
+    vscode.commands.registerCommand('session.say', (event, body) => { vscode.debug.activeDebugSession.customRequest('say', { event, body }); }),
     vscode.commands.registerCommand('session.print', (...bodies) => vscode.debug.activeDebugSession.customRequest('print', bodies)),
     vscode.commands.registerCommand('session.test', config => {
       const tests = vscode.tests.createTestController('session', 'Session');

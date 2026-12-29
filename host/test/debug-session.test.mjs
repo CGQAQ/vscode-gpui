@@ -228,6 +228,50 @@ test('a long list comes in parts, and a very long one in parts of parts', async 
   await f.h.stop();
 });
 
+test('the long work of a debugger has a bar, then a message, and can be cancelled', async t => {
+  const f = await fixture(t, [{ name: 'App', can: { supportsCancelRequest: true } }]);
+  await f.start();
+  await f.state('running');
+  await f.seen();
+  const say = (event, body) => f.h.send({ type: 'command', id: 'session.say', args: [event, body] });
+  const next = async () => {
+    const { id, title, message, percent, cancellable, done, place, view } = await f.h.next('progress');
+    return { id, shown: [place, view ?? title, message, percent, cancellable, done] };
+  };
+  // Short work gets no message.
+  say('progressStart', { progressId: 'short', title: 'Reading' });
+  const bar = await next();
+  assert.deepEqual(bar.shown, ['view', 'workbench.view.debug', '', undefined, false, false]);
+  say('progressEnd', { progressId: 'short' });
+  assert.deepEqual((await next()).shown.at(-1), true);
+  // What came before the message is in it.
+  say('progressStart', { progressId: 'long', title: 'Reading symbols', message: 'one', cancellable: true });
+  say('progressUpdate', { progressId: 'long', message: 'two', percentage: 40 });
+  const [long, note, told] = [await next(), await next(), await next()];
+  assert.deepEqual(note.shown, ['notification', 'Session Test: Reading symbols', '', undefined, true, false]);
+  assert.deepEqual(told.shown.slice(2, 4), ['two', 40]);
+  say('progressUpdate', { progressId: 'long', percentage: 55 });
+  assert.deepEqual((await next()).shown.slice(2, 4), ['two', 55]);
+  // An update of other work says nothing about this one.
+  say('progressUpdate', { progressId: 'gone', percentage: 99 });
+  f.h.send({ type: 'cancelProgress', id: note.id });
+  const closed = await next();
+  assert.deepEqual([closed.id, closed.shown.at(-1)], [note.id, true]);
+  assert.deepEqual((await f.seen()).seen.filter(([name]) => name === 'cancel'), [['cancel', { progressId: 'long' }]]);
+  say('progressUpdate', { progressId: 'long', percentage: 60 });
+  say('progressEnd', { progressId: 'long' });
+  const ended = await next();
+  assert.deepEqual([ended.id, ended.shown.at(-1)], [long.id, true]);
+  // Nothing goes on after the end of the program.
+  say('progressStart', { progressId: 'last', title: 'Reading' });
+  const last = await next();
+  f.send('stop');
+  const end = await next();
+  assert.deepEqual([end.id, end.shown.at(-1)], [last.id, true]);
+  await f.state('idle');
+  await f.h.stop();
+});
+
 test('a debugger can ask for a new session, with its data and without tasks', async t => {
   const task = label => process_(label, '');
   const own = { preLaunchTask: 'Build', postDebugTask: 'Clean', preRestartTask: 'First', postRestartTask: 'Last' };

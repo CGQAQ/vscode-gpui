@@ -20,6 +20,7 @@ import { plain, sourcePoint, windowPoints } from './points.mjs';
 import { debugTerminals } from './terminals.mjs';
 import { Session } from './session.mjs';
 import { GeneratedSource, generatedSources } from './generated.mjs';
+import { DebugProgress } from './progress.mjs';
 import { debugSources, fileSource } from './source.mjs';
 import { debugVisualizers } from './visualizers.mjs';
 import { Refusal, refusals } from './refusals.mjs';
@@ -31,7 +32,7 @@ const bringsProgram = (extensions, type) => extensions.some(({ contributes }) =>
 export const startDebugging = 'workbench.action.debug.start';
 
 /** `computer` is the one with the folder of the window. Its programs and files count for everything here. */
-export function createDebug({ ext, extensions, configuration, docs, computer = here, activeFile = docs.activeFile, request, resolveInputs, resolveVariables, send, report, workspace, activate, dispatch, runDebugTask, menus, places, saveAll, saveDraft, execute, testRuns, ask, openLink }) {
+export function createDebug({ ext, extensions, configuration, docs, computer = here, activeFile = docs.activeFile, request, resolveInputs, resolveVariables, send, report, workspace, activate, dispatch, runDebugTask, menus, places, saveAll, saveDraft, execute, testRuns, ask, openLink, progress }) {
   const api = ext.ExtHostDebugService;
   const terminals = debugTerminals({ api, request, workspace, computer });
   const texts = taskFiles(() => docs.files);
@@ -616,6 +617,7 @@ export function createDebug({ ext, extensions, configuration, docs, computer = h
           options: { parentSessionID: session.id }, file: activeFile(),
         }),
         complain: report,
+        progress: new DebugProgress({ ...progress, name: contributions.find(({ type, label }) => type === launch.config.type && label)?.label ?? launch.config.type }),
         again: data => dispatch(orRefuse(() => restarting.restart(session, data))),
         publish: update => updateSession(session, update),
         breakpointEvent: body => breakpointEvent(session, body),
@@ -966,6 +968,8 @@ export function createDebug({ ext, extensions, configuration, docs, computer = h
       if (more.length) dispatch(showLaunch());
     },
     action, commands, refreshLanguages: files.refreshLanguages,
+    /** Whether the message with this number was about a debugger. */
+    cancelProgress: id => [...sessions.values()].some(session => session.progress.cancel(id)),
     hover: (...args) => active?.hover(...args),
     /** The user saved a file. A new configuration shows at once. */
     saved(path) {

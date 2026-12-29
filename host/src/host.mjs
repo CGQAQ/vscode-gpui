@@ -480,6 +480,7 @@ const debug = createDebug({
   computer: tasks.computer, activeFile, activate, dispatch, menus, places: rowPlaces,
   resolveInputs: inputs.resolve, resolveVariables: tasks.resolveVariables, runDebugTask: tasks.runDebugTask, execute,
   testRuns: testing.debugged, ask: (...dialog) => ui.modalMessage(...dialog),
+  progress: { service: ui.services.MainThreadProgress, nextId: localProgressId },
   openLink: url => openWelcomeLink(url, execute, (uri, text) => openers.open(uri, text, { allowContributedOpeners: true })),
   saveAll: () => saves.$saveAll(false),
   async saveDraft() {
@@ -1254,6 +1255,7 @@ const events = {
     if (browserNetwork.cancelProgress(event.id) || managed.cancelProgress(event.id)) return;
     if (semantic.cancelProgress(event.id) || embeddings.cancelProgress(event.id)) return;
     if (speech.cancelProgress(event.id) || related.cancelProgress(event.id)) return;
+    if (debug.cancelProgress(event.id)) return;
     if (mcp.cancelProgress(event.id) || tasks.cancelProgress(event.id) || docs.cancelProgress(event.id)) return;
     if (!downloads.cancel(event.id) && !profiles.cancelProgress(event.id)) return ui.events.cancelProgress(event);
   },

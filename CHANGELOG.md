@@ -1,5 +1,12 @@
 # Milestones
 
+## 0.864.0
+
+A debugger can [tell how far it is](docs/debugging.md#long-work).
+
+- While a debugger works on something long, such as reading symbols, a line moves at the top of Run and Debug, and a message shows how far it is. You can cancel work that the debugger can stop. Until now nothing told you why a program didn't start yet.
+- Debuggers hear which language you use, so their own messages can be in it.
+
 ## 0.863.0
 
 Long lists in the debugger [open in parts](docs/debugging.md#variables-watch-and-call-stack).

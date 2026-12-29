@@ -355,7 +355,7 @@ export const probes = [
   ['debug', 'DEBUG_VALUES', 'smoke/debug_values.rs',
     'Verified Variables, Watch and Call Stack with keys, values that stay open after a step, copies, and text from the editor.'],
   ['debug', 'DEBUG_LISTS', 'smoke/debug_lists.rs',
-    'Verified long lists of values in parts and without, an object inside of itself, and the same lists in the console.'],
+    'Verified long lists of values in parts and without, an object inside of itself, the same lists in the console, and the progress of a debugger.'],
   ['debug', 'DEBUG_MENUS', 'smoke/debug_menus.rs',
     'Verified buttons and menus of threads, programs, frames, values, breakpoints and console lines while debugging, and the menu beside Stop.'],
   ['debug', 'DEBUG_SESSION', 'smoke/debug_session.rs',

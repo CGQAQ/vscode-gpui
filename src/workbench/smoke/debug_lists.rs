@@ -176,9 +176,34 @@ pub(super) async fn exercise(
         wait_for!(|app: &Workbench, _: &App| inside(app).len() == count);
         draw(cx, &format!("debug-lists-console-{word}"));
     }
+
+    // A debugger tells about long work. Short work only moves the bar of the view.
+    let say = |cx: &mut AsyncApp, event: &str, body: Value| {
+        view.read_with(cx, |app, _| {
+            app.send(json!({"type":"command","id":"session.say","args":[event, body]}));
+        });
+    };
+    let work = |place: host::ProgressPlace| {
+        move |app: &Workbench, _: &App| {
+            let found = app.progress.values().find(|work| work.place == place);
+            let percent = (place == host::ProgressPlace::Notification).then_some(40.);
+            found.is_some_and(|work| work.percent == percent)
+        }
+    };
+    say(
+        cx,
+        "progressStart",
+        json!({"progressId":"symbols","title":"Reading symbols","percentage":40,"message":"demo.counter","cancellable":true}),
+    );
+    wait_for!(work(host::ProgressPlace::View));
+    wait_for!(work(host::ProgressPlace::Notification));
+    draw(cx, "debug-lists-progress");
+    say(cx, "progressEnd", json!({"progressId":"symbols"}));
+    wait_for!(|app: &Workbench, _: &App| app.progress.is_empty());
+
     key(cx, "shift-f5");
     wait_for!(|app: &Workbench, _: &App| app.debug.status == Status::Idle);
     println!(
-        "Verified long lists of values in parts and without, an object inside of itself, and the same lists in the console."
+        "Verified long lists of values in parts and without, an object inside of itself, the same lists in the console, and the progress of a debugger."
     );
 }
