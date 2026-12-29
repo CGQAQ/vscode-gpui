@@ -16,7 +16,7 @@ impl Page {
     }
 }
 
-#[cfg(windows)]
+#[cfg(not(target_os = "macos"))]
 impl Page {
     /// Whether the history has the page that is shown. The browser has to say
     /// first which page of the tab it is.
@@ -41,7 +41,7 @@ impl Page {
     }
 }
 
-#[cfg(windows)]
+#[cfg(not(target_os = "macos"))]
 impl Workbench {
     /// Press this button at the next questions of pages.
     pub(in crate::workbench) fn answer_pages(&mut self, button: usize) {

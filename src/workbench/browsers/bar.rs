@@ -357,7 +357,7 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) -> Option<Stateful<Div>> {
         let shown = self.settings.get("workbench.browser.showInTitleBar", "");
-        let shown = HERE && shown.as_bool().unwrap_or_else(|| self.has_browsers());
+        let shown = shown.as_bool().unwrap_or_else(|| self.has_browsers());
         let colors = theme::palette(cx);
         shown.then(|| {
             tool_button("browser-button", "Browser", cx)
@@ -439,11 +439,12 @@ impl Workbench {
             .child(load)
             .child(self.address_field(page, cx))
             .children(self.zoom_pill(page, cx))
-            .child({
+            // A browser without a window can't show them.
+            .children((!crate::webview::draws()).then(|| {
                 let shown = page.url != BLANK && page.failure.is_none();
                 let picture = ("tools", '\u{eb6d}');
                 self.bar_button(page, TOOLS, "Developer Tools", picture, shown, cx)
-            })
+            }))
             .child(more);
         // What stands in for a page has its keyboard too.
         let instead = match &page.failure {

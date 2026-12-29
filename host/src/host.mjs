@@ -27,7 +27,7 @@ import { createInterface } from 'node:readline';
 import { setTimeout as delay } from 'node:timers/promises';
 import { canShare, createShare, shareCommand } from './share.mjs';
 import { createProfiles } from './profiles.mjs';
-import { createUriOpeners, hasTabs } from './uri-openers.mjs';
+import { createUriOpeners } from './uri-openers.mjs';
 import { createOpenUrl, openUrl } from './open-url.mjs';
 import { createFileChoice, resetChoice } from './file-choice.mjs';
 import { createEditorInsets } from './editor-insets.mjs';
@@ -830,9 +830,7 @@ async function execute(id, args = [], current) {
     return editor?.model ? editor.model.run('save') : docs.save(editor?.path, true);
   }
   if (id === 'workbench.action.browser.open' && args[0] && Object.keys(args[0]).length) {
-    if (hasTabs) return browsers.open(args[0]);
-    const url = args[0].url ?? String(args[0]);
-    return ui.openExternal(URI.parse(url), url);
+    return browsers.open(args[0]);
   }
   if (id === 'vscode.openWith' || id === '_workbench.openWith') {
     if (args[0]?.scheme !== 'file' && args[1] === 'default') return docs.show(args[0], args[2]);

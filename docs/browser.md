@@ -1,8 +1,8 @@
 # Browser tabs
 
-A browser tab shows a web page next to your files. Run **Browser: Open Integrated Browser**, or press Ctrl+Alt+/ (Cmd+Option+/ on macOS). The browser of the system draws the page: WebView2 on Windows and WebKit on macOS. There are no browser tabs on Linux, so links open in your browser.
+A browser tab shows a web page next to your files. Run **Browser: Open Integrated Browser**, or press Ctrl+Alt+/ (Cmd+Option+/ on macOS). The browser of the system draws the page: WebView2 on Windows and WebKit on macOS. On Linux it is a [browser that you installed](#on-linux), such as Chromium or Chrome.
 
-On macOS browser tabs can do less. What works on Windows only says so below.
+On macOS and Linux browser tabs can do less. What works on Windows only says so below.
 
 ## Go to a page
 
@@ -13,7 +13,7 @@ Type into the address bar and press Enter.
 
 While you type, a list offers pages from the history, your favorites and, in an empty tab, the other browser tabs. Use the arrow keys and Enter, or click. The button at the end of a row removes it from the history or from the favorites. Escape closes the list. Escape again brings back the address of the page.
 
-| Key on Windows | Key on macOS | What it does |
+| Key on Windows and Linux | Key on macOS | What it does |
 | --- | --- | --- |
 | Ctrl+L | Cmd+L | Go to the address bar |
 | Alt+Left, Alt+Right | Cmd+[, Cmd+] | Go back and forward |
@@ -27,7 +27,7 @@ While you type, a list offers pages from the history, your favorites and, in an 
 | F3, Shift+F3 | Cmd+G, Cmd+Shift+G | Go to the next or previous match |
 | Ctrl+=, Ctrl+- | Cmd+=, Cmd+- | Make the page larger or smaller |
 | Ctrl+0 on the number pad | Cmd+0 | Go back to the usual size |
-| F12 | F12 | Open the developer tools |
+| F12 | F12 | Open the developer tools, not on Linux |
 
 While a page loads, the reload button stops it. A click on that button with Alt loads everything again. The other commands are in the menu at the end of the bar and in the palette under **Browser**.
 
@@ -35,7 +35,7 @@ While a page loads, the reload button stops it. A click on that button with Alt 
 
 A link that wants a new window gets a tab next to its page. Ctrl+click a link (Cmd+click on macOS) to open it behind the page. A page can open tabs only when you click.
 
-On Windows, right-click a page for its menu: open or copy links and pictures, and cut, copy and paste in fields. On macOS WebKit shows a menu of its own. Right-click a browser tab to duplicate it or to close all browser tabs of the group.
+On Windows and Linux, right-click a page for its menu: open or copy links and pictures, and cut, copy and paste in fields. On macOS WebKit shows a menu of its own. Right-click a browser tab to duplicate it or to close all browser tabs of the group.
 
 **Quick Open Browser Tab…** lists all browser tabs with buttons to close them. The globe in the title bar does the same.
 
@@ -70,11 +70,11 @@ WebKit on macOS can't pretend to be a phone, so Code GPUI gives the page its siz
 
 Press Ctrl+F (Cmd+F on macOS) and type. All matches have a color, and their number stands beside the field. Enter goes to the next one and Shift+Enter to the previous one. The button in the field is for capital letters. Escape closes the search and selects the last match.
 
-On macOS the search leaves out the text of input fields and frames of other sites. macOS 13 and the first versions of 14 can only go from one match to the next.
+On macOS and Linux the search leaves out the text of input fields and frames of other sites. macOS 13 and the first versions of 14 can only go from one match to the next.
 
 ## Developer tools
 
-Press F12, or use the button at the end of the bar. The tools have a window of their own: those of Chromium on Windows, and the Web Inspector of WebKit on macOS. There, **Inspect Element** in the menu of the page opens them too.
+Press F12, or use the button at the end of the bar. The tools have a window of their own: those of Chromium on Windows, and the Web Inspector of WebKit on macOS. There, **Inspect Element** in the menu of the page opens them too. On Linux there are none. Choose **Open in External Browser** in the menu at the end of the bar to look into the page with your browser.
 
 ## Files
 
@@ -84,7 +84,7 @@ The address of such a tab can't be changed. Its links open in tabs of their own.
 
 When a program changes the file, the page loads again. The reload button then has two arrows. Turn this off for a tab with **Refresh Automatically** in the menu at the end of the bar, or for all with `workbench.browser.autoReloadOnFileChange`.
 
-On macOS, if your workspace has several folders, the page can only use the files of its own one. Files that end in `.mht` or `.mhtml` work on Windows only.
+On macOS, if your workspace has several folders, the page can only use the files of its own one. Files that end in `.mht` or `.mhtml` don't open there.
 
 ## Cookies and other data
 
@@ -110,13 +110,13 @@ A page has to ask before it uses your location, camera, microphone or clipboard,
 
 Pages can't use devices such as USB, serial ports or Bluetooth.
 
-On macOS a page can ask for the camera and the microphone only, and gets nothing else of this list. The first time, macOS asks too whether Code GPUI may use them.
+On macOS a page can ask for the camera and the microphone only, and gets nothing else of this list. The first time, macOS asks too whether Code GPUI may use them. On Linux a page can't show notifications.
 
 ## Messages and sign-ins
 
-A page can show a message or ask for something. The page waits until you answer. On macOS its second message offers to show no more of them, until another page comes.
+A page can show a message or ask for something. The page waits until you answer. On macOS and Linux its second message offers to show no more of them, until another page comes.
 
-If a site asks for a name and a password, a dialog opens. It says so if others in the network could read the password. Code GPUI doesn't keep either.
+If a site asks for a name and a password, a dialog opens. On Linux you type them at the top of the window instead, and Escape says no. You see it if others in the network could read the password. Code GPUI doesn't keep either.
 
 ## Downloads
 
@@ -133,6 +133,16 @@ The history has the pages and files that you opened in browser tabs. Each [place
 If a page can't be loaded, the tab shows the reason and its code, such as `ERR_CONNECTION_REFUSED (-102)`.
 
 If the certificate of a site is not valid, the page stays closed. The tab shows the certificate. **Proceed anyway (unsafe)** accepts it for this site for a week. The address bar then says **Not Secure**. Click that and choose **Revoke and Close** to take it back.
+
+## On Linux
+
+Browser tabs need [Chromium or a browser made of it](extension-ui.md#pages-on-linux), as the pages of extensions do. It runs without a window, and ends with the last tab.
+
+It has a profile of its own. So sites don't know you in a tab until you sign in there, and your browser doesn't see what you do in the tabs. If the browser is a Snap package, the data is in `~/snap/NAME/common/code-gpui`, as such a browser can't use hidden folders.
+
+- **Clear Storage** loads the open tabs again. They can't go back to earlier pages then.
+- Some sites could think that a program uses them. They ask whether you are a person, or send you away. Open them in your browser.
+- We have only tried this with Microsoft Edge on Windows. [Tell us](../CONTRIBUTING.md) if a page doesn't work on your computer.
 
 ## Settings
 

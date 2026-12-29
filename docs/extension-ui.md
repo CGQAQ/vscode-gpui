@@ -53,9 +53,9 @@ An extension can also show a file in an editor of its own. If it can do that, **
 
 ### Pages on Linux
 
-On Linux, a browser on your computer draws the pages: Chromium, Google Chrome, Microsoft Edge, Brave, Vivaldi, or another one made of Chromium. Firefox can't do it. This also counts for the Markdown preview, outputs of notebooks, PDF files, sound and videos.
+On Linux, a browser on your computer draws the pages: Chromium, Google Chrome, Microsoft Edge, Brave, Vivaldi, or another one made of Chromium. Firefox can't do it. This also counts for [browser tabs](browser.md#on-linux), the Markdown preview, outputs of notebooks, PDF files, sound and videos.
 
-The browser has no window of its own. It also has a profile of its own, which goes away with the last page. So pages don't see your cookies and history, and your browser doesn't see the pages.
+The browser has no window. It also has a profile of its own, which goes away with the last page of an extension. So pages don't see your cookies and history, and your browser doesn't see the pages.
 
 If there is no such browser, a page says so. Install one, and choose **Try Again** in the page. To use a certain browser, set `CODE_GPUI_BROWSER` to the path of its program before you start Code GPUI.
 

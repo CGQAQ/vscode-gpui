@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { launch, project, tabless } from './helpers.mjs';
+import { launch, project } from './helpers.mjs';
 
 const names = ['configuration-editing', 'debug-auto-launch', 'debug-server-ready', 'extension-editing', 'git-base', 'grunt', 'gulp', 'jake',
   'markdown-math', 'merge-conflict', 'mermaid-markdown-features', 'npm', 'php-language-features', 'references-view', 'search-result', 'simple-browser', 'terminal-suggest'];
@@ -75,7 +75,7 @@ test('commit messages, ignore files and saved searches have their languages, col
   await h.stop();
 });
 
-test('the commands of the Simple Browser open tabs of the editor', { skip: tabless }, async t => {
+test('the commands of the Simple Browser open tabs of the editor', async t => {
   const p = project(t);
   writeFileSync(join(p.dir, 'package.json'), JSON.stringify({
     name: 'pages', publisher: 'gpui', version: '1.0.0', engines: { vscode: '^1.90.0' }, main: './pages.cjs', activationEvents: ['*'],

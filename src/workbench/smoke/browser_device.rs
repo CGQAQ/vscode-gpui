@@ -19,7 +19,7 @@ let touches = 0;
 addEventListener('touchstart', () => touches++);
 setInterval(() => {
   const pointer = matchMedia('(pointer: coarse)').matches ? 'touch' : 'mouse';
-  const name = navigator.userAgent.match(/iPhone|Pixel|Test|Edg/)?.[0];
+  const name = navigator.userAgent.match(/iPhone|Pixel|Test|HeadlessChrome/)?.[0] ?? 'usual';
   const ratio = Math.round(devicePixelRatio * 1000) / 1000;
   document.title = [innerWidth, innerHeight, ratio, navigator.maxTouchPoints, pointer, name, touches].join(' ');
 }, 50);
@@ -143,7 +143,7 @@ pub(super) async fn exercise(
     run(cx, browsers::OPEN);
     go(cx, &base);
     // The screen of this computer may have touch as well.
-    wait_for!(|app: &Workbench, _: &App| page(app).title.ends_with(" mouse Edg 0"));
+    wait_for!(|app: &Workbench, _: &App| page(app).title.ends_with(" mouse usual 0"));
     let before = view.read_with(cx, |app, _| page(app).title.clone());
     let (width, _) = before.split_once(' ').unwrap();
     let width: u32 = width.parse().unwrap();
@@ -168,7 +168,9 @@ pub(super) async fn exercise(
     key(cx, "enter");
     wait_for_title!("393 852 3 5 touch");
     assert!(fact(cx, "browserEmulationIsMobile") && fact(cx, "browserEmulationHasUserAgent"));
+    let loads = view.read_with(cx, |app, _| page(app).loads());
     run(cx, browsers::RELOAD);
+    wait_for!(|app: &Workbench, _: &App| page(app).loads() > loads);
     wait_for_title!("393 852 3 5 touch iPhone 0");
     draw(cx, "browser-device-phone");
     picture(cx, "browser-device-page").await;

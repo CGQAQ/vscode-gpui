@@ -4009,7 +4009,6 @@ pub(in crate::workbench) fn native() -> impl Iterator<Item = Preference> {
         .chain(crate::workbench::gallery::rules::preferences())
         .0
         .into_iter()
-        .filter(|row| browsers::offers_setting(&row.key))
         .map(|mut row| {
             settings::registered::apply(&mut row);
             row

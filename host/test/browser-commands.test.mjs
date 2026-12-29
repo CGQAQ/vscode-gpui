@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
-import { launch, project, tabless } from './helpers.mjs';
+import { launch, project } from './helpers.mjs';
 
 const start = async (t, code) => {
   const p = project(t);
@@ -14,7 +14,7 @@ const start = async (t, code) => {
   return launch(t, p, p.dir);
 };
 
-test('extensions read the settings of browser tabs and run their commands', { skip: tabless }, async t => {
+test('extensions read the settings of browser tabs and run their commands', async t => {
   const h = await start(t, async () => {
     const names = [
       'openLocalhostLinks', 'showInTitleBar', 'searchEngine', 'maxHistoryEntries', 'newTabPlacement',

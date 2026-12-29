@@ -1,6 +1,6 @@
 # Code GPUI roadmap
 
-**Current release** [0.845.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.846.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 This page says [what works and what is missing](#what-works-today), and [what nobody has seen working yet](#behavior-still-to-verify).
 
@@ -58,6 +58,7 @@ What comes first is at the top.
 
 ## Recent milestones
 
+- [x] **0.846** · [Browser tabs on Linux](docs/browser.md#on-linux), drawn by a browser that is installed there.
 - [x] **0.845** · [Pages of extensions on Linux](docs/extension-ui.md#pages-on-linux), drawn by a browser that is installed there.
 - [x] **0.844** · [Less motion](docs/window.md#reduce-motion) on macOS and Linux, and high contrast on Linux, as the system asks.
 - [x] **0.843** · [Proxy scripts](docs/network.md#use-a-proxy) on macOS and Linux.
@@ -674,7 +675,7 @@ The [changelog](CHANGELOG.md) records earlier releases and individual fixes.
 | [Tests](docs/testing.md) | Run, debug and repeat tests, and see which lines they ran. | The tests come from extensions. [Coverage of a single test](docs/testing.md#see-what-the-tests-ran) needs one that reports it. |
 | [Notebooks](docs/notebooks.md) | Edit and run cells, look at variables, and use a REPL. A notebook can be open in several editors. Unsaved changes come back after a restart. | The kernels come from extensions. |
 | [Extensions](docs/extensions.md) | [Find](docs/install-extensions.md) them on Open VSX, install, update and go back to an older version. They can bring [views and pages](docs/extension-ui.md), editors and much more. Some also run in [folders that you don't trust](docs/extensions.md#extensions-in-restricted-mode). | Microsoft's Marketplace is only for its own products, so some extensions are missing. An extension that needs [something the app doesn't have](host/README.md#compatibility) can fail when it starts. |
-| [Browser tabs](docs/browser.md) | Read pages and try your own beside the code, also in the size of a phone. The tabs come back after a restart. | macOS can do less. Linux has no browser tabs. |
+| [Browser tabs](docs/browser.md) | Read pages and try your own beside the code, also in the size of a phone. The tabs come back after a restart. | macOS and [Linux](docs/browser.md#on-linux) can do less. |
 | [Folders on other computers](docs/remote.md) | Open a folder through an extension that finds the computer. Extensions, terminals, search, Git, tasks, debugging and tests run over there, and [ports](docs/remote.md#ports) lead to this computer. An extension can also provide a folder [from anywhere else](docs/virtual-folders.md), beside your own ones. | Extensions over there can't use language models. Folders that an extension provides have [no Git, no ports and no shell](docs/virtual-folders.md#what-doesnt-work-yet). |
 | [Settings](docs/settings.md) and [profiles](docs/profiles.md) | Change settings on a page or as a file, for all folders, one folder or one language. A profile has its own settings, [shortcuts](docs/shortcuts.md), snippets, tasks and extensions. You can take it to another computer as a file. | Some settings with nested values are only for the file. |
 | [Look](docs/themes.md) | Use the color themes and icons of VS Code or of extensions, and choose the [language of the app](docs/display-language.md). | Texts that VS Code doesn't have stay in English. |
@@ -686,7 +687,7 @@ The [changelog](CHANGELOG.md) records earlier releases and individual fixes.
 The tests pass for all of this, or there is no test. No person has seen it work.
 
 - [ ] **macOS** — The first use on a Mac since 0.337.0 found two faults, which 0.812 and 0.813 correct. Nobody has tried the corrections there yet. Checks on Windows only show that the code compiles for that system. Try the menus at the top of the screen, files from Finder, the icon in the Dock, terminals, and pages of extensions.
-- [ ] **Linux** — The app has only run there for less than a minute. Nobody has looked at its window or used an extension in it. Try GNOME and KDE, with Wayland and with X11, the [entry in the menu](scripts/README.md#linux), and [pages of extensions](docs/extension-ui.md#pages-on-linux) with Chromium, Chrome and Edge.
+- [ ] **Linux** — The app has only run there for less than a minute. Nobody has looked at its window or used an extension in it. Try GNOME and KDE, with Wayland and with X11, the [entry in the menu](scripts/README.md#linux), and [browser tabs](docs/browser.md#on-linux) and [pages of extensions](docs/extension-ui.md#pages-on-linux) with Chromium, Chrome and Edge.
 - [ ] **Installers** — The setup program and the disk image on a computer that never had the app, and an update from one version to the next. The recent folders in the menu of the app's icon also need an installed app.
 - [ ] **Keyboards** — Input methods for Chinese, Japanese and Korean on Windows. Shortcuts of Shift and a symbol on layouts other than US, on macOS and Linux.
 - [ ] **Screen readers** — The names and announcements are there, but no real screen reader has read them.
@@ -734,7 +735,7 @@ The last complete run on each system:
 
 - 577 of 579 desktop workflows passed in one run, several at a time. The other two are for Unix.
 - All 577 also passed with the tree for screen readers turned on, where every element that can be clicked needs a role and a name.
-- At 0.845.0 the same 577 and a new one passed with the pages drawn by Microsoft Edge, as an installed browser does it on Linux. Two of them needed a correction of the check first.
+- At 0.846.0 579 of 581 passed with the pages drawn by Microsoft Edge, as an installed browser does it on Linux. Three of them needed a correction and another build first. The other two are for Unix.
 - Of VS Code's own API tests, 296 pass and 6 fail. Of the tests of its built-in extensions, 947 pass and 24 fail. The [lists of the failing ones](scripts/api-tests) give a reason for each.
 - 3,186 Rust tests passed, and Clippy passed with warnings denied. Four tests that use the live registry or the Recycle Bin were not repeated.
 - The host passed 2,407 of 2,410 tests. Three of them only passed when they ran again without other work beside them. Of the three that were skipped, two need Unix and one needs the right to make symbolic links.

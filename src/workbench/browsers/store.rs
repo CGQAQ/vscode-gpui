@@ -350,6 +350,15 @@ impl Store {
         sites.get(origin)?.get(&right).copied()
     }
 
+    /// All that sites may or may not use.
+    pub fn rights(&self, scope: &str) -> Vec<((String, Right), bool)> {
+        let sites = self.part(scope).rights.get(scope).into_iter().flatten();
+        let all = sites.flat_map(|(site, rights)| {
+            (rights.iter()).map(|(right, yes)| ((site.clone(), *right), *yes))
+        });
+        all.collect()
+    }
+
     pub fn accepted(&self, scope: &str) -> &[Accepted] {
         let accepted = self.part(scope).certificates.get(scope);
         accepted.map_or(&[], |accepted| accepted)

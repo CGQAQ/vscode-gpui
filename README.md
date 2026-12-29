@@ -185,7 +185,7 @@ Open and run Jupyter notebooks with an extension that has a kernel. The [guide t
 
 ### Browser tabs
 
-**Browser: Open Integrated Browser** shows a web page beside your files, on Windows and macOS. The [guide](docs/browser.md) has the keys and settings, and what an extension may see of a page.
+**Browser: Open Integrated Browser** shows a web page beside your files. On Linux this needs an installed browser. The [guide](docs/browser.md) has the keys and settings, and what an extension may see of a page.
 
 <a id="load-or-install-an-extension"></a>
 <a id="install-another-extension-version"></a>
@@ -297,11 +297,11 @@ The [roadmap](ROADMAP.md#what-works-today) has a table of what is missing in eac
 - An extension that needs [something the app doesn't have](host/README.md#compatibility) can fail when it starts. **Output** then has the reason.
 - Tests, kernels for notebooks and debuggers for languages other than [JavaScript and TypeScript](docs/debugging-javascript.md) need an extension.
 - [Folders on other computers](docs/remote.md#what-works) have only been tried with a server on the same computer. In [virtual folders](docs/virtual-folders.md#what-doesnt-work-yet), Git and shells don't work.
-- On Linux there is no package, and there are no browser tabs. The pages of extensions need an [installed browser](docs/extension-ui.md#pages-on-linux) such as Chromium.
+- On Linux there is no package. [Browser tabs](docs/browser.md#on-linux) and the pages of extensions need an [installed browser](docs/extension-ui.md#pages-on-linux) such as Chromium.
 
 ## How it is made
 
-- [The window](src/workbench) is written in Rust. It draws everything but web pages with GPUI. Web pages use the browser of the system: WebView2 on Windows and WKWebView on macOS. The window also owns the open files, Git, tasks and terminals. Tree-sitter colors the text of some languages, and TextMate grammars that of the others.
+- [The window](src/workbench) is written in Rust. It draws everything but web pages with GPUI. Web pages use the browser of the system: WebView2 on Windows and WKWebView on macOS. On Linux an installed browser draws them. The window also owns the open files, Git, tasks and terminals. Tree-sitter colors the text of some languages, and TextMate grammars that of the others.
 - [Extensions](host/README.md) run in a Node.js process, in the extension host of Code - OSS 1.150.0. The window answers what they ask for.
 - [Menus of extensions](src/workbench/menus.rs) use the rules of VS Code for when an entry is there.
 - [Pages of extensions](src/webview/panel.rs) have only the permissions and folders that the extension asks for. Each page has a temporary browser profile of its own.

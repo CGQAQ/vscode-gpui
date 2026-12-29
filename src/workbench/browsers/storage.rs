@@ -165,12 +165,12 @@ impl Workbench {
         let scope = shared.key.clone();
         self.change_browser_store(store::Edit::Wipe { scope }, cx);
         let open = self.tabs.iter().find_map(|tab| match tab {
-            Tab::Browser(page) if Rc::ptr_eq(&page.shared, &shared) => page.browser.clear(),
+            Tab::Browser(page) if Rc::ptr_eq(&page.shared, &shared) => page.browser.clear(cx),
             _ => None,
         });
         let cleared = match open {
             Some(cleared) => cleared,
-            None => match Browser::clear_storage(&shared.place, w) {
+            None => match Browser::clear_storage(&shared.place, w, cx) {
                 Ok(cleared) => cleared,
                 Err(error) => return self.message("error", format!("{error:#}"), cx),
             },

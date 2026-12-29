@@ -20,7 +20,7 @@ document.title = 'Hostile page';
 </script></body></html>"#;
 
 /// All numbers that an answer of the page has, in the order of their names.
-#[cfg(windows)]
+#[cfg(not(target_os = "macos"))]
 fn numbers(answer: &Value) -> Vec<f64> {
     fn add(value: &Value, all: &mut Vec<f64>) {
         match value {
@@ -113,7 +113,7 @@ async fn cdp(
 }
 
 /// Run something in the page itself, as its own scripts do.
-#[cfg(windows)]
+#[cfg(not(target_os = "macos"))]
 async fn in_page(view: &Entity<Workbench>, cx: &mut AsyncApp, script: &str) {
     let ran = view.read_with(cx, |app, _| {
         let Tab::Browser(page) = &app.tabs[app.active] else {
@@ -127,7 +127,7 @@ async fn in_page(view: &Entity<Workbench>, cx: &mut AsyncApp, script: &str) {
 }
 
 /// The next changes of the page that session 1 hears of.
-#[cfg(windows)]
+#[cfg(not(target_os = "macos"))]
 async fn changes(view: &Entity<Workbench>, cx: &mut AsyncApp, count: usize) -> Vec<Value> {
     let mut heard = vec![];
     for _ in 0..400 {
@@ -145,7 +145,7 @@ async fn changes(view: &Entity<Workbench>, cx: &mut AsyncApp, count: usize) -> V
 }
 
 /// The changes of single nodes, and the size of an element.
-#[cfg(windows)]
+#[cfg(not(target_os = "macos"))]
 async fn follow(view: &Entity<Workbench>, cx: &mut AsyncApp) {
     in_page(
         view,
@@ -223,7 +223,7 @@ async fn follow(view: &Entity<Workbench>, cx: &mut AsyncApp) {
     let areas = areas["reply"]["result"]["quads"].as_array().unwrap();
     assert_eq!((areas.len(), side(&areas[0])), (1, 220.));
     // The script that macOS uses gives the same answers.
-    #[cfg(windows)]
+    #[cfg(not(target_os = "macos"))]
     {
         use crate::webview::WITHOUT_NATIVE_BOXES;
         in_page(
@@ -471,7 +471,7 @@ pub(super) async fn exercise(
         .title()
         == "Hostile page");
     inspect(view, cx).await;
-    #[cfg(windows)]
+    #[cfg(not(target_os = "macos"))]
     follow(view, cx).await;
     let closed = extension(view, cx, json!(["close", 0])).await;
     assert_eq!(closed["tabs"], json!([]), "{closed}");

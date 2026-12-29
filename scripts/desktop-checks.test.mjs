@@ -52,9 +52,8 @@ test('selection is exact, ordered and deduplicated, with only documented platfor
   assert.deepEqual(selection('win32').filter(c => c.skip).map(c => c.id).sort(), ['SHELL', 'TERMINAL_FIXES']);
   assert.ok(selection('win32', [], ['DEBUG_TERMINAL'])[0].limitation);
   const skipped = platform => selection(platform).filter(c => c.skip).map(c => c.id);
-  assert.deepEqual(skipped('darwin').sort(), ['BROWSER_DEVICE', 'BROWSER_RESTART', 'BROWSER_SITE', 'BROWSER_TAB', 'DRAWN_PAGES']);
-  assert.ok(['BROWSER', 'BROWSER_TAB', 'PAGE_SEARCH'].every(id => skipped('linux').includes(id)));
-  assert.ok(['DRAWN_PAGES', 'MARKDOWN_PREVIEW', 'PDF', 'SHELL'].every(id => !skipped('linux').includes(id)));
+  assert.deepEqual(skipped('darwin').sort(), ['BROWSER_DEVICE', 'BROWSER_RESTART', 'BROWSER_SITE', 'BROWSER_TAB', 'DRAWN_PAGES', 'DRAWN_TABS']);
+  assert.deepEqual(skipped('linux'), ['SYSTEM_DRAG']);
   assert.throws(() => selection('darwin', ['git'], ['GIT_PARTIAL']));
   assert.throws(() => parse(['--timeout-ms', 'NaN']));
   assert.equal(parse([]).jobs, 1);

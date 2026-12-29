@@ -15,6 +15,18 @@ const ASK: &str = r#"<!doctype html><title>Ask</title>
 <style>body{margin:0} button{position:absolute;left:0;top:0;width:300px;height:50px}</style>
 <button onclick="Notification.requestPermission().then(state => document.title = state + ' ' + ++count)">Ask</button>
 <script>let count = 0;</script>"#;
+/// A browser without a window shows no notifications.
+const ASK_DRAWN: &str = r#"<!doctype html><title>Ask</title>
+<style>body{margin:0} button{position:absolute;left:0;top:0;width:300px;height:50px}</style>
+<button>Ask</button>
+<script>
+let count = 0;
+document.querySelector('button').onclick = async () => {
+  await navigator.clipboard.readText().catch(() => {});
+  const { state } = await navigator.permissions.query({ name: 'clipboard-read' });
+  document.title = state + ' ' + ++count;
+};
+</script>"#;
 
 /// Serves the pages of this check to this computer only.
 fn server() -> String {
@@ -31,6 +43,7 @@ fn server() -> String {
                 let kept = asked.contains("kept=yes");
                 let (more, body) = match path {
                     "/words" => ("", WORDS.to_owned()),
+                    "/ask" if crate::webview::draws() => ("", ASK_DRAWN.to_owned()),
                     "/ask" => ("", ASK.to_owned()),
                     "/keep" => (
                         "Set-Cookie: kept=yes; Max-Age=600\r\n",
@@ -237,7 +250,11 @@ pub(super) async fn exercise(
     answer(cx, 2);
     click(cx).await;
     wait_for!(|app: &Workbench, _: &App| page(app).title.ends_with(" 1"));
-    let question = format!("{host} wants access to Notifications");
+    let (right, rights) = match crate::webview::draws() {
+        true => ("Clipboard", 5),
+        false => ("Notifications", 6),
+    };
+    let question = format!("{host} wants access to {right}");
     assert_eq!(asked(cx), std::slice::from_ref(&question));
     click(cx).await;
     wait_for!(|app: &Workbench, _: &App| page(app).title.ends_with(" 2"));
@@ -263,19 +280,19 @@ pub(super) async fn exercise(
         })
     };
     let last = |cx: &mut AsyncApp| rows(cx).pop().unwrap();
-    assert_eq!(rows(cx).len(), 6);
+    assert_eq!(rows(cx).len(), rights);
     assert!(
-        last(cx).starts_with("Notifications: Blocked"),
+        last(cx).starts_with(&format!("{right}: Blocked")),
         "{}",
         last(cx)
     );
     view.downgrade()
         .update_in(cx, |app, w, cx| {
-            app.press_quick_button(5, quick_access::Button::Allow, w, cx);
+            app.press_quick_button(rights - 1, quick_access::Button::Allow, w, cx);
         })
         .unwrap();
     assert!(
-        last(cx).starts_with("Notifications: Allowed"),
+        last(cx).starts_with(&format!("{right}: Allowed")),
         "{}",
         last(cx)
     );

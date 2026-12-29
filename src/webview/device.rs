@@ -14,10 +14,10 @@ thread_local! {
 /// Whether the browser itself does nothing about devices.
 pub fn by_script() -> bool {
     #[cfg(all(windows, feature = "smoke"))]
-    if WITHOUT_NATIVE_DEVICE.get() {
+    if WITHOUT_NATIVE_DEVICE.get() && !super::draws() {
         return true;
     }
-    !cfg!(windows)
+    cfg!(target_os = "macos")
 }
 
 /// What a page has to run, before its own scripts and when the device changes.

@@ -113,12 +113,12 @@ impl Sleeper {
         self.page().map_or((false, false), Browser::ways)
     }
 
-    pub fn entry(&self) -> Option<impl Future<Output = Result<(i64, String)>> + use<>> {
+    pub fn entry(&self) -> Option<Work<(i64, String)>> {
         Some(self.page()?.entry())
     }
 
-    pub fn clear(&self) -> Option<Work> {
-        Some(self.page()?.clear())
+    pub fn clear(&self, cx: &mut App) -> Option<Work> {
+        Some(self.page()?.clear(cx))
     }
 
     pub fn set_agent(&self, agent: Option<&str>) {
@@ -187,11 +187,7 @@ impl Sleeper {
         (self.page()).map_or_else(|| w.mouse_position(), |page| page.place(menu, w))
     }
 
-    pub fn inspect(
-        &self,
-        script: String,
-        measures: Option<bool>,
-    ) -> Result<impl Future<Output = Result<String>> + use<>> {
+    pub fn inspect(&self, script: String, measures: Option<bool>) -> Result<Work<String>> {
         self.awake()?.inspect(script, measures)
     }
 
@@ -202,16 +198,12 @@ impl Sleeper {
         }
     }
 
-    #[cfg(all(windows, feature = "smoke"))]
-    pub fn devtools(
-        &self,
-        method: &'static str,
-        params: Value,
-    ) -> impl Future<Output = Result<Value>> + use<> {
+    #[cfg(all(not(target_os = "macos"), feature = "smoke"))]
+    pub fn devtools(&self, method: &'static str, params: Value) -> Work<Value> {
         self.page().unwrap().devtools(method, params)
     }
 
-    #[cfg(all(windows, feature = "smoke"))]
+    #[cfg(all(not(target_os = "macos"), feature = "smoke"))]
     pub fn corner(&self) -> gpui::Point<gpui::Pixels> {
         self.page().unwrap().corner()
     }
@@ -275,6 +267,7 @@ impl Page {
     pub(super) fn wake(
         &mut self,
         agent: Option<String>,
+        rights: Vec<((String, Right), bool)>,
         files: Option<Files>,
         w: &mut Window,
         cx: &mut Context<Workbench>,
@@ -282,7 +275,11 @@ impl Page {
         let url = self.browser.url()?;
         let (reporter, woken) = Reporter::new();
         let trust = self.shared.trust.clone();
-        let start = Start { url: &url, agent };
+        let start = Start {
+            url: &url,
+            agent,
+            rights,
+        };
         let browser = Browser::new(start, files, &self.shared.place, trust, &reporter, w, cx)?;
         let _file =
             (self.file.clone()).map(|path| Workbench::follow_file(self.id.clone(), path, cx));
@@ -342,7 +339,7 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<usize> {
-        let url = saved.address().filter(|_| HERE)?;
+        let url = saved.address()?;
         self.load_browser_store(cx);
         let shared = self.storage_again(saved.storage, saved.private, cx).ok()?;
         let mut page = self.new_page(url, saved.file, shared, w, cx);
@@ -379,12 +376,14 @@ impl Workbench {
         };
         let agent = self.usual_agent();
         let files = file.as_ref().map(|path| self.files_of(path)).transpose();
+        let scope = page.map(|page| page.shared.key.clone());
+        let rights = self.browsers.store.rights(&scope.unwrap_or_default());
         let Some(page) = self.browser_page_mut(id) else {
             return;
         };
         page.failure = None;
         let (code, error) = match files {
-            Ok(files) => match page.wake(agent, files, w, cx) {
+            Ok(files) => match page.wake(agent, rights, files, w, cx) {
                 Ok(()) => return cx.notify(),
                 Err(error) => ("ERR_FAILED", Some(error)),
             },
@@ -443,8 +442,7 @@ mod tests {
         assert_eq!(saved(BLANK, Some(base.join("a.txt"))).address(), None);
         assert_eq!(saved(BLANK, Some("a.html".into())).address(), None);
         let page = saved(BLANK, Some(base.join("a b.html"))).address();
-        assert_eq!(page.is_some(), HERE);
-        assert!(page.is_none_or(|url| url.ends_with("/a%20b.html")));
+        assert!(page.unwrap().ends_with("/a%20b.html"));
     }
 
     #[test]

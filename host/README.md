@@ -150,7 +150,7 @@ An extension that lists a proposal in `enabledApiProposals` can use it here, too
 | Proposal | What works |
 | --- | --- |
 | `resolvers` | [Folders on other computers](../docs/remote.md), and a [check of a connection](../docs/network.md#check-a-connection-of-an-extension) |
-| `browser` | [Browser tabs](../docs/browser.md). A session for developer tools knows the methods of `Target`, `Page` and `DOM` in [browser-tabs.mjs](src/browser-tabs.mjs) and [browser-dom.mjs](src/browser-dom.mjs), after a question. It can read a page and hear of its changes. It can't run scripts in it, and it sees no frames and no shadow roots |
+| `browser` | [Browser tabs](../docs/browser.md). A session for developer tools knows the methods of `Target`, `Page` and `DOM` in [browser-tabs.mjs](src/browser-tabs.mjs) and [browser-dom.mjs](src/browser-dom.mjs), after a question. It can read a page and hear of its changes. It can't run scripts in it, and it sees no frames and no shadow roots. On Linux an [installed browser](../docs/browser.md#on-linux) draws the tabs |
 | `editorInsets` | [Pages between the lines](#pages-between-lines) of a text |
 | `customTextEditorNavigation` | Symbols, breadcrumbs and **Go to Line** in an editor of an extension |
 | `tunnels`, `tunnelFactory`, `portsAttributes` | [Forward ports](../docs/network.md#forward-a-port) of this computer, up to 32 |

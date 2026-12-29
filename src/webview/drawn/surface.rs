@@ -4,9 +4,9 @@ use super::{Page, keys};
 use gpui::{
     Bounds, Context, Corners, CursorStyle, ElementInputHandler, EntityInputHandler, FocusHandle,
     Hitbox, HitboxBehavior, KeyUpEvent, Keystroke, Modifiers, ModifiersChangedEvent, MouseButton,
-    MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, RenderImage, ScrollDelta,
-    ScrollEvent, SharedString, UTF16Selection, Window, accesskit::Role, canvas, div, point,
-    prelude::*, px, size,
+    MouseDownEvent, MouseMoveEvent, MouseUpEvent, NavigationDirection, Pixels, Point, RenderImage,
+    ScrollDelta, ScrollEvent, SharedString, UTF16Selection, Window, accesskit::Role, canvas, div,
+    point, prelude::*, px, size,
 };
 use serde_json::{Value, json};
 use std::{
@@ -14,6 +14,7 @@ use std::{
     ops::Range,
     rc::{Rc, Weak},
     sync::Arc,
+    time::Instant,
 };
 
 /// So far moves one line of a wheel.
@@ -187,7 +188,11 @@ impl Surface {
                 }
             }
             Some("caret") => {
-                let number = |key: &str| px(told[key].as_f64().unwrap_or_default() as f32);
+                let zoom = self.page.upgrade().map_or(1., |page| page.zoom.get());
+                let number = |key: &str| {
+                    let number = told[key].as_f64().unwrap_or_default();
+                    px((number * zoom) as f32)
+                };
                 self.caret = (told["edits"] == true).then(|| {
                     Bounds::new(
                         point(number("x"), number("y")),
@@ -205,7 +210,23 @@ impl Surface {
         }
     }
 
+    /// Pages may open others only for someone who uses them.
+    fn use_now(&self, behind: bool) {
+        let page = self.page.upgrade();
+        if let Some(tab) = page.as_ref().and_then(|page| page.tab()) {
+            tab.use_now(behind);
+        }
+    }
+
+    /// Where the browser has a place of the page.
+    fn place(&self, at: Point<Pixels>) -> [f64; 2] {
+        let ratio = self.page.upgrade().map_or(1., |page| page.ratio());
+        [at.x, at.y].map(|side| f64::from(f32::from(side)) * ratio)
+    }
+
     fn key_down(&mut self, key: &Keystroke) {
+        let modifiers = key.modifiers;
+        self.use_now(modifiers.control && !modifiers.shift);
         let again = self.held.as_ref() == Some(&key.key);
         self.held = Some(key.key.clone());
         self.tell("Input.dispatchKeyEvent", keys::down(key, again));
@@ -242,7 +263,8 @@ impl Surface {
     }
 
     fn mouse(&self, kind: &str, at: Point<Pixels>, modifiers: Modifiers, more: Value) {
-        let mut event = json!({"type": kind, "x": f32::from(at.x), "y": f32::from(at.y),
+        let [x, y] = self.place(at);
+        let mut event = json!({"type": kind, "x": x, "y": y,
             "modifiers": keys::bits(modifiers), "buttons": self.pressed});
         if let (Value::Object(event), Value::Object(more)) = (&mut event, more) {
             event.extend(more);
@@ -254,9 +276,19 @@ impl Surface {
         let Some((name, bit)) = button(event.button) else {
             return;
         };
+        let modifiers = event.modifiers;
+        self.use_now(bit == 4 || modifiers.control && !modifiers.shift);
+        self.point(bit, at);
         self.pressed |= bit;
         let more = json!({"button": name, "clickCount": event.click_count});
         self.mouse("mousePressed", at, event.modifiers, more);
+    }
+
+    /// Menus come where the right button goes down or up.
+    fn point(&self, bit: u32, at: Point<Pixels>) {
+        if let Some(page) = self.page.upgrade().filter(|_| bit == 2) {
+            page.pressed.set(Some((Instant::now(), at)));
+        }
     }
 
     fn release(&mut self, event: &MouseUpEvent, at: Point<Pixels>) {
@@ -268,6 +300,7 @@ impl Surface {
             self.drag_event("drop", at, event.modifiers, &data);
         }
         self.pressed &= !bit;
+        self.point(bit, at);
         let more = json!({"button": name, "clickCount": event.click_count.max(1)});
         self.mouse("mouseReleased", at, event.modifiers, more);
     }
@@ -305,7 +338,8 @@ impl Surface {
     }
 
     fn drag_event(&self, kind: &str, at: Point<Pixels>, modifiers: Modifiers, data: &Value) {
-        let event = json!({"type": kind, "x": f32::from(at.x), "y": f32::from(at.y),
+        let [x, y] = self.place(at);
+        let event = json!({"type": kind, "x": x, "y": y,
             "modifiers": keys::bits(modifiers), "data": data});
         self.tell("Input.dispatchDragEvent", event);
     }
@@ -315,7 +349,9 @@ impl Surface {
             ScrollDelta::Pixels(by) => by.map(f32::from),
             ScrollDelta::Lines(by) => by.map(|lines| lines * LINE),
         };
-        let more = json!({"deltaX": -by.x, "deltaY": -by.y});
+        let ratio = self.page.upgrade().map_or(1., |page| page.ratio());
+        let part = |by: f32| -f64::from(by) * ratio;
+        let more = json!({"deltaX": part(by.x), "deltaY": part(by.y)});
         self.mouse("mouseWheel", at, event.modifiers, more);
     }
 
@@ -346,7 +382,9 @@ impl Surface {
         };
         self.mount(&page, cx.entity_id(), window);
         let whole = |length: Pixels| f32::from(length).round().max(1.) as u32;
+        page.rescale(window.scale_factor(), crate::webview::zoom(window));
         page.resize((whole(bounds.size.width), whole(bounds.size.height)));
+        page.corner.set(bounds.origin);
         page.show(true);
         // The windows of checks are rarely in front.
         let front = window.is_window_active() || cfg!(feature = "smoke");
@@ -379,7 +417,17 @@ impl Surface {
         window.on_mouse_event({
             let (this, hitbox) = (this.clone(), hitbox.clone());
             move |event: &MouseDownEvent, phase, window, cx| {
-                if phase.bubble() && hitbox.is_hovered(window) && button(event.button).is_some() {
+                if !phase.bubble() || !hitbox.is_hovered(window) {
+                    return;
+                }
+                if let MouseButton::Navigate(way) = event.button {
+                    // Browsers have two buttons of the mouse for their history.
+                    let page = this.read(cx).page.upgrade();
+                    if let Some(page) = page.filter(|page| page.tab().is_some()) {
+                        cx.stop_propagation();
+                        page.go(way == NavigationDirection::Back);
+                    }
+                } else {
                     let focus = this.read(cx).focus.clone();
                     window.focus(&focus, cx);
                     window.prevent_default();

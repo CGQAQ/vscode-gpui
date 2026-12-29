@@ -13,7 +13,6 @@ use std::{
 #[allow(dead_code)] // The standalone example has no find widget.
 #[path = "find.rs"]
 mod find;
-#[cfg(native_pages)]
 pub(in crate::webview) use find::Finder;
 pub(in crate::webview) use find::Runs;
 pub use find::Search;

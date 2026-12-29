@@ -17,9 +17,6 @@ export function fileUri(path) {
 export const fsPath = path => path.replace(/^[A-Z]:/, drive => drive.toLowerCase());
 export const displayPath = path => path.replace(/^[a-z]:/, drive => drive.toUpperCase());
 
-/** Linux has no browser tabs. */
-export const tabless = process.platform === 'linux';
-
 export function project(t) {
   const dir = fsPath(realpathSync(mkdtempSync(join(tmpdir(), 'code-gpui-test-'))));
   const hosts = [];

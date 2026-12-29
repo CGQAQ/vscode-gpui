@@ -86,6 +86,11 @@ pub(super) async fn exercise(
     }
     #[cfg(windows)]
     crate::webview::WITHOUT_NATIVE_DEVICE.set(true);
+    // A browser does this itself, and tells the page only when it loads.
+    let touch = match crate::webview::draws() {
+        true => "393 3 touch",
+        false => "393 3 touch events",
+    };
     let address = server();
     view.downgrade()
         .update_in(cx, |app, w, cx| {
@@ -106,16 +111,16 @@ pub(super) async fn exercise(
     run(cx, browsers::DEVICE);
     run(cx, browsers::PRESET);
     key(cx, "enter");
-    wait_for!(|app: &Workbench, _: &App| is(app, (393, 852), "393 3 touch events"));
+    wait_for!(|app: &Workbench, _: &App| is(app, (393, 852), touch));
     draw(cx, "page-device-phone");
     // The next page knows it from the start, and the site sees another name.
     run(cx, browsers::RELOAD);
     wait_for!(|app: &Workbench, _: &App| {
         is(app, (393, 852), "393 3 touch events iPhone 0 0 0") && !page(app).loads_now()
     });
-    #[cfg(windows)]
+    #[cfg(not(target_os = "macos"))]
     {
-        // Only WebView2 has real clicks for a workflow.
+        // WebKit has no real clicks for a workflow.
         browser_tab_probe::painted(view, cx).await;
         for kind in ["mousePressed", "mouseReleased"] {
             let event = json!({"type":kind,"x":20,"y":20,"button":"left","clickCount":1});
@@ -172,7 +177,11 @@ pub(super) async fn exercise(
     run(cx, browsers::RELOAD);
     wait_for!(|app: &Workbench, _: &App| {
         // The switch for Windows can't take back what the script had added.
-        let left = if cfg!(windows) { " none " } else { " events " };
+        let left = if cfg!(target_os = "macos") {
+            " events "
+        } else {
+            " none "
+        };
         page(app).title.replace(" events ", left) == before
     });
     println!(

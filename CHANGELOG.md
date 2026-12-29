@@ -1,5 +1,16 @@
 # Milestones
 
+## 0.846.0
+
+Browser tabs on Linux.
+
+- [Browser tabs](docs/browser.md#on-linux) work on Linux too, if Chromium, Chrome, Edge or a similar browser is installed. It draws them without a window. Until now links opened in your browser.
+- They have the address bar with its history and favorites, find, sizes, permissions, downloads, certificates, private tabs, and pages as on a phone. HTML files of your folder open in them as well.
+- Pages can show messages and ask for a name and a password. You answer in the window.
+- There are no developer tools and no notifications of pages yet.
+- With them, extensions can open and read browser tabs on Linux, as they can on the other systems.
+- We could not try this on Linux yet. The same code was tested on Windows with Edge.
+
 ## 0.845.0
 
 Pages of extensions on Linux.

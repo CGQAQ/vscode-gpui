@@ -97,8 +97,9 @@ fn event(keystroke: &Keystroke) -> Value {
                 _ => (shown, String::new(), 0),
             }
         };
+    // With a native number, too, the browser would run its own shortcuts.
     json!({"key": name, "code": code, "windowsVirtualKeyCode": number,
-        "nativeVirtualKeyCode": number, "modifiers": bits(modifiers)})
+        "modifiers": bits(modifiers)})
 }
 
 /// What the key writes, if it does.

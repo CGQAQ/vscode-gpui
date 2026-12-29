@@ -78,17 +78,26 @@ pub(super) mod page {
     use serde_json::json;
 
     pub async fn picture(view: &Entity<Workbench>, cx: &mut AsyncApp, name: &str) -> RgbaImage {
-        let (tell, told) = async_channel::bounded(1);
         let path = format!("target/smoke/{name}-page.png");
-        view.read_with(cx, |app, cx| {
-            let panel = active(app, cx).unwrap().read(cx).panel().unwrap();
-            let done = move || {
-                let _ = tell.try_send(());
-            };
-            panel.picture(Path::new(&path), done).unwrap();
-        });
-        told.recv().await.unwrap();
-        image::open(path).unwrap().to_rgba8()
+        // A page that just changes has no picture for a moment.
+        for _ in 0..50 {
+            let (tell, told) = async_channel::bounded(1);
+            view.read_with(cx, |app, cx| {
+                let panel = active(app, cx).unwrap().read(cx).panel().unwrap();
+                let done = move || {
+                    let _ = tell.try_send(());
+                };
+                panel.picture(Path::new(&path), done).unwrap();
+            });
+            told.recv().await.unwrap();
+            if let Ok(picture) = image::open(&path) {
+                return picture.to_rgba8();
+            }
+            cx.background_executor()
+                .timer(Duration::from_millis(100))
+                .await;
+        }
+        panic!("There is no picture for {name}");
     }
 
     /// How much of a picture has a color, and the middle of it.

@@ -37,8 +37,6 @@ pub(super) use commands::*;
 pub(crate) use commands::{keys, open_key};
 pub(super) use devices::Drag;
 
-/// Linux has no view for web pages, so pages open in the browser there.
-pub(super) const HERE: bool = cfg!(any(target_os = "macos", windows));
 const BLANK: &str = "about:blank";
 const LOCAL_LINKS: &str = "workbench.browser.openLocalhostLinks";
 const PLACE: &str = "workbench.browser.newTabPlacement";
@@ -167,17 +165,12 @@ pub(super) fn web_link(raw: &str) -> Option<String> {
 /// The page of this computer that gets a tab here instead of the browser.
 pub(super) fn tab_link(settings: &settings::Settings, url: &str) -> Option<String> {
     let here = settings.get(LOCAL_LINKS, "").as_bool() == Some(true);
-    local_page(url).filter(|_| here && HERE)
+    local_page(url).filter(|_| here)
 }
 
 /// Whether a file can have a browser tab.
 pub(super) fn opens_file(path: &Path) -> bool {
-    HERE && is_page_file(path)
-}
-
-/// Whether a setting does something on this system.
-pub(super) fn offers_setting(key: &str) -> bool {
-    !key.starts_with("workbench.browser.") || HERE
+    is_page_file(path)
 }
 
 /// A file that the browser of this system can show. Only Chromium knows pages
@@ -451,7 +444,8 @@ impl Workbench {
             None => self.new_storage(cx)?,
         };
         let mut page = self.new_page(url, file, shared, w, cx);
-        page.wake(self.usual_agent(), files, w, cx)?;
+        let rights = self.browsers.store.rights(&page.shared.key);
+        page.wake(self.usual_agent(), rights, files, w, cx)?;
         let dto = page.snapshot();
         self.tabs.push(Tab::Browser(page));
         self.place_tab(self.tabs.len() - 1, placement, w, cx);
@@ -584,6 +578,12 @@ impl Workbench {
             }
             Ask::Download(file) => {
                 return self.ask_for_page(id, rights::Question::Download(file), w, cx);
+            }
+            Ask::Message(message) => {
+                return self.ask_for_page(id, rights::Question::Message(message), w, cx);
+            }
+            Ask::SignIn(sign_in) => {
+                return self.ask_for_page(id, rights::Question::SignIn(sign_in), w, cx);
             }
             Ask::Downloaded { path, complete } => return self.downloaded(&path, complete, cx),
             Ask::Open { url, behind } => self.open_beside_page(ix, &url, behind, w, cx),
@@ -951,7 +951,9 @@ impl Workbench {
             .filter(|page| page.approved.contains(origin))
             .and_then(|page| {
                 let measures = match query {
-                    DomQuery::Measure { quads, .. } if cfg!(windows) => Some(*quads),
+                    DomQuery::Measure { quads, .. } if cfg!(not(target_os = "macos")) => {
+                        Some(*quads)
+                    }
                     _ => None,
                 };
                 let script = query.script(origin).ok()?;

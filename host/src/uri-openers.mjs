@@ -30,8 +30,6 @@ function reachable({ uri, hostname }) {
 // Browser tabs open links, too. VS Code has the first name for that. The
 // Simple Browser hands everything over to them.
 const tabs = 'workbench.integratedBrowser', names = [tabs, 'simpleBrowser.open'];
-// Linux has no browser tabs.
-export const hasTabs = process.platform !== 'linux';
 const local = /^(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1?\])$/;
 
 function editorTarget(uri, virtual) {
@@ -43,7 +41,7 @@ function editorTarget(uri, virtual) {
 
 /** `tunnel` gives a link to a port of another computer its address here. */
 export function createUriOpeners({ ext, activate, request, configuration, ui, docs, browsers, execute, log, tunnel = uri => uri }) {
-  const openers = new Map(hasTabs ? [[tabs, { id: tabs, schemes: new Set(['http', 'https']), label: 'Open in Integrated Browser' }]] : []);
+  const openers = new Map([[tabs, { id: tabs, schemes: new Set(['http', 'https']), label: 'Open in Integrated Browser' }]]);
   const setting = key => {
     const { defaults, userLocal, workspace } = configuration;
     return defaults.merge(userLocal, workspace).getValue(key);

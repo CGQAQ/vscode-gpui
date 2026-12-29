@@ -5,15 +5,15 @@ use gpui::FocusHandle;
 use std::path::Path;
 use url::Url;
 
-#[cfg(any(test, target_os = "macos"))]
+#[cfg(any(test, target_os = "macos", drawn_pages))]
 #[path = "certificates.rs"]
-mod certificates;
+pub(super) mod certificates;
 #[cfg(windows)]
 #[path = "edge.rs"]
 mod edge;
-#[cfg(any(test, target_os = "macos"))]
+#[cfg(any(test, target_os = "macos", drawn_pages))]
 #[path = "places.rs"]
-mod places;
+pub(super) mod places;
 #[cfg(target_os = "macos")]
 #[path = "webkit.rs"]
 mod webkit;
@@ -88,6 +88,8 @@ pub enum Ask {
     Close,
     Menu(PageMenu),
     Permission(Request),
+    Message(Message),
+    SignIn(SignIn),
     Download(Download),
     /// A download came to its end, or broke off.
     Downloaded {
@@ -142,6 +144,8 @@ pub struct Storage {
     open: Option<async_channel::Sender<()>>,
     #[cfg(target_os = "macos")]
     store: std::rc::Rc<webkit::Store>,
+    #[cfg(drawn_pages)]
+    drawn: super::drawn::Store,
 }
 
 /// WebKit names a place for data by a number. A folder always has the same.
@@ -159,36 +163,32 @@ fn number(folder: &Path) -> [u8; 16] {
 impl Storage {
     pub fn private(cx: &App) -> Result<Self> {
         #[cfg(windows)]
-        {
-            let (folder, open) = windows::private_folder(cx)?;
-            let open = Some(open);
-            Ok(Self { folder, open })
-        }
-        #[cfg(target_os = "macos")]
-        {
-            let _ = cx;
-            let store = Default::default();
-            Ok(Self { store })
-        }
-        #[cfg(not(any(target_os = "macos", windows)))]
-        {
-            let _ = cx;
-            Ok(Self {})
-        }
+        let (folder, open) = windows::private_folder(cx)?;
+        #[cfg(not(windows))]
+        let _ = cx;
+        Ok(Self {
+            #[cfg(windows)]
+            folder,
+            #[cfg(windows)]
+            open: Some(open),
+            #[cfg(target_os = "macos")]
+            store: Default::default(),
+            #[cfg(drawn_pages)]
+            drawn: super::drawn::Store::new(None),
+        })
     }
 
     /// Pages find again what they stored the last time.
     pub fn folder(folder: PathBuf) -> Self {
-        #[cfg(windows)]
-        return Self { folder, open: None };
-        #[cfg(target_os = "macos")]
-        return Self {
+        Self {
+            #[cfg(target_os = "macos")]
             store: std::rc::Rc::new(webkit::Store::numbered(number(&folder))),
-        };
-        #[cfg(not(any(target_os = "macos", windows)))]
-        {
-            let _ = folder;
-            Self {}
+            #[cfg(drawn_pages)]
+            drawn: super::drawn::Store::new(Some(folder.clone())),
+            #[cfg(windows)]
+            folder,
+            #[cfg(windows)]
+            open: None,
         }
     }
 }
@@ -197,6 +197,8 @@ impl Storage {
 pub struct Start<'a> {
     pub url: &'a str,
     pub agent: Option<String>,
+    /// What sites may do. The web views of the system know it themselves.
+    pub rights: Vec<((String, Right), bool)>,
 }
 
 /// A page can ask for more than anybody reads.
@@ -397,7 +399,7 @@ impl Files {
 }
 
 /// Whether a page may lead a tab to this address.
-fn stays(files: Option<&Files>, url: &str) -> bool {
+pub(super) fn stays(files: Option<&Files>, url: &str) -> bool {
     match files {
         Some(files) => files.is_page(url),
         None => browser_url(url).is_ok(),
@@ -411,13 +413,13 @@ pub fn now() -> i64 {
 }
 
 /// Names of pages come without control characters.
-fn plain(text: &str) -> String {
+pub(super) fn plain(text: &str) -> String {
     let hidden =
         |c: &char| c.is_control() || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}');
     text.chars().filter(|c| !hidden(c)).take(256).collect()
 }
 
-#[cfg(any(target_os = "macos", windows))]
+#[cfg(native_pages)]
 mod native {
     use super::*;
     #[cfg(windows)]
@@ -788,7 +790,7 @@ mod native {
             }
         }
         /// Delete what sites stored here and in the other pages of the storage.
-        pub fn clear(&self) -> Work {
+        pub fn clear(&self, _: &mut App) -> Work {
             #[cfg(windows)]
             {
                 let view = self.view.webview();
@@ -966,109 +968,197 @@ mod native {
     }
 }
 
-#[cfg(any(target_os = "macos", windows))]
-pub use native::Browser;
+/// The page of a tab, in the web view of the system or drawn by a browser.
+pub enum Browser {
+    #[cfg(native_pages)]
+    Native(Box<native::Browser>),
+    #[cfg(drawn_pages)]
+    Drawn(super::drawn::Browser),
+}
 
-#[cfg(not(any(target_os = "macos", windows)))]
-pub enum Browser {}
+/// Do the same with each kind of page.
+macro_rules! each {
+    ($browser:expr, $page:ident => $work:expr) => {
+        match $browser {
+            #[cfg(native_pages)]
+            Browser::Native($page) => $work,
+            #[cfg(drawn_pages)]
+            Browser::Drawn($page) => $work,
+        }
+    };
+}
 
-#[cfg(not(any(target_os = "macos", windows)))]
 impl Browser {
     pub fn new(
-        _: Start<'_>,
-        _: Option<Files>,
-        _: &Storage,
-        _: std::rc::Rc<Trust>,
-        _: &Reporter,
-        _: &mut Window,
-        _: &mut App,
+        start: Start<'_>,
+        files: Option<Files>,
+        storage: &Storage,
+        trust: std::rc::Rc<Trust>,
+        reporter: &Reporter,
+        window: &mut Window,
+        cx: &mut App,
     ) -> Result<Self> {
-        anyhow::bail!("Browser tabs require macOS or Windows")
+        match super::draws() {
+            #[cfg(drawn_pages)]
+            true => {
+                let store = storage.drawn.clone();
+                let page =
+                    super::drawn::Browser::new(start, files, store, trust, reporter, window, cx);
+                Ok(Self::Drawn(page?))
+            }
+            #[cfg(native_pages)]
+            false => {
+                let page = native::Browser::new(start, files, storage, trust, reporter, window, cx);
+                Ok(Self::Native(Box::new(page?)))
+            }
+            #[allow(unreachable_patterns)]
+            _ => unreachable!("this system has the other kind of pages"),
+        }
     }
-    pub fn enter(&mut self, _: &mut Window, _: &mut App) -> Result<bool> {
-        match *self {}
+
+    /// Delete what sites stored when no tab has the storage open. This needs a
+    /// window, but shows nothing.
+    pub fn clear_storage(storage: &Storage, window: &Window, cx: &mut App) -> Result<Work> {
+        match super::draws() {
+            #[cfg(drawn_pages)]
+            true => {
+                let _ = window;
+                Ok(super::drawn::clear(&storage.drawn, cx))
+            }
+            #[cfg(native_pages)]
+            false => {
+                let _ = cx;
+                native::Browser::clear_storage(storage, window)
+            }
+            #[allow(unreachable_patterns)]
+            _ => unreachable!("this system has the other kind of pages"),
+        }
     }
-    pub fn set_agent(&self, _: Option<&str>) {
-        match *self {}
+
+    pub fn enter(&mut self, window: &mut Window, cx: &mut App) -> Result<bool> {
+        each!(self, page => page.enter(window, cx))
     }
-    pub fn emulate(&self, _: Option<super::Screen>, _: f64) {
-        match *self {}
+
+    pub fn set_agent(&self, agent: Option<&str>) {
+        each!(self, page => page.set_agent(agent));
     }
+
+    pub fn emulate(&self, screen: Option<super::Screen>, zoom: f64) {
+        each!(self, page => page.emulate(screen, zoom));
+    }
+
     pub fn renew_device(&self) {
-        match *self {}
+        each!(self, page => page.renew_device());
     }
+
     pub fn element(&self) -> AnyElement {
-        match *self {}
+        each!(self, page => page.element())
     }
-    pub fn focus_handle(&self, _: &App) -> FocusHandle {
-        match *self {}
+
+    pub fn place(&self, menu: &PageMenu, window: &Window) -> gpui::Point<gpui::Pixels> {
+        each!(self, page => page.place(menu, window))
     }
+
+    #[cfg(windows)]
+    pub fn exclude_overlay(&self, bounds: gpui::Bounds<gpui::Pixels>) {
+        match self {
+            Self::Native(page) => page.exclude_overlay(bounds),
+            // What is above a drawn page covers it anyway.
+            #[cfg(drawn_pages)]
+            Self::Drawn(_) => {}
+        }
+    }
+
+    pub fn focus_handle(&self, cx: &App) -> FocusHandle {
+        each!(self, page => page.focus_handle(cx))
+    }
+
     pub fn url(&self) -> Result<String> {
-        match *self {}
+        each!(self, page => page.url())
     }
-    pub fn navigate(&self, _: &str) -> Result<()> {
-        match *self {}
+
+    pub fn navigate(&self, url: &str) -> Result<()> {
+        each!(self, page => page.navigate(url))
     }
-    pub fn history(&self, _: bool) -> Result<()> {
-        match *self {}
+
+    pub fn reload(&self, hard: bool) -> Result<()> {
+        each!(self, page => page.reload(hard))
     }
-    pub fn reload(&self, _: bool) -> Result<()> {
-        match *self {}
-    }
+
     pub fn stop(&self) -> Result<()> {
-        match *self {}
+        each!(self, page => page.stop())
     }
+
     pub fn title(&self) -> Option<String> {
-        match *self {}
+        each!(self, page => page.title())
     }
+
     pub fn ways(&self) -> (bool, bool) {
-        match *self {}
+        each!(self, page => page.ways())
     }
-    pub fn entry(&self) -> std::future::Ready<Result<(i64, String)>> {
-        match *self {}
+
+    pub fn entry(&self) -> Work<(i64, String)> {
+        each!(self, page => Box::pin(page.entry()))
     }
-    pub fn clear(&self) -> Work {
-        match *self {}
+
+    pub fn clear(&self, cx: &mut App) -> Work {
+        each!(self, page => page.clear(cx))
     }
-    pub fn clear_storage(_: &Storage, _: &Window) -> Result<Work> {
-        Ok(Box::pin(async { Ok(()) }))
+
+    pub fn set_right(&self, origin: &str, right: Right, decision: Option<bool>) {
+        each!(self, page => page.set_right(origin, right, decision));
     }
-    pub fn set_right(&self, _: &str, _: Right, _: Option<bool>) {
-        match *self {}
+
+    pub fn set_zoom(&self, zoom: f64) {
+        each!(self, page => page.set_zoom(zoom));
     }
-    pub fn set_zoom(&self, _: f64) {
-        match *self {}
+
+    pub fn search(&self, text: &str, how: Search, case: bool) -> Result<()> {
+        each!(self, page => page.search(text, how, case))
     }
-    pub fn search(&self, _: &str, _: Search, _: bool) -> Result<()> {
-        match *self {}
+
+    pub fn end_search(&self, keep: bool) -> Result<()> {
+        each!(self, page => page.end_search(keep))
     }
-    pub fn end_search(&self, _: bool) -> Result<()> {
-        match *self {}
+
+    pub fn offer_find(&self, open: bool) {
+        each!(self, page => page.offer_find(open));
     }
-    pub fn offer_find(&self, _: bool) {
-        match *self {}
-    }
+
     pub fn selected(&self) -> Work<String> {
-        match *self {}
+        each!(self, page => page.selected())
     }
+
     pub fn show_devtools(&self) -> Result<()> {
-        match *self {}
+        each!(self, page => page.show_devtools())
     }
+
     pub fn forget_certificates(&self) {
-        match *self {}
+        each!(self, page => page.forget_certificates());
     }
-    pub fn edit(&self, _: &str) -> Result<()> {
-        match *self {}
+
+    pub fn edit(&self, command: &str) -> Result<()> {
+        each!(self, page => page.edit(command))
     }
-    pub fn place(&self, _: &PageMenu, _: &Window) -> gpui::Point<gpui::Pixels> {
-        match *self {}
+
+    pub fn inspect(&self, script: String, measures: Option<bool>) -> Result<Work<String>> {
+        each!(self, page => Ok(Box::pin(page.inspect(script, measures)?)))
     }
-    pub fn inspect(
-        &self,
-        _: String,
-        _: Option<bool>,
-    ) -> Result<std::future::Ready<Result<String>>> {
-        match *self {}
+
+    pub fn history(&self, back: bool) -> Result<()> {
+        each!(self, page => page.history(back))
+    }
+
+    #[cfg(all(not(target_os = "macos"), feature = "smoke"))]
+    #[allow(dead_code)] // The standalone example has no tabs.
+    pub fn devtools(&self, method: &'static str, params: Value) -> Work<Value> {
+        each!(self, page => Box::pin(page.devtools(method, params)))
+    }
+
+    #[cfg(feature = "smoke")]
+    #[allow(dead_code)]
+    pub fn corner(&self) -> gpui::Point<gpui::Pixels> {
+        each!(self, page => page.corner())
     }
 }
 

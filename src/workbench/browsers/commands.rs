@@ -140,7 +140,7 @@ pub fn keys(
 
 /// This key works everywhere.
 pub fn open_key(os: gpui::OperatingSystem) -> Option<(&'static str, &'static str)> {
-    HERE.then_some(match os {
+    Some(match os {
         gpui::OperatingSystem::Mac => (OPEN_OR_LIST, "cmd-alt-/"),
         _ => (OPEN_OR_LIST, "ctrl-alt-/"),
     })
@@ -184,7 +184,7 @@ impl Workbench {
     pub(in crate::workbench) fn browser_available(&self, command: &str) -> bool {
         let page = self.shown_browser();
         match command {
-            _ if !HERE => false,
+            TOOLS if crate::webview::draws() => false,
             OPEN | LIST => true,
             OPEN_FILE => self.shown_page_file().is_some(),
             CLOSE_ALL => self.has_browsers(),

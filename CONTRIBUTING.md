@@ -70,7 +70,7 @@ node scripts/desktop-checks.mjs --jobs 6 --report target/desktop.json
 | `--pictures FOLDER` | Keeps the pictures of the window that the checks make |
 | `--verbose` | Shows the log of the app |
 | `--binary FILE` | Checks another build with the feature `smoke` |
-| `--drawn` | Windows only: Microsoft Edge draws the pages of extensions, as an [installed browser](docs/extension-ui.md#pages-on-linux) does on Linux |
+| `--drawn` | Windows only: Microsoft Edge draws browser tabs and the pages of extensions, as an [installed browser](docs/extension-ui.md#pages-on-linux) does on Linux |
 
 A check has three minutes. **WORKBENCH** goes through the whole window and takes the longest. Two checks with Bash need Unix. The [checklist](ROADMAP.md#native-workbench-checklist) in the roadmap says what the checks don't cover.
 

@@ -10,7 +10,7 @@ import { bottomUp, bytes, chosen, ownerOf, shortPlace, time, topDown } from '../
 import { marks } from '../extensions/javascript-profiles/chart.mjs';
 import { Snapshot } from '../extensions/javascript-profiles/snapshot.mjs';
 import { uselessDebuggers } from '../src/script-debugger.mjs';
-import { displayPath, launch, project, tabless } from './helpers.mjs';
+import { displayPath, launch, project } from './helpers.mjs';
 
 const frame = (functionName, url = '', lineNumber = -1, columnNumber = -1) => ({ functionName, scriptId: '1', url, lineNumber, columnNumber });
 const app = 'file:///home/src/app.js';
@@ -144,7 +144,7 @@ test('another extension for profiles takes over', () => {
   assert.deepEqual(uselessDebuggers(['ms-vscode.js-debug', 'gpui.javascript-profiles']), ['gpui.javascript-debug']);
 });
 
-test('the editor for profiles reads a file, opens sources and leaves lenses', { skip: tabless }, async t => {
+test('the editor for profiles reads a file, opens sources and leaves lenses', async t => {
   const p = project(t), source = join(p.root, 'app.js'), path = join(p.root, 'one.cpuprofile');
   const text = 'function main() {}\n\n\n\n\n\n\n\n\n    function work() {}\n';
   writeFileSync(source, text);
@@ -169,7 +169,7 @@ test('the editor for profiles reads a file, opens sources and leaves lenses', { 
   await h.stop();
 });
 
-test('the editor for snapshots answers for its objects', { skip: tabless }, async t => {
+test('the editor for snapshots answers for its objects', async t => {
   const p = project(t), path = join(p.root, 'one.heapsnapshot'), wrong = join(p.root, 'two.heapsnapshot');
   writeHeapSnapshot(path);
   writeFileSync(wrong, 'nothing');

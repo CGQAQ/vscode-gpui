@@ -28,9 +28,14 @@ impl Right {
 
     /// What the pages of this system can ask for.
     pub fn offered() -> impl Iterator<Item = Self> {
-        let devices = [Self::Camera, Self::Microphone];
+        let drawn = super::draws();
         let all = Self::ALL.into_iter();
-        all.filter(move |right| cfg!(windows) || devices.contains(right))
+        all.filter(move |right| match right {
+            Self::Camera | Self::Microphone => true,
+            // A browser without a window shows none.
+            Self::Notifications => cfg!(windows) && !drawn,
+            _ => cfg!(windows) || drawn,
+        })
     }
 
     /// Sites have it as long as nobody takes it away.
@@ -133,10 +138,136 @@ impl Drop for Download {
     }
 }
 
+/// What kind of message a page has for people.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Speech {
+    Says,
+    Asks,
+    /// It wants a text, and suggests this one.
+    Wants(String),
+    /// Something on it could get lost.
+    Leaves,
+}
+
+type Reply = Box<dyn FnOnce(Option<String>, bool)>;
+
+/// A message of a page, which waits for the answer.
+pub struct Message {
+    pub from: Option<String>,
+    pub kind: Speech,
+    pub text: String,
+    /// It is not the first one of this page.
+    pub again: bool,
+    answer: Option<Reply>,
+}
+
+impl Message {
+    pub fn new(
+        from: Option<String>,
+        kind: Speech,
+        text: String,
+        again: bool,
+        answer: impl FnOnce(Option<String>, bool) + 'static,
+    ) -> Self {
+        Self {
+            from,
+            kind,
+            text,
+            again,
+            answer: Some(Box::new(answer)),
+        }
+    }
+
+    /// Nothing is a no. The page shows no more messages if it shall be `quiet`.
+    pub fn answer(mut self, text: Option<String>, quiet: bool) {
+        if let Some(answer) = self.answer.take() {
+            answer(text, quiet);
+        }
+    }
+}
+
+impl Drop for Message {
+    fn drop(&mut self) {
+        if let Some(answer) = self.answer.take() {
+            answer(None, false);
+        }
+    }
+}
+
+type Account = Box<dyn FnOnce(Option<(String, String)>)>;
+
+/// A site or a proxy lets nobody in without a name and a password.
+pub struct SignIn {
+    pub place: String,
+    pub is_proxy: bool,
+    pub is_secure: bool,
+    /// The last ones were wrong.
+    pub again: bool,
+    answer: Answers,
+}
+
+/// Says no when it goes away.
+struct Answers(Option<Account>);
+
+impl Drop for Answers {
+    fn drop(&mut self) {
+        if let Some(answer) = self.0.take() {
+            answer(None);
+        }
+    }
+}
+
+impl SignIn {
+    pub fn new(place: String, answer: impl FnOnce(Option<(String, String)>) + 'static) -> Self {
+        Self {
+            place,
+            is_proxy: false,
+            is_secure: false,
+            again: false,
+            answer: Answers(Some(Box::new(answer))),
+        }
+    }
+
+    pub fn answer(mut self, name: String, password: String) {
+        if let Some(answer) = self.answer.0.take() {
+            answer(Some((name, password)));
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::{cell::RefCell, rc::Rc};
+
+    #[test]
+    fn a_page_never_waits_for_ever() {
+        let heard = Rc::new(RefCell::new(vec![]));
+        let say = || {
+            let heard = heard.clone();
+            let answer = move |text, quiet| heard.borrow_mut().push((text, quiet));
+            Message::new(None, Speech::Asks, "Sure?".into(), false, answer)
+        };
+        say().answer(Some(String::new()), true);
+        drop(say());
+        assert_eq!(
+            *heard.borrow(),
+            [(Some(String::new()), true), (None, false)]
+        );
+        let accounts = Rc::new(RefCell::new(vec![]));
+        let ask = || {
+            let accounts = accounts.clone();
+            SignIn::new("http://a.test".into(), move |account| {
+                accounts.borrow_mut().push(account);
+            })
+        };
+        ask().answer("me".into(), "word".into());
+        drop(ask());
+        assert_eq!(
+            *accounts.borrow(),
+            [Some(("me".into(), "word".into())), None]
+        );
+    }
 
     #[test]
     fn a_question_without_an_answer_is_a_no() {

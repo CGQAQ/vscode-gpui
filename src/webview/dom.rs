@@ -8,10 +8,10 @@ const SCRIPT: &str = include_str!("dom.js");
 const MAX_SELECTOR: usize = 16 * 1024;
 const MAX_REPLY: usize = 32 * 1024 * 1024;
 /// How long a page waits for changes before it says that there are none.
-pub const PATIENCE: std::time::Duration = match cfg!(windows) {
-    true => std::time::Duration::from_secs(20),
+pub const PATIENCE: std::time::Duration = match cfg!(target_os = "macos") {
     // The answer of WebKit can't wait.
-    false => std::time::Duration::ZERO,
+    true => std::time::Duration::ZERO,
+    false => std::time::Duration::from_secs(20),
 };
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -73,17 +73,17 @@ pub enum DomQuery {
     },
 }
 
-#[cfg(all(windows, feature = "smoke"))]
+#[cfg(all(not(target_os = "macos"), feature = "smoke"))]
 thread_local! {
     /// Workflows can try the script here, too.
     pub static WITHOUT_NATIVE_BOXES: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 fn measures_itself() -> bool {
-    #[cfg(all(windows, feature = "smoke"))]
+    #[cfg(all(not(target_os = "macos"), feature = "smoke"))]
     return WITHOUT_NATIVE_BOXES.get();
-    #[cfg(not(all(windows, feature = "smoke")))]
-    return !cfg!(windows);
+    #[cfg(not(all(not(target_os = "macos"), feature = "smoke")))]
+    return cfg!(target_os = "macos");
 }
 
 impl DomQuery {
@@ -171,7 +171,7 @@ mod tests {
             turn: 1,
         };
         let script = query.script("null").unwrap();
-        let patience = if cfg!(windows) { 20_000 } else { 0 };
+        let patience = if cfg!(target_os = "macos") { 0 } else { 20_000 };
         assert!(script.contains(&format!(r#""patience":{patience}"#)));
         let query = DomQuery::Unwatch {
             document: "a".into(),

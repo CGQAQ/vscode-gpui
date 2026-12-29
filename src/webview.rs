@@ -12,7 +12,7 @@ pub const MAX_STATE_BYTES: usize = 1024 * 1024;
 #[path = "webview/asks.rs"]
 mod asks;
 #[allow(unused_imports)]
-pub use asks::{Download, Request, Right, Verdict, origin};
+pub use asks::{Download, Message, Request, Right, SignIn, Speech, Verdict, origin};
 // The standalone panel example does not use browser tabs.
 #[allow(dead_code)]
 #[path = "webview/browser.rs"]
@@ -165,6 +165,14 @@ pub use drawn::PageClipboard;
 #[cfg(all(drawn_pages, feature = "smoke"))]
 #[allow(unused_imports)]
 pub use drawn::{HIDDEN, alive};
+/// Whether a browser draws the pages here.
+#[allow(dead_code)] // The standalone example has no tabs.
+pub fn draws() -> bool {
+    #[cfg(drawn_pages)]
+    return drawn::instead();
+    #[cfg(not(drawn_pages))]
+    false
+}
 #[cfg(windows)]
 #[path = "webview/windows.rs"]
 mod windows;
@@ -175,7 +183,7 @@ pub use pdf::Finder;
 #[allow(unused_imports)]
 pub use windows::{cleanup_profiles, display_scale, handle, zoom};
 
-#[cfg(all(windows, feature = "smoke"))]
+#[cfg(all(not(target_os = "macos"), feature = "smoke"))]
 #[allow(unused_imports)] // The standalone example has no sessions.
 pub use dom::WITHOUT_NATIVE_BOXES;
 #[cfg(all(windows, feature = "smoke"))]

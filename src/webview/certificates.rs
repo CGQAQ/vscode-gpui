@@ -180,7 +180,7 @@ impl Facts {
 }
 
 /// The certificate of a host, as if it were bad.
-pub(super) fn read(host: &str, bytes: &[u8], now: i64) -> Certificate {
+pub(in crate::webview) fn read(host: &str, bytes: &[u8], now: i64) -> Certificate {
     use sha2::{Digest, Sha256};
     let facts = facts(bytes);
     let error = match &facts {

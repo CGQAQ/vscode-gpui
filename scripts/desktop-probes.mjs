@@ -972,6 +972,8 @@ export const probes = [
     'Verified editors of extensions: two pages of a text and its text editor beside each other, two pages of a picture, a new picture that gets its place, and one from another file system.'],
   ['extensions', 'DRAWN_PAGES', 'smoke/drawn_pages.rs',
     'Verified pages that an installed browser draws: their pictures, clicks, keys, shortcuts of the workbench, an input method, the clipboard, lists, dragging, hidden tabs and a browser that ends.'],
+  ['extensions', 'DRAWN_TABS', 'smoke/drawn_tabs.rs',
+    'Verified browser tabs that an installed browser draws: messages of pages, sign-ins, frames of other sites, clicks and keys through the window, and cookies that stay until someone clears them.'],
   ['extensions', 'EXTENSION_PAGES', 'smoke/extension_pages.rs',
     'Verified pages of extensions: another port of this computer, files that only an extension has, no forms, a picture of the folder and the state of a view after a restart.'],
   ['extensions', 'EXTENSION_SHELLS', 'smoke/extension_shells.rs',
@@ -1174,13 +1176,6 @@ export const probes = [
 ].map(([area, id, source, marker, stream = 'stdout']) =>
   ({ area, id, source, marker, stream, flag: 'CODE_GPUI_' + id + '_PROBE' }));
 
-// What Linux has not yet.
-const missing = {
-  BROWSER: 'There are no browser tabs on Linux.',
-  PAGE_DEVICE: 'There are no browser tabs on Linux.',
-  PAGE_SEARCH: 'There are no browser tabs on Linux.',
-};
-
 export function selection(platform, areas = [], ids = []) {
   for (const area of areas) {
     if (!probes.some(p => p.area === area)) throw new Error('Unknown area ' + area);
@@ -1201,17 +1196,16 @@ export function selection(platform, areas = [], ids = []) {
           row.limitation = 'Windows checks terminal state. The separate process existence assertion is Unix-only.';
         }
       } else {
-        if (/^BROWSER_/.test(id)) row.skip = 'The look into the pages of a tab is compiled only on Windows.';
-        if (id === 'DRAWN_PAGES' && platform === 'darwin') row.skip = 'WebKit shows the pages on macOS.';
+        if (/^BROWSER_/.test(id) && platform === 'darwin') row.skip = 'WebKit lets nobody look into the pages of a tab.';
+        if (/^DRAWN_/.test(id) && platform === 'darwin') row.skip = 'WebKit shows the pages on macOS.';
         if (id === 'SYSTEM_DRAG') {
           if (platform === 'linux') row.skip = 'Drags of the system are the work of GPUI there.';
           else row.limitation = 'Files and tabs that leave the window are checked only on Windows.';
         }
-        if (id === 'PAGE_DEVICE') row.limitation = 'Touches are checked only on Windows.';
-        if (id === 'BROWSER') row.limitation = 'Changes and sizes of elements are checked only on Windows.';
+        if (id === 'PAGE_DEVICE' && platform === 'darwin') row.limitation = 'Touches are not checked on macOS.';
+        if (id === 'BROWSER' && platform === 'darwin') row.limitation = 'Changes and sizes of elements are not checked on macOS.';
         if (id === 'PDF' && platform === 'linux') row.limitation = 'PDF files have no search on Linux.';
         if (['MARKDOWN_PREVIEW', 'PDF'].includes(id) && platform === 'darwin') row.limitation = 'Clicks and keys in the page are checked only on Windows.';
-        if (platform === 'linux' && missing[id]) row.skip = missing[id];
       }
       if (row.skip) row.status = 'skipped';
       return row;

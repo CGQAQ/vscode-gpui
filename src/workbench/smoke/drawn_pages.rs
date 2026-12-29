@@ -46,6 +46,28 @@ exports.activate = context => {
 };
 "#;
 
+/// Another site, which only this computer can reach.
+fn frame() -> String {
+    use std::{io::Read, net::TcpListener};
+    const FRAME: &str = "<body style='margin:0'><input style='width:300px;height:40px' \
+        onfocus='tell(`focus`)' oninput='tell(value)'>\
+        <script>const tell = text => parent.postMessage(text, '*'); tell('ready');</script>";
+    let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let port = listener.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        for mut stream in listener.incoming().flatten() {
+            let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+            let _ = stream.read(&mut [0; 4096]);
+            let size = FRAME.len();
+            let head = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {size}\r\nConnection: close\r\n\r\n"
+            );
+            let _ = stream.write_all((head + FRAME).as_bytes());
+        }
+    });
+    format!("http://127.0.0.1:{port}/")
+}
+
 pub(super) fn launch(root: &Path, launch: &mut Launch) {
     #[cfg(windows)]
     webview::INSTEAD.set(true);
@@ -371,6 +393,32 @@ pub(super) async fn exercise(
     )
     .await;
     draw(cx, "drawn-pages");
+
+    // A frame of another site gets the mouse, keys and the clipboard as well.
+    let add = format!(
+        "(() => {{
+            const frame = document.createElement('iframe');
+            frame.style.cssText = 'position:fixed;left:0;top:240px;width:310px;height:50px;border:0';
+            frame.src = '{}';
+            addEventListener('message', event => heard.push('frame ' + event.data));
+            document.body.append(frame);
+        }})()",
+        frame()
+    );
+    page.ask(cx, &add).await;
+    page.until(cx, "heard.includes('frame ready')").await;
+    cx.background_executor()
+        .timer(Duration::from_millis(500))
+        .await;
+    press(cx, 50., 260., MouseButton::Left);
+    page.until(cx, "heard.includes('frame focus')").await;
+    key(cx, "a");
+    page.until(cx, "heard.includes('frame a')").await;
+    key(cx, "cmd-v");
+    page.until(cx, "heard.includes('frame aby a script')").await;
+    draw(cx, "drawn-pages-frame");
+    press(cx, 200., 15., MouseButton::Left);
+    page.until(cx, "document.activeElement === field").await;
 
     // Nothing is drawn while another tab covers it, and the page stays.
     let shown = |app: &Workbench| {

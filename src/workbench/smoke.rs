@@ -1501,22 +1501,27 @@ pub(crate) fn run(cx: &mut App) {
         let launch = suggestions_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
-    #[cfg(windows)]
+    #[cfg(not(target_os = "macos"))]
     if std::env::var_os("CODE_GPUI_BROWSER_TAB_PROBE").is_some() {
         let launch = browser_tab_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
-    #[cfg(windows)]
+    #[cfg(drawn_pages)]
+    if std::env::var_os("CODE_GPUI_DRAWN_TABS_PROBE").is_some() {
+        let launch = drawn_tabs_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
+    #[cfg(not(target_os = "macos"))]
     if std::env::var_os("CODE_GPUI_BROWSER_DEVICE_PROBE").is_some() {
         let launch = browser_device_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
-    #[cfg(windows)]
+    #[cfg(not(target_os = "macos"))]
     if std::env::var_os("CODE_GPUI_BROWSER_RESTART_PROBE").is_some() {
         let launch = browser_site_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
-    #[cfg(windows)]
+    #[cfg(not(target_os = "macos"))]
     if std::env::var_os("CODE_GPUI_BROWSER_SITE_PROBE").is_some() {
         let launch = browser_site_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -2695,6 +2700,10 @@ mod accessible_view_probe;
 mod accounts_probe;
 #[path = "smoke/action_list.rs"]
 mod action_list_probe;
+#[path = "smoke/after_suggestion.rs"]
+mod after_suggestion_probe;
+#[path = "smoke/allowed_extensions.rs"]
+mod allowed_extensions_probe;
 #[path = "smoke/api_tests.rs"]
 mod api_tests;
 #[path = "smoke/app_zoom.rs"]
@@ -2705,37 +2714,24 @@ mod arrange_probe;
 mod auto_indent_probe;
 #[path = "smoke/folder_tasks.rs"]
 mod automatic_tasks_probe;
+#[path = "smoke/beside_list.rs"]
+mod beside_list_probe;
 #[path = "smoke/brackets.rs"]
 mod brackets_probe;
 #[path = "smoke/breakpoints.rs"]
 mod breakpoints_probe;
-#[path = "smoke/color_samples.rs"]
-mod color_samples;
-#[path = "smoke/proxy_auth.rs"]
-mod proxy_auth_probe;
-#[path = "smoke/system_proxy.rs"]
-mod system_proxy_probe;
-// It looks into its pages as only WebView2 can.
-#[path = "smoke/after_suggestion.rs"]
-mod after_suggestion_probe;
-#[path = "smoke/beside_list.rs"]
-mod beside_list_probe;
-#[cfg(windows)]
+#[cfg(not(target_os = "macos"))]
 #[path = "smoke/browser_device.rs"]
 mod browser_device_probe;
 #[path = "smoke/browsers.rs"]
 mod browser_probe;
-// It looks into its pages as only WebView2 can.
-#[cfg(windows)]
+#[cfg(not(target_os = "macos"))]
 #[path = "smoke/browser_restart.rs"]
 mod browser_restart_probe;
-#[cfg(windows)]
+#[cfg(not(target_os = "macos"))]
 #[path = "smoke/browser_site.rs"]
 mod browser_site_probe;
-// It looks into its pages as only WebView2 can.
-#[path = "smoke/allowed_extensions.rs"]
-mod allowed_extensions_probe;
-#[cfg(windows)]
+#[cfg(not(target_os = "macos"))]
 #[path = "smoke/browser_tab.rs"]
 mod browser_tab_probe;
 #[path = "smoke/builtin_views.rs"]
@@ -2746,10 +2742,16 @@ mod bulk_probe;
 mod cards_probe;
 #[path = "smoke/carousel.rs"]
 mod carousel_probe;
+#[path = "smoke/color_samples.rs"]
+mod color_samples;
 #[path = "smoke/diagrams.rs"]
 mod diagrams_probe;
 #[path = "smoke/formulas.rs"]
 mod formulas_probe;
+#[path = "smoke/proxy_auth.rs"]
+mod proxy_auth_probe;
+#[path = "smoke/system_proxy.rs"]
+mod system_proxy_probe;
 
 #[path = "smoke/cell_links.rs"]
 mod cell_links_probe;
@@ -2846,6 +2848,9 @@ mod dragging_probe;
 #[cfg(drawn_pages)]
 #[path = "smoke/drawn_pages.rs"]
 mod drawn_pages_probe;
+#[cfg(drawn_pages)]
+#[path = "smoke/drawn_tabs.rs"]
+mod drawn_tabs_probe;
 #[path = "smoke/edit_sequence.rs"]
 mod edit_sequence_probe;
 #[path = "smoke/editor_commands.rs"]
@@ -5464,22 +5469,27 @@ async fn exercise(
         browser_probe::exercise(&view, cx, draw, key).await;
         return;
     }
-    #[cfg(windows)]
+    #[cfg(not(target_os = "macos"))]
     if std::env::var_os("CODE_GPUI_BROWSER_TAB_PROBE").is_some() {
         browser_tab_probe::exercise(&view, cx, draw, key).await;
         return;
     }
-    #[cfg(windows)]
+    #[cfg(drawn_pages)]
+    if std::env::var_os("CODE_GPUI_DRAWN_TABS_PROBE").is_some() {
+        drawn_tabs_probe::exercise(&view, cx, draw, key).await;
+        return;
+    }
+    #[cfg(not(target_os = "macos"))]
     if std::env::var_os("CODE_GPUI_BROWSER_DEVICE_PROBE").is_some() {
         browser_device_probe::exercise(&view, cx, draw, key).await;
         return;
     }
-    #[cfg(windows)]
+    #[cfg(not(target_os = "macos"))]
     if std::env::var_os("CODE_GPUI_BROWSER_RESTART_PROBE").is_some() {
         browser_restart_probe::exercise(&view, cx, draw, key).await;
         return;
     }
-    #[cfg(windows)]
+    #[cfg(not(target_os = "macos"))]
     if std::env::var_os("CODE_GPUI_BROWSER_SITE_PROBE").is_some() {
         browser_site_probe::exercise(&view, cx, draw, key).await;
         return;
