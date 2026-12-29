@@ -86,6 +86,32 @@ impl Menu {
     }
 }
 
+/// The text behind a page, which takes the steps of the page back.
+#[derive(Clone)]
+pub(super) struct Behind {
+    app: gpui::WeakEntity<Workbench>,
+    editor: Entity<EditorState>,
+}
+
+impl Behind {
+    pub fn new(editor: &Entity<EditorState>, cx: &Context<Workbench>) -> Self {
+        Self {
+            app: cx.weak_entity(),
+            editor: editor.clone(),
+        }
+    }
+
+    pub fn replay(&self, action: &dyn gpui::Action, w: &mut Window, cx: &mut gpui::App) {
+        let set = |behind, cx: &mut gpui::App| {
+            let _ = (self.app).update(cx, |app, _| app.linked_undo.behind = behind);
+        };
+        set(Some(self.editor.clone()), cx);
+        let focus = self.editor.focus_handle(cx);
+        focus.dispatch_action(action, w, cx);
+        set(None, cx);
+    }
+}
+
 impl Tab {
     pub(super) fn eol_state(&mut self) -> Option<(&mut bool, &mut document::EolHistory)> {
         match self {
@@ -154,14 +180,17 @@ impl Workbench {
             cx.stop_propagation();
             return resume(w, cx);
         }
-        let ix = self.active;
-        let Some(tab) = self.tabs.get_mut(ix) else {
+        let behind = self.linked_undo.behind.clone();
+        let is_behind = behind.is_some();
+        let found = match behind {
+            Some(editor) => self.text_editor_index(&editor).zip(Some(editor)),
+            None => (self.tabs.get(self.active))
+                .and_then(|tab| Some((self.active, tab.editor()?.clone()))),
+        };
+        let Some((ix, editor)) = found else {
             return;
         };
-        let Some(editor) = tab.editor().cloned() else {
-            return;
-        };
-        if !editor.focus_handle(cx).is_focused(w)
+        if !(is_behind || editor.focus_handle(cx).is_focused(w))
             || !editor.read(cx).is_editable()
             || editor.read(cx).is_composing()
         {
@@ -171,7 +200,7 @@ impl Workbench {
             cx.stop_propagation();
             return;
         }
-        if self.replay_ignored(undo, cx) {
+        if !is_behind && self.replay_ignored(undo, cx) {
             cx.stop_propagation();
             return;
         }
@@ -197,10 +226,8 @@ impl Workbench {
                 if let Some(tab) = app.tabs.get_mut(ix)
                     && tab.editor() == Some(&editor)
                 {
-                    let text = match &*tab {
-                        Tab::Doc(doc) => &doc.text,
-                        Tab::Virtual(doc) => &doc.text,
-                        _ => return,
+                    let Some(text) = tab.text().map(|doc| &doc.text) else {
+                        return;
                     };
                     let value = editor.read(cx).value();
                     if *text == value
@@ -210,9 +237,10 @@ impl Workbench {
                         history.cancel();
                         return;
                     }
+                    let goes_on =
+                        is_behind || app.active == ix && editor.focus_handle(cx).is_focused(w);
                     if let Some(Some(destination)) = more
-                        && app.active == ix
-                        && editor.focus_handle(cx).is_focused(w)
+                        && goes_on
                         && document::EolHistory::reached(&value, destination)
                     {
                         resume(w, cx);

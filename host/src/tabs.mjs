@@ -105,6 +105,8 @@ const turned = (old, tab) => tab.id === 'playground' && !isDeepStrictEqual(old.i
 export function createTabs({ ext, request }) {
   const api = ext.ExtHostEditorTabs;
   let groups = model({ tabs: [], active: -1 }), front;
+  const waiting = new Set();
+  const has = id => groups.some(group => group.tabs.some(tab => tab.id === id));
   const apply = (groupId, kind, index, tabDto, oldIndex) =>
     api.$acceptTabOperation({ groupId, kind, index, tabDto, oldIndex });
 
@@ -165,6 +167,24 @@ export function createTabs({ ext, request }) {
       await api.$acceptTabGroupUpdate(groups[focused.viewColumn]);
     }
     front = event.tabs[event.active];
+    for (const look of waiting) look();
+  }
+
+  /** Resolves when extensions know this tab, or when its page has closed again. */
+  function appears(id, token) {
+    if (has(id) || token.isCancellationRequested) return;
+    const { promise, resolve } = Promise.withResolvers();
+    const end = () => {
+      clearTimeout(timer);
+      closes.dispose();
+      waiting.delete(look);
+      resolve();
+    };
+    const look = () => { if (has(id)) end(); };
+    const timer = setTimeout(end, 1000);
+    const closes = token.onCancellationRequested(end);
+    waiting.add(look);
+    return promise;
   }
 
   async function close(ids, preserveFocus, closeGroups = []) {
@@ -186,7 +206,7 @@ export function createTabs({ ext, request }) {
     },
     isAnyDirty: () => groups.some(group => group.tabs.some(tab => tab.isDirty)),
     initialize: () => api.$acceptEditorTabModel(groups),
-    sync,
+    sync, appears,
     service: {
       async $moveTab(tabId, index, viewColumn, preserveFocus) {
         if (!groups.some(group => group.tabs.some(tab => tab.id === tabId))) {

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
+import { replaceFileSync } from './replace-file.mjs';
 
 export const profileLimit = 2 * 1024 * 1024;
 export class IncompleteRollback extends Error {}
@@ -34,7 +35,7 @@ function stage(path, text) {
 // Memento updates and sync-key replacements each publish one private file.
 export function replaceState(path, value) {
   const temp = stage(path, JSON.stringify(value));
-  try { fs.renameSync(temp, path); }
+  try { replaceFileSync(temp, path); }
   finally { fs.rmSync(temp, { force: true }); }
 }
 
@@ -53,7 +54,7 @@ export function commitProfileFiles(changes, checks = []) {
     checkFiles(checks);
     for (const item of pending) {
       checkFiles([item.file]);
-      fs.renameSync(item.temp, item.file.path);
+      replaceFileSync(item.temp, item.file.path);
       applied.push(item);
     }
   } catch (error) {
@@ -62,7 +63,7 @@ export function commitProfileFiles(changes, checks = []) {
       const { file, text, backup } = item;
       try {
         checkFiles([{ path: file.path, text }]);
-        if (backup) fs.renameSync(backup, file.path);
+        if (backup) replaceFileSync(backup, file.path);
         else fs.unlinkSync(file.path);
       } catch {
         // Leave the private copy next to the affected file for recovery.

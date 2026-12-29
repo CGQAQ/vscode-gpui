@@ -81,6 +81,7 @@ mod group_sizing;
 mod groups;
 mod guides;
 pub(crate) mod halves;
+mod held;
 mod help;
 mod hierarchy;
 mod highlights;
@@ -7233,6 +7234,7 @@ pub struct Workbench {
     viewports: BTreeMap<String, view::viewport::Measurement>,
     more: more_editors::MoreEditors,
     saves: saving::Saves,
+    held: held::Texts,
     settings: settings::Settings,
     profiles: profiles::Current,
     session: Option<std::sync::Arc<session::Store>>,
@@ -7568,6 +7570,7 @@ impl Workbench {
             viewports: Default::default(),
             more: Default::default(),
             saves: Default::default(),
+            held: Default::default(),
             settings: Default::default(),
             profiles,
             session: None,

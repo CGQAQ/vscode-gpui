@@ -14,5 +14,11 @@
       "interactiveWindow.test.ts > Notebook API tests > #207742 - New Untitled notebook failed if previous untilted notebook is modified",
       "window.test.ts > vscode API - window > Tabs - Ensure tabs getter is correct"
     ]
+  },
+  {
+    "why": "An extension can't send a browser tab to a file, because it could read the file there without a question.",
+    "tests": [
+      "browser.cdp.test.ts > vscode API - browser CDP > CDP debugging golden scenario"
+    ]
   }
 ]

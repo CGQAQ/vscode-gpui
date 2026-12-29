@@ -11,6 +11,26 @@ export function singleTextResource(edits) {
   return uri;
 }
 
+/**
+ * Edits of a text run in the order in which extensions ask for them. Otherwise
+ * a later one could overtake, and the earlier one would no longer fit.
+ */
+export function createEditOrder() {
+  const last = new Map();
+  return (edits, run) => {
+    // What asks the user or touches files can take any time.
+    if (edits.some(edit => !edit.textEdit || edit.metadata?.needsConfirmation)) return run();
+    const keys = new Set(edits.map(edit => URI.revive(edit.resource)?.toString()));
+    const before = [...keys].map(key => last.get(key)).filter(Boolean);
+    const done = before.length ? Promise.all(before).then(run) : run();
+    const settled = done.then(() => {}, () => {}).then(() => {
+      for (const key of keys) if (last.get(key) === settled) last.delete(key);
+    });
+    for (const key of keys) last.set(key, settled);
+    return done;
+  };
+}
+
 export function editSequences({ docs, virtual, diffDocuments, settle, fromDisk, editTransaction, request, participant }) {
   return async function applySequence(steps) {
     try {

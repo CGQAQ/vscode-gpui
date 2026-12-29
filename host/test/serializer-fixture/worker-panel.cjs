@@ -16,12 +16,23 @@ module.exports = (context, closed) => {
     revision++;
     webview.html = `<!doctype html>
       <meta http-equiv="Content-Security-Policy"
-        content="default-src 'none'; script-src 'nonce-testWorker123'; connect-src ${webview.cspSource}; worker-src blob:">
+        content="default-src 'none'; script-src 'nonce-testWorker123' ${webview.cspSource}; connect-src ${webview.cspSource}; worker-src blob: ${webview.cspSource}">
       <script nonce="testWorker123">
         const api = acquireVsCodeApi();
         const reply = value => api.postMessage({ revision: ${revision}, ...value });
         const fail = error => reply({ error: String(error) });
+        // What a worker answers that loads another file.
+        const ask = (code, options) => new Promise((resolve, reject) => {
+          const url = URL.createObjectURL(new Blob([code], { type: 'text/javascript' }));
+          const worker = new Worker(url, options);
+          worker.onmessage = event => { worker.terminate(); URL.revokeObjectURL(url); resolve(event.data); };
+          worker.onerror = event => reject(new Error(event.message || 'A worker did not start'));
+        });
+        const module = 'import { twice } from ' + JSON.stringify(${uri(Uri.joinPath(assets, 'twice.mjs'))}) + '; postMessage(twice(21));';
+        const classic = 'importScripts(' + JSON.stringify(${uri(Uri.joinPath(assets, 'thrice.js'))}) + '); postMessage(thrice(14));';
         async function run() {
+          const answers = await Promise.all([ask(module, { type: 'module' }), ask(classic)]);
+          if (answers.some(answer => answer !== 42)) throw new Error('Workers answered ' + answers);
           const response = await fetch(${uri(Uri.joinPath(assets, 'count.js'))});
           if (!response.ok) throw new Error('Worker HTTP ' + response.status);
           const blocked = await fetch(${uri(Uri.joinPath(context.extensionUri, 'extension.cjs'))});

@@ -119,7 +119,7 @@ test('browser open and close preserve native options, authority and newer naviga
 test('browser APIs reject unsupported, ambiguous or credential-bearing URLs before a native request', async t => {
   const { run, sync, stop } = await setup(t);
   const invalid = [
-    '', 'file:///tmp/example', 'data:text/plain,example', 'about:blank#other', 'about:config',
+    'file:///tmp/example', 'data:text/plain,example', 'about:blank#other', 'about:config',
     'javascript:void(0)', 'https:example.invalid', 'https:///example.invalid',
     'https://private-credential@example.invalid/', 'http://u:private-credential@example.invalid/',
     'https://@example.invalid/', 'https://example.invalid\\path', 'https://exam\nple.invalid',

@@ -25,7 +25,7 @@ import { createMergeTexts } from './merge-texts.mjs';
 import { createMoreEditors } from './more-editors.mjs';
 import { EditPositions } from './text-edits.mjs';
 import { describedChanges, trackedSpans } from './tracked-edits.mjs';
-import { editSequences, singleTextResource } from './edit-sequence.mjs';
+import { createEditOrder, editSequences, singleTextResource } from './edit-sequence.mjs';
 import { fileEncodings } from './file-encodings.mjs';
 import { decodeText, matchesEncoding, mostText, openEncoding } from './text-encoding.mjs';
 import { createWorkspaceSymbols } from './workspace-symbols.mjs';
@@ -78,7 +78,7 @@ function editorOptions({ indentation: style, lineNumbers = options.lineNumbers, 
 
 const eol = crlf => crlf ? '\r\n' : '\n';
 
-function addDocument(doc, isReadonly = false) {
+function addDocument(doc, isReadonly = !!doc.readonly) {
   return {
     uri: resourceOf(doc.path), versionId: doc.version, lines: doc.text.split(/\r\n|\r|\n/), EOL: eol(doc.crlf),
     languageId: doc.languageId, isDirty: doc.dirty, encoding: doc.encoding, isReadonly,
@@ -269,7 +269,10 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
   confirm, openList, setFormatters, updateSetting, fileChoice, trusted, encodingOf, schemaText, seenFolders, snippetPlaces }) {
   const { folders } = workspace;
   const docs = new Map();
+  // The last versions of files whose tabs closed. A number never comes twice.
+  const newest = new Map();
   const quiet = createQuietDocuments({
+    tell: (path, version) => send({ type: 'textHeld', path, version }), newest: path => newest.get(path) ?? 0,
     known: path => docs.has(path) || !!diffDocuments.get(path), shown: path => more.shows(path), add: addDocument, update: updateDocument, language: activateLanguage, encodingAt: path => encodingAt(path), usualCrlf: (path, languageId) => usualCrlf(path, languageId),
     announce: delta => ext.ExtHostDocumentsAndEditors.$acceptDocumentsAndEditorsDelta(delta),
     inWorkspace: path => !!containingFolder(folders, path), log: error => console.error(error), far: path => farFile(path, disk.files),
@@ -762,6 +765,7 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
   async function updateDocument(uri, prev, event, spans) {
     if (prev.encoding !== event.encoding) await ext.ExtHostDocuments.$acceptEncodingChanged(uri, event.encoding);
     if (prev.languageId !== event.languageId) await ext.ExtHostDocuments.$acceptModelLanguageChanged(uri, event.languageId);
+    if (!prev.readonly !== !event.readonly) await ext.ExtHostDocuments.$acceptReadonlyStateChanged(uri, !!event.readonly);
     if (prev.version !== event.version || prev.text !== event.text || prev.crlf !== event.crlf) {
       await ext.ExtHostDocuments.$acceptModelChanged(uri, {
         versionId: event.version, changes: modelChanges(prev, event, spans), eol: eol(event.crlf),
@@ -807,8 +811,7 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
       formatting.refresh();
     }
     invalidateQueries();
-    const same = silent?.version === version && silent.text === text && silent.crlf === event.crlf;
-    if (silent && (same || silent.version < version)) {
+    if (silent?.version <= version) {
       // What an extension has read is shown now. It stays the same document.
       await updateDocument(uri, silent, event, spans);
       await focus(event.active ? change.id : activeEditor);
@@ -820,7 +823,7 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
       // Promote a cached comparison in place using the native open result.
       // The editor stays read-only until the fresh contents are installed.
       await updateDocument(uri, prev ?? snapshot, event, spans);
-      if (snapshot) await ext.ExtHostDocuments.$acceptReadonlyStateChanged(uri, false);
+      if (snapshot) await ext.ExtHostDocuments.$acceptReadonlyStateChanged(uri, !!event.readonly);
       await updateEditorOptions(event, prev ?? snapshot);
       await notifySelection(change);
       if (event.active || snapshot) await focus(event.active ? change.id : activeEditor);
@@ -1115,6 +1118,7 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
     return decodeText(await readFile(path), encodingAt(path));
   }
 
+  const inOrder = createEditOrder();
   const applySequence = editSequences({
     docs, virtual, diffDocuments, settle, fromDisk, editTransaction, request, participant: () => saves.participant(),
   });
@@ -1345,9 +1349,12 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
       virtualLanguage: ({ uri, languageId }) => virtual.setLanguage(URI.parse(uri, true), languageId),
       virtualSelection: event => acceptSelection({ ...event, path: 'virtual:' + event.uri }),
       blur: () => focus(null),
+      heldReadonly: ({ path, readonly }) => quiet.setReadonly(path, readonly),
       async close({ path }) {
         saves.cancel({ path });
+        const { version } = docs.get(path) ?? {};
         if (docs.delete(path)) {
+          newest.set(path, version);
           for (const view of fileViews.values()) if (view.path === path) {
             view.cursor = undefined;
             view.modelClosed = true;
@@ -1448,11 +1455,11 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
       MainThreadBulkEdits: {
         $tryApplyWorkspaceEdit({ value: { edits } }, group, refactoring, undoStopBefore, undoStopAfter) {
           if ((undoStopBefore === false || undoStopAfter === false) && singleTextResource(edits)) {
-            return applySequence([{ edit: { edits }, undoStopBefore, undoStopAfter }]);
+            return inOrder(edits, () => applySequence([{ edit: { edits }, undoStopBefore, undoStopAfter }]));
           }
-          return applyEdits(edits, undefined, undefined, { refactoring }).then(Boolean);
+          return inOrder(edits, () => applyEdits(edits, undefined, undefined, { refactoring }).then(Boolean));
         },
-        $tryApplyWorkspaceEditSequence: ({ value }) => applySequence(value),
+        $tryApplyWorkspaceEditSequence: ({ value }) => inOrder(value.flatMap(({ edit }) => edit.edits), () => applySequence(value)),
       },
       MainThreadLanguageFeatures: offers.watch({
         ...services,

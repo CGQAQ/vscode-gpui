@@ -106,8 +106,10 @@ pub(super) async fn exercise(
 
     send(cx, "sharing.start");
     wait_for!(|app: &Workbench, _: &App| shares(app));
-    let at = button(cx).expect("a button for sharing");
+    // The bar can still move while other parts of it arrive.
+    button(cx).expect("a button for sharing");
     draw(cx, "share-button");
+    let at = button(cx).unwrap();
     click(cx, at.x.into(), at.y.into());
     // The clipboard stays as it is, because workflows allow nothing to
     // extensions.

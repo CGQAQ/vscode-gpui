@@ -23,7 +23,6 @@ pub(super) async fn exercise(
     cx: &mut AsyncApp,
     root: &Path,
     draw: impl Fn(&mut AsyncApp, &str),
-    key: impl Fn(&mut AsyncApp, &'static str),
 ) {
     let path = root.join("notes.md");
     let run = |cx: &mut AsyncApp, id: &str| view.read_with(cx, |app, _| app.execute(id));
@@ -38,6 +37,8 @@ pub(super) async fn exercise(
     view.downgrade()
         .update_in(cx, |app, w, cx| app.open_file(&path, None, w, cx))
         .unwrap();
+    // The window answers the conditions of the editor when it draws itself.
+    draw(cx, "");
     wait_until!(view, cx, |app: &Workbench, _: &App| id(app).is_some());
     let page = Page {
         view,
@@ -63,9 +64,10 @@ pub(super) async fn exercise(
         let words = "[...document.querySelectorAll('.md-editor p')].find(p => \
             p.textContent.includes('First'))";
         page.click(cx, words, 1).await;
-        key(cx, "end");
-        for letter in ["space", "h", "e", "r", "e"] {
-            key(cx, letter);
+        page.key(cx, "End", 35, None).await;
+        for letter in [" ", "h", "e", "r", "e"] {
+            let code = letter.to_uppercase().as_bytes()[0].into();
+            page.key(cx, letter, code, Some(letter)).await;
         }
         wait_until!(view, cx, is_changed);
         run(cx, "workbench.action.files.save");
@@ -73,7 +75,7 @@ pub(super) async fn exercise(
             !is_changed(app, cx)
                 && fs::read_to_string(&path).unwrap() == NOTES.replace("words", "words here")
         });
-        key(cx, "cmd-z");
+        page.key(cx, "z", 90, None).await;
         page.until(
             cx,
             "!document.querySelector('.md-editor').textContent.includes('here')",
@@ -81,9 +83,8 @@ pub(super) async fn exercise(
         .await;
         wait_until!(view, cx, is_changed);
         run(cx, "workbench.action.files.save");
-        wait_until!(view, cx, |app: &Workbench, cx: &App| {
-            !is_changed(app, cx) && fs::read_to_string(&path).unwrap() == NOTES
-        });
+        wait_until!(view, cx, |app: &Workbench, cx: &App| !is_changed(app, cx));
+        assert_eq!(fs::read_to_string(&path).unwrap(), NOTES);
     }
     // Commands reach it from outside.
     let size = "document.querySelector('.md-editor h1').getBoundingClientRect().height";
@@ -111,11 +112,11 @@ pub(super) async fn exercise(
         );
         assert_eq!(page.ask(cx, &start).await, true);
         page.click(cx, "document.getElementById('field')", 1).await;
-        key(cx, "c");
+        page.key(cx, "c", 67, Some("c")).await;
         page.until(cx, "context.text === 'abc' && context.selectionStart === 3")
             .await;
         page.ask(cx, "context.updateSelection(1, 3)").await;
-        key(cx, "x");
+        page.key(cx, "x", 88, Some("x")).await;
         page.until(cx, "context.text === 'ax'").await;
         assert_eq!(
             page.ask(cx, "told").await,
@@ -126,7 +127,6 @@ pub(super) async fn exercise(
             json!("field")
         );
     }
-    let _ = key;
     println!(
         "Verified the Markdown Editor with typing, undo, saving, a diagram, commands and text for pages of WebKit."
     );

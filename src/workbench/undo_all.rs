@@ -30,6 +30,8 @@ struct Change {
 
 #[derive(Default)]
 pub(super) struct Linked {
+    /// The text behind a page that has the keyboard, while it takes a step.
+    pub behind: Option<Entity<EditorState>>,
     /// What the edit that is being made is called.
     title: Option<String>,
     /// The texts of extensions that it changes too.

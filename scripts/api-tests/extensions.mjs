@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import * as small from '../../host/build-extensions.mjs';
 import { read as emmet } from '../../host/build-emmet.mjs';
-import { alias as markdown, protocol } from '../../host/build-markdown.mjs';
+import { alias as markdown } from '../../host/build-markdown.mjs';
 import { quiet, read as typescript } from '../../host/build-typescript.mjs';
 
 const host = resolve(import.meta.dirname, '../../host');
@@ -37,7 +37,6 @@ const window = {
 };
 
 const settingsSync = 'Belongs to Settings Sync.';
-const editor = 'The app has no visual editor for Markdown.';
 const itself = 'The window does this itself, so the app is built without this code.';
 
 const pages = `module.exports = require(${JSON.stringify(join(import.meta.dirname, 'pages.mjs'))});`;
@@ -86,8 +85,7 @@ export const extensions = {
   },
   'markdown-language-features': {
     workspace: 'test-workspace', alias: markdown,
-    packages: { markdownEditorProtocol: protocol, '@vscode/markdown-it-katex': "exports.default = require('./src/formulas/markdown.mjs').formulas;" },
-    left: [[/^(?:markdownEditor|lazyCodeBlock)/, editor]],
+    packages: { '@vscode/markdown-it-katex': "exports.default = require('./src/formulas/markdown.mjs').formulas;" },
   },
   'typescript-language-features': {
     workspace: 'test-workspace', read: path => typescript(path).contents, packages: quiet,

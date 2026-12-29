@@ -100,11 +100,26 @@ impl CustomEditor {
             .size_full()
             .key_context("CustomEditor")
             .child(page);
-        if let Some(doc) = &self.document {
+        let text = self.document.as_ref().map(|doc| &doc.editor);
+        let surface = match text.or(self.owner.as_ref()) {
+            Some(editor) => {
+                let undo = eol::Behind::new(editor, cx);
+                let redo = undo.clone();
+                surface
+                    .on_action(move |action: &Undo, w, cx| undo.replay(action, w, cx))
+                    .on_action(move |action: &Redo, w, cx| redo.replay(action, w, cx))
+            }
+            None => surface
+                .on_action(cx.listener(|this, _: &Undo, _, _| {
+                    this.binary_action(this.active, "undo", false)
+                }))
+                .on_action(cx.listener(|this, _: &Redo, _, _| {
+                    this.binary_action(this.active, "redo", false)
+                })),
+        };
+        if let Some(editor) = text {
             // Keep the editor's GPUI dispatch node mounted. Replaying its actual
             // history preserves a single undo stack across Reopen Editor With.
-            let undo = doc.editor.focus_handle(cx);
-            let redo = undo.clone();
             div()
                 .relative()
                 .flex()
@@ -116,21 +131,11 @@ impl CustomEditor {
                         .absolute()
                         .size(px(1.))
                         .overflow_hidden()
-                        .child(Editor::new(&doc.editor).size_full()),
+                        .child(Editor::new(editor).size_full()),
                 )
-                .child(
-                    surface
-                        .on_action(move |action: &Undo, w, cx| undo.dispatch_action(action, w, cx))
-                        .on_action(move |action: &Redo, w, cx| redo.dispatch_action(action, w, cx)),
-                )
+                .child(surface)
         } else {
             surface
-                .on_action(cx.listener(|this, _: &Undo, _, _| {
-                    this.binary_action(this.active, "undo", false)
-                }))
-                .on_action(cx.listener(|this, _: &Redo, _, _| {
-                    this.binary_action(this.active, "redo", false)
-                }))
         }
     }
 }

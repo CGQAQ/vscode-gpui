@@ -332,7 +332,7 @@ impl Workbench {
         let Some(path) = doc.path.clone() else {
             return self.message("info", "Save this file before comparing it.", cx);
         };
-        let version = doc.version;
+        let (editor, version) = (doc.editor.clone(), doc.version);
         let working = Working {
             path,
             title: doc.title.clone(),
@@ -343,7 +343,7 @@ impl Workbench {
         let is_same = move |app: &Self| {
             let active = app.model_index(app.active);
             let doc = active.and_then(|ix| app.tabs[ix].doc());
-            doc.is_some_and(|doc| doc.version == version)
+            doc.is_some_and(|doc| doc.editor == editor && doc.version == version)
         };
         self.compare_working(working, other, conflict, is_same, window, cx);
     }

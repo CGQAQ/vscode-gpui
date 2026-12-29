@@ -250,9 +250,9 @@ pub(super) async fn exercise(
     answer(cx, 2);
     click(cx).await;
     wait_for!(|app: &Workbench, _: &App| page(app).title.ends_with(" 1"));
-    let (right, rights) = match crate::webview::draws() {
-        true => ("Clipboard", 5),
-        false => ("Notifications", 6),
+    let (right, ix) = match crate::webview::draws() {
+        true => ("Clipboard", 4),
+        false => ("Notifications", 5),
     };
     let question = format!("{host} wants access to {right}");
     assert_eq!(asked(cx), std::slice::from_ref(&question));
@@ -279,22 +279,22 @@ pub(super) async fn exercise(
             rows.collect::<Vec<_>>()
         })
     };
-    let last = |cx: &mut AsyncApp| rows(cx).pop().unwrap();
-    assert_eq!(rows(cx).len(), rights);
+    let row = |cx: &mut AsyncApp| rows(cx).swap_remove(ix);
+    assert_eq!(rows(cx).len(), 6);
     assert!(
-        last(cx).starts_with(&format!("{right}: Blocked")),
+        row(cx).starts_with(&format!("{right}: Blocked")),
         "{}",
-        last(cx)
+        row(cx)
     );
     view.downgrade()
         .update_in(cx, |app, w, cx| {
-            app.press_quick_button(rights - 1, quick_access::Button::Allow, w, cx);
+            app.press_quick_button(ix, quick_access::Button::Allow, w, cx);
         })
         .unwrap();
     assert!(
-        last(cx).starts_with(&format!("{right}: Allowed")),
+        row(cx).starts_with(&format!("{right}: Allowed")),
         "{}",
-        last(cx)
+        row(cx)
     );
     draw(cx, "browser-permissions");
     key(cx, "enter");

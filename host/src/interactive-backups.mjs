@@ -1,10 +1,10 @@
 // What is in the interactive windows and in REPLs without a file, as files. The
 // workbench opens these files like notebooks after a restart. A window that the
 // user closes leaves nothing.
-import { mkdirSync, promises as fs, renameSync, writeFileSync } from 'node:fs';
+import { mkdirSync, promises as fs, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { VSBuffer } from 'vs/base/common/buffer.js';
-import { replaceFile } from './replace-file.mjs';
+import { replaceFile, replaceFileSync } from './replace-file.mjs';
 
 const NAME = /^((?:Interactive|Repl)-[1-9]\d{0,8})\.interactive$/;
 // Text that a kernel prints piece by piece is not worth a file each time.
@@ -101,7 +101,7 @@ export function createBackups({ storage, describe, report }) {
         try {
           mkdirSync(folder, { recursive: true });
           writeFileSync(at(book.kept) + '.last', describe(book), { mode: 0o600 });
-          renameSync(at(book.kept) + '.last', at(book.kept));
+          replaceFileSync(at(book.kept) + '.last', at(book.kept));
         } catch (error) { report(error); }
       }
       waiting.clear();

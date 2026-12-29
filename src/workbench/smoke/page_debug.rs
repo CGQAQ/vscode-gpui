@@ -1,5 +1,6 @@
 //! The debugger for pages: a hidden browser opens a file, its script stops at
-//! a breakpoint, and the page answers in the console.
+//! a breakpoint, and the page answers in the console. Then a browser tab of the
+//! app does the same.
 use super::*;
 use gpui::AsyncApp;
 use host::debug::Status;
@@ -24,14 +25,8 @@ trees.forEach(kind => {
 console.log('shown', list.children.length);
 ";
 
-pub(super) fn launch(root: &Path) -> Launch {
-    let base = root.with_file_name("orchard-page");
-    fs::create_dir_all(base.join(".vscode")).unwrap();
-    let script = base.join("trees.js");
-    fs::write(&script, SCRIPT).unwrap();
-    fs::write(base.join("index.html"), PAGE).unwrap();
-    // Windows always has Edge.
-    let browser = if cfg!(windows) { "msedge" } else { "chrome" };
+/// The folder has one configuration, which opens the page in this browser.
+fn configure(base: &Path, browser: &str) {
     let configuration = json!({
         "type": browser,
         "request": "launch",
@@ -42,6 +37,16 @@ pub(super) fn launch(root: &Path) -> Launch {
     });
     let text = json!({"version": "0.2.0", "configurations": [configuration]});
     fs::write(base.join(".vscode/launch.json"), text.to_string()).unwrap();
+}
+
+pub(super) fn launch(root: &Path) -> Launch {
+    let base = root.with_file_name("orchard-page");
+    fs::create_dir_all(base.join(".vscode")).unwrap();
+    let script = base.join("trees.js");
+    fs::write(&script, SCRIPT).unwrap();
+    fs::write(base.join("index.html"), PAGE).unwrap();
+    // Windows always has Edge.
+    configure(&base, if cfg!(windows) { "msedge" } else { "chrome" });
     Launch {
         project: workspace::Project::open(vec![base]).unwrap(),
         disable_extensions: false,
@@ -51,6 +56,7 @@ pub(super) fn launch(root: &Path) -> Launch {
 }
 
 pub(super) async fn exercise(
+    root: &Path,
     view: &Entity<Workbench>,
     cx: &mut AsyncApp,
     draw: impl Fn(&mut AsyncApp, &str),
@@ -115,7 +121,25 @@ pub(super) async fn exercise(
     wait_for!(printed("shown 3"));
     key(cx, "shift-f5");
     wait_for!(|app: &Workbench, _: &App| app.debug.status == Status::Idle);
+    // WebKit has nothing for debuggers.
+    if !cfg!(target_os = "macos") {
+        configure(&root.with_file_name("orchard-page"), "editor-browser");
+        view.update(cx, |app, _| app.refresh_launch());
+        key(cx, "f9");
+        wait_for!(|app: &Workbench, _: &App| app.debug.points.len() == 1);
+        key(cx, "f5");
+        wait_for!(kind("'Boskoop'"));
+        wait_for!(|app: &Workbench, _: &App| app
+            .tabs
+            .iter()
+            .any(|tab| matches!(tab, Tab::Browser(_))));
+        draw(cx, "page-debug-tab");
+        key(cx, "f5");
+        wait_for!(kind("'Gala'"));
+        key(cx, "shift-f5");
+        wait_for!(|app: &Workbench, _: &App| app.debug.status == Status::Idle);
+    }
     println!(
-        "Verified a page in a browser that stops at a breakpoint, its values, its answers in the console and its end."
+        "Verified a page in a browser that stops at a breakpoint, its values, its answers in the console and its end, and the same page in a browser tab of the app."
     );
 }

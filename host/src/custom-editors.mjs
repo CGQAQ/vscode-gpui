@@ -245,7 +245,7 @@ export function editorTypes(contributions, notebooks) {
   ].filter(editor => editor.include.length);
 }
 
-export function createCustomEditors({ ext, activate, request, send, docs, panels, contributions, folders, storage, notebooks, settings, files, enabled, configuration }) {
+export function createCustomEditors({ ext, activate, request, send, docs, panels, contributions, folders, storage, notebooks, settings, files, enabled, configuration, tabs }) {
   const api = ext.ExtHostCustomEditors;
   const navigation = createCustomNavigation({ api, docs, panels, send });
   const providers = new Map();
@@ -376,7 +376,10 @@ export function createCustomEditors({ ext, activate, request, send, docs, panels
    */
   async function open(event) {
     try {
-      return await openEditor(event);
+      const result = await openEditor(event);
+      if (!result?.opened) return result;
+      // Whoever asked for the page can look for its tab now.
+      if (!event.auto && !event.quiet) await tabs.appears('custom:' + result.opened, result.token);
     } catch (error) {
       const { path, replaces, quiet } = event;
       if (replaces) send({ type: 'noEditor', path, replaces, error: error.message });
@@ -510,6 +513,7 @@ export function createCustomEditors({ ext, activate, request, send, docs, panels
         if (fresh && restored?.stamp && await stampOf(uri) !== restored.stamp) {
           send({ type: 'message', level: 'warn', text: 'Restored ' + nameOf(path) + ' with a changed file on disk. Saving is blocked to protect both versions.' });
         }
+        return { opened: id, token: source.token };
       } catch (error) {
         await panels.dispose(id, true);
         throw error;

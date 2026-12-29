@@ -86,7 +86,8 @@ test('closing a new document writes it without opening it again', async t => {
   const { h, root, command, page } = await setup(t, {});
   const path = join(root, 'other.paint');
   command('boards.new', join(root, 'new.paint'));
-  const { id } = await page();
+  const panel = await page(), { id } = panel;
+  h.showPage(panel);
   command('boards.add');
   const { revision } = await h.next('customState');
   h.send({ type: 'customAction', id, action: 'saveAs', revision, destination: path, overwrite: false, close: true });
@@ -99,7 +100,8 @@ test('closing a new document writes it without opening it again', async t => {
 test('an editor of an extension shows files of its file system', async t => {
   const { h, command, page } = await setup(t, {});
   command('boards.far');
-  const { id, custom, title } = await page();
+  const panel = await page(), { id, custom, title } = panel;
+  h.showPage(panel);
   assert.deepEqual([custom.path, title], ['memo:/far.paint', 'far.paint']);
   command('boards.add');
   assert.equal((await h.next('customState')).dirty, true);

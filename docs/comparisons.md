@@ -214,6 +214,5 @@ An extension opens such a tab with the command `vscode.changes`, also for docume
 
 - You cannot type in a side that is not a file, or in the original while the comparison has one column. Open the document to edit it.
 - In one column, the original lines have no inlay hints.
-- **Reopen Editor With…** does not work for one file in a list of several files.
 - Each side can have up to 50 MB and 1,000,000 lines, whatever `diffEditor.maxFileSize` says. A text from an extension can have 16 MB.
 - The [merge editor](merging.md) and comparisons inside other views do not use the settings on this page.

@@ -381,6 +381,7 @@ test('an editor can turn into its preview and back', async t => {
   assert.equal(request.path, doc.path);
   h.send(doc);
   h.result(request);
+  h.showPage(preview.first);
   await h.stop();
 });
 

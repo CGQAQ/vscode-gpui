@@ -8,7 +8,7 @@ async function start(t) {
   const p = project(t);
   writeFileSync(join(p.dir, 'package.json'), JSON.stringify({
     publisher: 'local', name: 'reader', version: '1.0.0', engines: { vscode: '^1.90.0' }, main: 'reader.cjs',
-    contributes: { commands: ['read', 'state', 'symbols', 'save', 'edit', 'language'].map(id => ({ command: 'reader.' + id, title: id })) },
+    contributes: { commands: ['read', 'state', 'symbols', 'save', 'edit', 'language', 'number', 'twice'].map(id => ({ command: 'reader.' + id, title: id })) },
   }));
   writeFileSync(join(p.dir, 'reader.cjs'), `
     const v = require('vscode');
@@ -44,6 +44,16 @@ async function start(t) {
         const edit = new v.WorkspaceEdit();
         edit.insert(uri(file), new v.Position(0, 0), 'new ');
         report(await v.workspace.applyEdit(edit));
+      });
+      v.commands.registerCommand('reader.number', file => report([docs.get(file).version, docs.get(file).isReadonly]));
+      v.commands.registerCommand('reader.twice', async file => {
+        const insert = text => {
+          const edit = new v.WorkspaceEdit();
+          edit.insert(uri(file), new v.Position(0, 0), text);
+          return edit;
+        };
+        const steps = [insert('a '), insert('b ')].map(edit => v.workspace.applyEdit(edit));
+        report(await Promise.all(steps));
       });
     };
   `);
@@ -97,6 +107,47 @@ test('an edit opens the file, and it stays the same document', async t => {
   h.send({ type: 'close', path: file });
   run('state', 'one.js');
   assert.deepEqual((await h.message()).slice(1), [true, false, false, 'close one.js']);
+  await h.stop();
+});
+
+test('the window learns the number of a text, and the text whether it can change', async t => {
+  const { h, run, file } = await start(t);
+  writeFileSync(file, 'one\n');
+  run('read', 'one.js');
+  await h.message();
+  assert.deepEqual(await h.next('textHeld'), { type: 'textHeld', path: file, version: 1 });
+  h.send({ type: 'heldReadonly', path: file, readonly: true });
+  run('number', 'one.js');
+  assert.deepEqual(await h.message(), [1, true]);
+  const shown = { type: 'document', path: file, text: 'one\n', active: false, dirty: false, crlf: false, languageId: 'javascript' };
+  run('state', 'one.js');
+  await h.message();
+  h.send({ ...shown, version: 1, readonly: true });
+  assert.deepEqual(await h.next('textHeld'), { type: 'textHeld', path: file });
+  run('state', 'one.js');
+  assert.deepEqual(await h.message(), ['one\n', false, false, true]);
+  h.send({ ...shown, version: 1 });
+  run('number', 'one.js');
+  assert.deepEqual(await h.message(), [1, false]);
+  h.send({ ...shown, version: 2, text: 'two\n' });
+  h.send({ type: 'close', path: file });
+  run('read', 'one.js');
+  assert.equal((await h.message())[2], 3);
+  assert.equal((await h.next('textHeld')).version, 3);
+  await h.stop();
+});
+
+test('two edits at once run in the order of the calls', async t => {
+  const { h, run, file } = await start(t);
+  const shown = { type: 'document', path: file, active: false, dirty: true, crlf: false, languageId: 'javascript' };
+  h.send({ ...shown, version: 1, text: 'one\n' });
+  run('twice', 'one.js');
+  const first = await h.next('edit');
+  assert.equal(first.text, 'a one\n');
+  h.send({ ...shown, version: 2, text: 'a one\n' });
+  h.result(first);
+  // The second one was made for the text before.
+  assert.deepEqual(await h.message(), [true, false]);
   await h.stop();
 });
 

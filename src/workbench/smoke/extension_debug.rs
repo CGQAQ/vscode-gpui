@@ -1,5 +1,6 @@
 //! The folder of an extension starts without a configuration, in a window of
-//! its own. A breakpoint stops the extension there, also after a new start.
+//! its own. A breakpoint stops the extension there, also after a new start. With
+//! a configuration, a page of the extension stops as well.
 use super::*;
 use gpui::AsyncApp;
 use host::debug::Status;
@@ -10,7 +11,17 @@ exports.activate = context => {
   const { extensionMode } = context;
   const born = Date.now();
   console.log('hatched in mode', extensionMode, born, vscode.version);
+  if (!process.env.NEST_PAGE) return;
+  const { webview } = vscode.window.createWebviewPanel('nest', 'Nest', 1, { enableScripts: true });
+  const script = webview.asWebviewUri(vscode.Uri.joinPath(context.extensionUri, 'page.js'));
+  webview.html = `<!doctype html><title>Eggs</title><script src=\"${script}\"></script>`;
 };
+";
+
+const PAGE: &str = "(() => {
+  const eggs = 3;
+  console.log('laid', eggs);
+})();
 ";
 
 pub(super) fn launch(root: &Path) -> Launch {
@@ -23,6 +34,7 @@ pub(super) fn launch(root: &Path) -> Launch {
     fs::write(base.join("package.json"), about.to_string()).unwrap();
     let script = base.join("extension.js");
     fs::write(&script, CODE).unwrap();
+    fs::write(base.join("page.js"), PAGE).unwrap();
     Launch {
         project: workspace::Project::open(vec![base]).unwrap(),
         disable_extensions: false,
@@ -96,7 +108,55 @@ pub(super) async fn exercise(
     draw(cx, "extension-debug-printed");
     key(cx, "shift-f5");
     wait_for!(|app: &Workbench, _: &App| app.debug.status == Status::Idle);
+    // WebKit has nothing for debuggers.
+    if !cfg!(target_os = "macos") {
+        let base = root.with_file_name("nest");
+        fs::create_dir_all(base.join(".vscode")).unwrap();
+        let configuration = json!({
+            "type": "extensionHost",
+            "request": "launch",
+            "name": "Nest",
+            "args": ["--extensionDevelopmentPath=${workspaceFolder}"],
+            "env": {"NEST_PAGE": "1"},
+            "debugWebviews": true,
+        });
+        let text = json!({"version": "0.2.0", "configurations": [configuration]});
+        fs::write(base.join(".vscode/launch.json"), text.to_string()).unwrap();
+        view.downgrade()
+            .update_in(cx, |app, w, cx| {
+                app.refresh_launch();
+                app.focus_editor(w, cx);
+            })
+            .unwrap();
+        key(cx, "f9");
+        wait_for!(|app: &Workbench, _: &App| app.debug.points.is_empty());
+        view.downgrade()
+            .update_in(cx, |app, w, cx| {
+                let at = Pos {
+                    line: 2,
+                    character: 2,
+                };
+                assert!(app.open_file(&base.join("page.js"), Some(at), w, cx));
+                app.focus_editor(w, cx);
+            })
+            .unwrap();
+        draw(cx, "");
+        key(cx, "f9");
+        wait_for!(|app: &Workbench, _: &App| app.debug.points.len() == 1);
+        key(cx, "f5");
+        wait_for!(|app: &Workbench, _: &App| {
+            app.debug.status == Status::Paused && value(app, "eggs").as_deref() == Some("3")
+        });
+        draw(cx, "extension-debug-page");
+        key(cx, "f5");
+        wait_for!(|app: &Workbench, _: &App| {
+            let mut lines = app.repl.output().iter();
+            lines.any(|line| line.text.contains("laid 3"))
+        });
+        key(cx, "shift-f5");
+        wait_for!(|app: &Workbench, _: &App| app.debug.status == Status::Idle);
+    }
     println!(
-        "Verified an extension that is debugged in a window of its own without a configuration, a new start of that window, and its end."
+        "Verified an extension that is debugged in a window of its own without a configuration, a new start of that window, its end, and a page of the extension that stops at a breakpoint."
     );
 }

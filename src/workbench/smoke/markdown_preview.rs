@@ -81,6 +81,29 @@ impl Page<'_> {
         fs::write(format!("target/smoke/{name}.png"), bytes).unwrap();
     }
 
+    /// A key for the page, with what it writes. A letter that writes nothing comes with Control.
+    #[cfg(drawn_pages)]
+    pub async fn key(&self, cx: &mut AsyncApp, key: &str, code: u32, text: Option<&str>) {
+        let control = if text.is_none() && key.len() == 1 {
+            2
+        } else {
+            0
+        };
+        let place = match key {
+            " " => "Space".to_owned(),
+            letter if letter.len() == 1 => format!("Key{}", letter.to_uppercase()),
+            _ => key.to_owned(),
+        };
+        for kind in ["keyDown", "keyUp"] {
+            let mut event = json!({"type": kind, "key": key, "code": place,
+                "windowsVirtualKeyCode": code, "modifiers": control});
+            if let Some(text) = text.filter(|_| kind == "keyDown") {
+                event["text"] = text.into();
+            }
+            self.devtools(cx, "Input.dispatchKeyEvent", event).await;
+        }
+    }
+
     #[cfg(drawn_pages)]
     pub async fn click(&self, cx: &mut AsyncApp, element: &str, count: usize) {
         self.press(cx, element, "left", count).await;

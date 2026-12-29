@@ -158,6 +158,10 @@ impl Workbench {
                 )
                 || enabled(
                     "codeGPUI.markdown.enabled",
+                    "CODE_GPUI_MARKDOWN_EDITOR_PROBE",
+                )
+                || enabled(
+                    "codeGPUI.markdown.enabled",
                     "CODE_GPUI_NOTEBOOK_PASTE_PROBE",
                 )
                 || enabled("codeGPUI.markdown.enabled", "CODE_GPUI_DIAGRAMS_PROBE")
@@ -492,6 +496,7 @@ impl Workbench {
         self.dismiss_symbols(window, cx);
         self.reset_hierarchy(window, cx);
         self.last_tabs = None;
+        self.held.clear();
         self.viewports.clear();
         self.more = Default::default();
         self.forget_host_progress();
@@ -1101,12 +1106,15 @@ impl Workbench {
                 }
                 self.brackets.forget_rules();
             }
-            Event::EditorTypes { types } => {
+            Event::EditorTypes { types, more } => {
                 self.editor_types = types;
-                self.choose_early_editors(window, cx);
+                if !more {
+                    self.choose_early_editors(window, cx);
+                }
                 self.ask_for_all_pages(window, cx);
                 cx.notify();
             }
+            Event::TextHeld { path, version } => self.text_held(path, version),
             Event::TypingOverrides { ids } => {
                 self.typing.set(ids);
                 cx.notify();

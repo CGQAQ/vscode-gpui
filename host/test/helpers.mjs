@@ -186,6 +186,9 @@ export async function launch(t, { dir, root, hosts, env, preload, handle, matche
     send, next, ready, result, told, refused, take, rows,
     pendingTypes: () => queue.map(event => event.type),
     command: id => send({ type: 'command', id, args: [] }),
+    /** Extensions that open a page wait for its tab. */
+    showPage: ({ id, title, viewType, custom: { path } }) =>
+      send({ type: 'tabs', active: 0, tabs: [{ id: 'custom:' + id, kind: 'custom', path, viewType, title }] }),
     /** The code and the signal that the process ends with. */
     ended: exited,
     message: async () => JSON.parse((await told()).text),

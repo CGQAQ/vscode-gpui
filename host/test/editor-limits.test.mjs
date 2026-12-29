@@ -37,8 +37,14 @@ test('an editor with a limit opens larger files only when somebody chooses it', 
 
 test('an editor with a condition is there while the condition is met', async t => {
   const { h, paths: [path] } = await setup(t, { 'one.flag': 'x' });
-  const ids = async () => (await h.next('editorTypes')).types.map(({ id }) => id).filter(id => id.startsWith('limits.'));
-  assert.deepEqual(await ids(), ['limits.small']);
+  const told = async () => {
+    const { types, more } = await h.next('editorTypes');
+    return [types.map(({ id }) => id).filter(id => id.startsWith('limits.')), more];
+  };
+  // The window waits until it is clear which editors there are.
+  assert.deepEqual(await told(), [['limits.small'], true]);
+  h.send({ type: 'conditions', values: {} });
+  assert.deepEqual(await told(), [['limits.small'], undefined]);
   h.send({ type: 'openEditor', path, auto: true });
   h.send({ type: 'openEditor', path, auto: true, wanted: 'limits.switch' });
   h.send({ type: 'openEditor', path, pick: true });
@@ -47,7 +53,7 @@ test('an editor with a condition is there while the condition is met', async t =
   h.result(pick, 0, false);
   assert.ok(!h.pendingTypes().includes('panel'));
   h.command('limits.turnOn');
-  assert.deepEqual(await ids(), ['limits.small', 'limits.switch']);
+  assert.deepEqual(await told(), [['limits.small', 'limits.switch'], undefined]);
   h.send({ type: 'openEditor', path, auto: true });
   assert.equal((await h.next('panel')).custom.viewType ?? 'limits.switch', 'limits.switch');
   await h.stop();

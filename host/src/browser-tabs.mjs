@@ -6,7 +6,7 @@ import { createLines, createSession } from './browser-tools.mjs';
 import { targetColumn } from './tabs.mjs';
 
 function browserUrl(value) {
-  if (value === 'about:blank') return value;
+  if (value === '' || value === 'about:blank') return 'about:blank';
   if (typeof value !== 'string' || !value.isWellFormed() || /[\\\p{C}\p{Zl}\p{Zp}]/u.test(value)) return;
   const authority = /^https?:\/\/([^/?#]+)/i.exec(value)?.[1];
   if (!authority || /[@\s]/.test(authority)) return;
@@ -224,10 +224,10 @@ export function createBrowserTabs({ ext, request, send }) {
         if (!Number.isSafeInteger(message?.id)) throw new Error('Expected an integer CDP request ID');
         // A browser has no page of its own, but this one also answers for the first.
         if (message.sessionId !== undefined || /^(Browser|Target)\./.test(message.method)) return session.tools.send(message);
-        const { answer, then } = await session.reader.handle(message.method, message.params);
+        const { answer, later } = await session.reader.handle(message.method, message.params);
         if (sessions.get(sessionId) !== session) throw new Error('Session is closed');
         await api.$onCDPSessionMessage(sessionId, { id: message.id, ...answer });
-        then();
+        later();
       },
     },
     async shutdown() {

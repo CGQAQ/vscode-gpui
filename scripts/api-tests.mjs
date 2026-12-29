@@ -22,9 +22,9 @@ failing.json, or extensions.json for those of extensions.
 All results and the questions of the app are in target/api-tests or
 target/extension-tests.`;
 
-// Chat, language models, the browser of VS Code, and two that need packages
-// or files outside of the bundle.
-const left = /^(chat|lm|browser|proxy|module)\./;
+// Chat, language models with their tools for browser tabs, and two that need
+// packages or files outside of the bundle.
+const left = /^(chat|lm|browser\.tools|proxy|module)\./;
 
 /** The tests of the extension API become an extension of their own. */
 async function prepare(home, several, files) {

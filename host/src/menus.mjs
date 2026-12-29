@@ -154,9 +154,11 @@ export function createMenus({ contributedCommands, init, workspace = init.worksp
     'workbenchState', 'workspaceFolderCount', 'isWorkspaceTrusted', 'debugType', 'notebookKernel', 'notebookKernelCount',
     'notebookKernelSourceCount', 'notebookMissingKernelExtension', 'notebookCellResource', 'kernelHasVariableProvider']);
   const loose = new Set(['activeEditor', 'editorIsOpen', 'notebookCellListFocused', 'notebookOutputFocused', 'notebookCellEditorFocused']);
+  /** The names in a condition that only the window can know. */
+  const unknown = raw => (expression(raw)?.keys() ?? []).filter(key => !key.startsWith('config.') && key !== 'shareProviderCount' && !names.includes(key));
   function asked() {
     const found = new Set();
-    const add = raw => { for (const key of expression(raw)?.keys() ?? []) if (!key.startsWith('config.') && key !== 'shareProviderCount' && !names.includes(key)) found.add(key); };
+    const add = raw => { for (const key of unknown(raw)) found.add(key); };
     for (const entries of menus.values()) for (const entry of entries) add(entry?.when);
     for (const raw of enablement.values()) add(raw);
     for (const { when, containerWhen } of views.values()) { add(when); add(containerWhen); }
@@ -164,7 +166,7 @@ export function createMenus({ contributedCommands, init, workspace = init.worksp
     for (const { contributes } of init.extensions.allExtensions) for (const editor of [contributes?.customEditors ?? []].flat()) add(editor?.when);
     return [...found].sort();
   }
-  let hasAsked = false, last, publishedViews, publishedWelcome = '[]', currentTitle = [], currentModal = [], notebook, generation = 0, names = [];
+  let hasAsked = false, isAnswered = false, last, publishedViews, publishedWelcome = '[]', currentTitle = [], currentModal = [], notebook, generation = 0, names = [];
   const visibleViews = new Set();
   const notebookKey = book => book && JSON.stringify([book.id, book.keys, (cellKeys[book.menus.cell] ?? runKeys(book)) && book.cellRevision]);
   const active = (book = activeNotebook()) => {
@@ -613,8 +615,11 @@ export function createMenus({ contributedCommands, init, workspace = init.worksp
       userRules = list;
       refresh();
     },
+    /** Whether the window has yet to say what decides one of these conditions. */
+    isWaiting: conditions => !isAnswered && conditions.some(raw => unknown(raw).length),
     /** What the window says about the names that it was asked for. */
     setGiven(values) {
+      isAnswered = true;
       given.clear();
       for (const [key, value] of Object.entries(values)) {
         given.set(key, value === 'true' ? true : value === 'false' ? false : /^\d+$/.test(value) ? Number(value) : value);

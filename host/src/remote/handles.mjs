@@ -25,12 +25,12 @@ const calls = {
     $acceptDAMessage: [], $acceptDAError: [], $acceptDAExit: [],
   },
 };
-const plain = ['Comments', 'Decorations', 'DocumentContentProviders', 'EditorInsets', 'FileSystem', 'LabelService',
+const plain = ['AgentEditorComments', 'Comments', 'Decorations', 'DocumentContentProviders', 'EditorInsets', 'FileSystem', 'LabelService',
   'Languages', 'Progress', 'QuickDiff', 'QuickOpen', 'Search', 'Share', 'Task', 'Urls'];
 for (const name of plain) calls[name] = {};
 
 const answers = {
-  Comments: {}, Decorations: {}, DocumentContentProviders: {}, EditorInsets: {}, FileSystem: {}, LanguageFeatures: {},
+  AgentEditorComments: {}, Comments: {}, Decorations: {}, DocumentContentProviders: {}, EditorInsets: {}, FileSystem: {}, LanguageFeatures: {},
   Notebook: { $releaseNotebookCellStatusBarItems: [1] }, NotebookKernels: {}, Progress: {}, QuickDiff: {}, SCM: {}, Search: {}, Share: {}, Task: {}, Urls: {},
   DataChannels: { $createLinkPresentationWatcher: [1], $disposeLinkPresentationWatcher: [] },
   // An item is known by its place in the list.

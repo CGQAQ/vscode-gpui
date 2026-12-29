@@ -899,8 +899,11 @@ impl Workbench {
             self.reply(request.request_id, false, Value::Null);
             return;
         };
+        // VS Code's own tests answer the question themselves.
         #[cfg(feature = "smoke")]
-        if services::smoke_test() {
+        if services::smoke_test()
+            && !(std::env::var_os("CODE_GPUI_API_TESTS").is_some() && url == BLANK)
+        {
             // Never auto-approve a network destination in the smoke harness.
             // The probe can inspect the page it serves to itself.
             let own = matches!(request.action, BrowserAction::Attach { .. })

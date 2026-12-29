@@ -153,6 +153,8 @@ export async function buildMarkdown(license) {
     // jsonc-parser's UMD entry resolves AMD modules dynamically.
     mainFields: ['module', 'main'],
     alias: { ...alias, upstream: resolve(root, 'src') },
+    // Libraries look for one to find out that they are in a browser. Hosts report extensions that do.
+    define: { navigator: 'undefined' },
     banner, metafile: true, logLevel,
   });
   const page = await buildEditor(root, banner);

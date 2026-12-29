@@ -194,9 +194,9 @@ export function createSession({ first, tabs, lines, read, tell, over }) {
     const page = new Connection({
       sessionId: generateUuid(), targetId: tab.id,
       async call(method, params) {
-        const { answer: { result, error }, then } = await reader.handle(method, params);
+        const { answer: { result, error }, later } = await reader.handle(method, params);
         // What comes after the answer must not be there before it.
-        setImmediate(then);
+        setImmediate(later);
         if (error) throw new CDPError(error.message, error.code);
         return result;
       },

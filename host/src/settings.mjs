@@ -2,7 +2,7 @@ import { dirname, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import {
-  existsSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync, unwatchFile, watchFile, writeFileSync,
+  existsSync, lstatSync, mkdirSync, readFileSync, rmSync, unwatchFile, watchFile, writeFileSync,
 } from 'node:fs';
 import { Sequencer } from 'vs/base/common/async.js';
 import { URI } from 'vs/base/common/uri.js';
@@ -17,6 +17,7 @@ import { allowedSettings, forFolder, isPersonal } from './setting-scopes.mjs';
 import { folderFiles, named, newFile, readStandalone, standalone, standaloneSettings } from './standalone-settings.mjs';
 import { isElsewhere, isLocal } from './remote/settings.mjs';
 import { renewed } from './old-settings.mjs';
+import { replaceFileSync } from './replace-file.mjs';
 import { keyOf } from './texts.mjs';
 import { say } from './words.mjs';
 import { allFolders, containingFolder, hasWorkspace, isMulti, isOnDisk } from './workspace.mjs';
@@ -390,7 +391,7 @@ export function createSettings(workspace, dataDir, defaults, { scopeOf, exists, 
     try {
       read(temp); // Never replace a settings file with invalid JSONC.
       if (read(path).text !== text) throw new Error('Settings changed during update');
-      renameSync(temp, path);
+      replaceFileSync(temp, path);
     } finally {
       rmSync(temp, { force: true });
     }

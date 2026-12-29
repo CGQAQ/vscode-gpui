@@ -4934,7 +4934,7 @@ async fn exercise(
         return;
     }
     if std::env::var_os("CODE_GPUI_PAGE_DEBUG_PROBE").is_some() {
-        page_debug_probe::exercise(&view, cx, draw, key).await;
+        page_debug_probe::exercise(&root, &view, cx, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_NPM_SCRIPTS_PROBE").is_some() {
@@ -12628,7 +12628,7 @@ async fn exercise(
     }
 
     if std::env::var_os("CODE_GPUI_MARKDOWN_EDITOR_PROBE").is_some() {
-        markdown_editor_probe::exercise(&view, cx, &root, draw, key).await;
+        markdown_editor_probe::exercise(&view, cx, &root, draw).await;
         return;
     }
 

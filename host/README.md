@@ -225,7 +225,9 @@ A page with scripts can start a worker from a Blob:
 1. Fetch the built script with its address from `asWebviewUri`. The policy needs the source in `connect-src`.
 2. Start the worker from a Blob URL. The policy needs `worker-src blob:`. You can take the URL back once the worker runs.
 
-The [test extension](test/serializer-fixture/worker-panel.cjs) shows this. Workers made of modules, and workers that load other files, have not been tried.
+Such a worker can be a module (`type: 'module'`) with `import` lines, or load files with `importScripts`. Write the whole addresses from `asWebviewUri`. The policy needs `webview.cspSource` in `worker-src` for `import`, and in `script-src` for `importScripts`.
+
+The [test extension](test/serializer-fixture/worker-panel.cjs) shows all of this.
 
 ### Pages between lines
 

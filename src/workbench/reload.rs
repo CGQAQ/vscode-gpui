@@ -363,8 +363,8 @@ impl Workbench {
             self.changed(ix, window, cx);
         } else {
             // A BOM or newline-only change still needs a new host snapshot.
-            self.version += 1;
-            doc.version = self.version;
+            doc.version += 1;
+            self.version = self.version.max(doc.version);
             if let Some(host) = &self.host {
                 host.send(doc.snapshot(active));
             }

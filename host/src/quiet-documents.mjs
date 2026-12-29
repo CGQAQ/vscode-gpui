@@ -10,7 +10,7 @@ import { say } from './words.mjs';
 const life = 3 * 60_000, most = 50;
 
 // `far` finds the way to a file of another computer, and to nothing else.
-export function createQuietDocuments({ known, shown, add, update, announce, language, encodingAt, usualCrlf, inWorkspace, log, far = () => {} }) {
+export function createQuietDocuments({ known, shown, add, update, announce, language, tell, newest, encodingAt, usualCrlf, inWorkspace, log, far = () => {} }) {
   const held = new Map(), opening = new Map();
   // How many comparisons need a file whose text no editor shows.
   const wanted = new Map();
@@ -49,6 +49,7 @@ export function createQuietDocuments({ known, shown, add, update, announce, lang
     clearTimeout(entry.timer);
     entry.leave?.();
     held.delete(path);
+    tell(path);
     return entry.doc;
   }
 
@@ -74,6 +75,7 @@ export function createQuietDocuments({ known, shown, add, update, announce, lang
       entry.leave = () => unwatchFile(path, changed);
     }
     held.set(path, entry);
+    tell(path, doc.version);
     const oldest = held.size > most && [...held.keys()].find(path => !stays(path));
     if (oldest) release(oldest);
   }
@@ -84,7 +86,7 @@ export function createQuietDocuments({ known, shown, add, update, announce, lang
     });
     // An editor or another caller can be faster.
     if (known(path) || held.has(path)) return;
-    Object.assign(doc, { version: 1, languageId: languageOf(path, doc.text) });
+    Object.assign(doc, { version: newest(path) + 1, languageId: languageOf(path, doc.text) });
     keep(path, doc);
     await announce({ addedDocuments: [add(doc)] });
     language(doc.languageId);
@@ -117,6 +119,14 @@ export function createQuietDocuments({ known, shown, add, update, announce, lang
     if (!next || held.get(path) !== entry || (next.text === entry.doc.text && next.crlf === entry.doc.crlf)) return;
     const prev = entry.doc;
     entry.doc = { ...prev, ...next, version: prev.version + 1 };
+    tell(path, entry.doc.version);
+    await update(uriOf(path), prev, entry.doc);
+  }
+
+  async function setReadonly(path, readonly) {
+    const entry = held.get(path), prev = entry?.doc;
+    if (!entry) return;
+    entry.doc = { ...prev, readonly };
     await update(uriOf(path), prev, entry.doc);
   }
 
@@ -129,7 +139,7 @@ export function createQuietDocuments({ known, shown, add, update, announce, lang
   }
 
   return {
-    open, hold, take, refresh, setLanguage, get: path => held.get(path)?.doc,
+    open, hold, take, refresh, setLanguage, setReadonly, get: path => held.get(path)?.doc,
     changed: paths => Promise.all(paths.filter(path => held.has(path)).map(refresh)),
   };
 }

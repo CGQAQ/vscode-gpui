@@ -2532,6 +2532,14 @@ pub enum Event {
     /// The kinds of editors that extensions bring for files.
     EditorTypes {
         types: Vec<EditorType>,
+        /// Others may follow once the host has the values for their conditions.
+        #[serde(default)]
+        more: bool,
+    },
+    /// An extension reads a text that no tab shows, or no longer does.
+    TextHeld {
+        path: PathBuf,
+        version: Option<u64>,
     },
     /// Editor commands that an extension registered over the built-in ones.
     TypingOverrides {

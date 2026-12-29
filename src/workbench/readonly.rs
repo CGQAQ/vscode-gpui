@@ -158,6 +158,7 @@ impl Workbench {
         for ix in 0..self.tabs.len() {
             self.refresh_readonly(ix, cx);
         }
+        self.refresh_all_held();
     }
 
     /// File permissions can change while another program is in front.

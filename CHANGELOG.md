@@ -1,5 +1,17 @@
 # Milestones
 
+## 0.883.0
+
+Repairs after a full test of everything, for which we also ran VS Code's own tests of the Markdown Editor.
+
+- Undo and redo in the [Markdown Editor](docs/markdown.md#write-in-the-finished-page), and in other pages that show a text, take back a whole step such as a word. Before, it was one letter at a time.
+- A file that is open when the app starts also gets the Markdown Editor, if you made it the default for such files.
+- Extensions know which files are read-only, and the Markdown Editor doesn't let you type in them.
+- If extensions change a text several times in a row, the changes happen in that order. Before, a later one could replace an earlier one.
+- An extension that opens a file in an editor of its own can work with the new tab right away.
+- Extensions that can only read a [browser tab](docs/browser.md#developer-tools) no longer wait forever for the page. They can also open an empty tab.
+- On Windows, settings of extensions are saved even if another program, such as a virus scanner, looks at the file at that moment.
+
 ## 0.882.0
 
 Source Control speaks the [language of your pack](docs/display-language.md), too.

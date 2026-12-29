@@ -323,13 +323,15 @@ const custom = createCustomEditors({
   storage: URI.joinPath(init.environment.workspaceStorageHome, init.workspace.id).fsPath,
   notebooks: { typesOf: path => notebooks.typesOf(path), typeOf: path => notebooks.typeOf(path), open: (...args) => notebooks.openFile(...args) },
   settings: () => configuration.defaults.merge(configuration.userLocal, configuration.workspace), files: () => docs.services.MainThreadFileSystem,
-  enabled: when => menus.taskEnabled(when), configuration: () => configuration,
+  enabled: when => menus.taskEnabled(when), configuration: () => configuration, tabs,
 });
 let toldTypes;
 function tellEditorTypes() {
   const types = editorTypes(custom.offered(), notebooks.types);
-  if (toldTypes === (toldTypes = JSON.stringify(types))) return;
-  send({ type: 'editorTypes', types });
+  // Files that open early wait for the last editors.
+  const more = menus.isWaiting(customEditors.map(({ when }) => when)) || undefined;
+  if (toldTypes === (toldTypes = JSON.stringify([types, more]))) return;
+  send({ type: 'editorTypes', types, more });
 }
 const notebooks = createNotebooks({
   features: docs.forCells,

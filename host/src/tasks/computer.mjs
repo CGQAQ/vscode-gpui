@@ -2,11 +2,12 @@
 // another one. All paths of tasks go through this, so that none of them ever
 // means a file or a program of this computer by mistake.
 import { existsSync } from 'node:fs';
-import { mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import nodePath, { dirname, posix, win32 } from 'node:path';
 import { VSBuffer } from 'vs/base/common/buffer.js';
 import { URI } from 'vs/base/common/uri.js';
+import { replaceFile } from '../replace-file.mjs';
 import { fileUri, keyOf } from '../texts.mjs';
 import { isWithin } from '../workspace.mjs';
 
@@ -94,7 +95,7 @@ export function taskFiles(files) {
       const mode = existsSync(key) ? (await stat(key)).mode : undefined;
       try {
         await writeFile(temp, text, { flag: 'wx', mode });
-        await rename(temp, key);
+        await replaceFile(temp, key);
       } finally {
         await rm(temp, { force: true });
       }

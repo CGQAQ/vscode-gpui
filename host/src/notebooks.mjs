@@ -44,6 +44,7 @@ import { change, filePath } from './documents.mjs';
 import { drawDiagrams } from './diagrams/notebook.mjs';
 import { readFormulas } from './formulas/formulas.mjs';
 import { isAddress, isThere } from './remote/authorities.mjs';
+import { replaceFile } from './replace-file.mjs';
 import { reasons } from './save.mjs';
 import { say } from './words.mjs';
 
@@ -83,7 +84,7 @@ async function persist(book, data, overwrite) {
       throw Object.assign(new Error('Notebook changed on disk. Save cancelled.'), { newer: true });
     }
     if (book.closed) throw new Error('Notebook closed during save');
-    await fs.rename(tmp, path);
+    await replaceFile(tmp, path);
     book.saved = data;
     book.base = undefined;
   } finally { await fs.rm(tmp, { force: true }); }

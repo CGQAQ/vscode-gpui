@@ -57,11 +57,11 @@ export function createReader({ tab, number, origin, request, tell }) {
   }
 
   return {
-    /** The answer. What a request changes is told before it, or after `then`. */
+    /** The answer. What a request changes is told before it, or with `later` after it. */
     async handle(method, params = {}) {
       const { events = [], after, ...answer } = await handle(method, params);
       for (const event of events) if (!isOver()) await tell(event);
-      return { answer, then: () => { after?.(async event => { if (!isOver()) await tell(event); }).catch(() => {}); } };
+      return { answer, later: () => { after?.(async event => { if (!isOver()) await tell(event); }).catch(() => {}); } };
     },
     /** The page has another address. */
     navigated: () => session.pageEvents && !isOver()

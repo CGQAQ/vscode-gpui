@@ -61,7 +61,7 @@ async function dirty(h, id) {
 test('vscode.diff asks for the editor of an extension that wants to compare', async t => {
   const { h, path, original, modified } = await setup(t, 'a.sheet', 'new');
   const types = (await h.next('editorTypes')).types.filter(type => type.from === 'Sheets');
-  assert.deepEqual(types.map(type => type.compares), [3, 0, 3]);
+  assert.deepEqual(types.map(type => type.compares), [3, 0, 3, 3]);
   h.send({ type: 'command', id: 'vscode.diff', args: [past('/a.sheet'), local(path)] });
   const diff = await h.next('customDiff');
   assert.deepEqual([diff.viewType, diff.original, diff.modified, diff.title], ['sheets.text', original, modified, 'a.sheet ↔ a.sheet']);

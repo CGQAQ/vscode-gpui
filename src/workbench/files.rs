@@ -637,9 +637,7 @@ impl Workbench {
         doc.usual = lang;
         doc.eol_history = eol_history;
         let path = doc.path.clone();
-        // Reopening the same path must invalidate responses from its previous editor.
-        self.version += 1;
-        doc.version = self.version;
+        doc.version = self.first_version(path.as_deref());
         self.tabs.push(Tab::Doc(Box::new(doc)));
         self.sync_diagnostics(cx);
         self.sync_debug_markers(cx);
@@ -1051,8 +1049,8 @@ impl Workbench {
         } else if provider {
             doc.version += 1;
         } else {
-            self.version += 1;
-            doc.version = self.version;
+            doc.version += 1;
+            self.version = self.version.max(doc.version);
         }
         let moved = doc.capture_selections(cx);
         doc.marks.edited();

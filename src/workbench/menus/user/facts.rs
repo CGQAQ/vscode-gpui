@@ -10,14 +10,15 @@ pub(super) use super::super::items::Fact;
 #[derive(Default)]
 pub(in crate::workbench) struct Asked {
     names: Vec<String>,
-    sent: BTreeMap<String, String>,
+    /// The host also has to hear that none of them has a value.
+    sent: Option<BTreeMap<String, String>>,
     /// The conditions of the user's own shortcuts that the host has.
     rules: Vec<String>,
 }
 
 impl Asked {
     pub fn ask(&mut self, names: Vec<String>) {
-        (self.names, self.sent) = (names, Default::default());
+        (self.names, self.sent) = (names, None);
     }
 }
 
@@ -219,9 +220,9 @@ impl Workbench {
         let values: BTreeMap<_, _> = (asked.names.iter())
             .filter_map(|name| Some((name.clone(), keys.value(name)?.into_owned())))
             .collect();
-        if values != asked.sent {
+        if asked.sent.as_ref() != Some(&values) {
             self.send(json!({"type":"conditions","values":values}));
-            self.contributions.asked.sent = values;
+            self.contributions.asked.sent = Some(values);
         }
     }
 }
