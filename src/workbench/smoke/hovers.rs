@@ -621,6 +621,17 @@ pub(super) async fn exercise(
     let noted = |app: &Workbench| says(app).concat().contains("Tokenization is skipped");
     wait_for!(|app: &Workbench, _: &App| noted(app) && says(app).concat().contains("bold"));
     draw(cx, "hover-long-line");
+    let named = |app: &Workbench| {
+        says(app)
+            .concat()
+            .contains("editor.maxTokenizationLineLength")
+    };
+    assert!(!view.read_with(cx, |app, _| named(app)));
+    // The setting has the word for grammars of extensions.
+    set(cx, "editor.maxTokenizationLineLength", json!(5000));
+    keys(cx, &["right", "cmd-k", "cmd-i"]);
+    wait_for!(|app: &Workbench, _: &App| named(app));
+    draw(cx, "hover-long-line-setting");
     command(cx, "editor.action.hideLongLineWarningHover", Value::Null);
     keys(cx, &["right", "cmd-k", "cmd-i"]);
     wait_for!(|app: &Workbench, _: &App| !noted(app) && says(app).concat().contains("bold"));

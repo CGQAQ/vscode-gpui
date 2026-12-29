@@ -63,6 +63,6 @@ Extensions and [keyboard shortcuts](shortcuts.md) can run `editor.actions.findWi
 
 ## Limits
 
-- The box counts and marks up to 19,999 matches. **Replace All** covers the rest, too. **Select All Matches** stops at the number of cursors in `editor.multiCursorLimit`.
+- The box counts and marks up to 19,999 matches, and says so when you rest the mouse on the number. **Replace All** covers the rest, too. **Select All Matches** stops at the number of cursors in `editor.multiCursorLimit`.
 - A search ends after two seconds if a regular expression takes that long. **Replace All** then changes nothing and says so.
 - In a [comparison](comparisons.md#select-copy-and-find-text), Find looks through the side with the cursor. Notebook cells have a simpler find box.

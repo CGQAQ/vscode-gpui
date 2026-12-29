@@ -261,6 +261,7 @@ mod view_states;
 mod virtual_editor;
 mod wait;
 pub(crate) mod walkthroughs;
+mod warnings;
 pub(crate) mod webviews;
 mod window_focus;
 pub(crate) mod windows;
@@ -7790,6 +7791,8 @@ impl Workbench {
         this.watch_placement(window, cx);
         this.watch_appearance(window, cx);
         this.init_trust(window, cx);
+        this.warn_about_rights(cx);
+        this.warn_about_folders(cx);
         this.watch_settings(window, cx);
         this.watch_profiles(window, cx);
         this.watch_files(window, cx);

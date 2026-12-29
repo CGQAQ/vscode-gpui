@@ -21,9 +21,19 @@ fn comment_words(comment: &Comment, time: Option<&str>) -> String {
     roles::words([&*author, label, time.unwrap_or_default(), &comment.body])
 }
 
+/// The heading of a discussion. Only one with comments has the name of the
+/// extension that it comes from.
+fn title_of(t: &Thread) -> &str {
+    let label = t.label.as_deref().filter(|label| !label.is_empty());
+    label.unwrap_or(match t.comments.is_empty() {
+        true => say("Start discussion"),
+        false => &t.owner,
+    })
+}
+
 /// "Review, 3 comments, Resolved"
 fn thread_words(t: &Thread) -> String {
-    let title = t.label.as_ref().unwrap_or(&t.owner);
+    let title = title_of(t);
     let count = roles::counted(t.comments.len(), "comment");
     let resolved = if t.resolved { "Resolved" } else { "" };
     let outdated = if t.outdated { "Outdated" } else { "" };
@@ -246,7 +256,7 @@ impl Workbench {
                     .min_w_0()
                     .truncate()
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child(t.label.clone().unwrap_or_else(|| t.owner.clone())),
+                    .child(title_of(t).to_owned()),
             )
             .when(t.resolved, |s| {
                 s.child(div().text_color(rgb(done)).child("Resolved"))

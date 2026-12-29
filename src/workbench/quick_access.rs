@@ -701,6 +701,33 @@ impl Workbench {
         self.quick.opened.add(visit);
     }
 
+    /// Whether this is an editor with changes that nobody saves soon.
+    pub(super) fn is_unsaved_choice(&self, choice: &Choice) -> bool {
+        if choice.header || !self.quick_mode().is_some_and(Mode::has_rows) {
+            return false;
+        }
+        let unsaved = |tab: &dyn Fn(&Tab) -> bool| {
+            let mut tabs = self.tabs.iter().enumerate();
+            tabs.any(|(ix, it)| tab(it) && self.has_changes(ix) && !self.saves_soon(ix))
+        };
+        match self.quick.rows.get(choice.index) {
+            Some(Row::File(path)) => unsaved(&|tab| tab.path() == Some(path.as_path())),
+            Some(Row::Tab(id)) => unsaved(&|tab| tab.tab_id() == *id),
+            _ => false,
+        }
+    }
+
+    /// What a screen reader says for a row.
+    pub(super) fn choice_name(&self, choice: &Choice) -> SharedString {
+        match self.is_unsaved_choice(choice) {
+            true => {
+                let text = format!("{} unsaved changes", choice.title);
+                phrase(&text).into_owned().into()
+            }
+            false => choice.title.clone().into(),
+        }
+    }
+
     /// The buttons at the end of a row.
     pub(super) fn quick_buttons(&self, choice: &Choice) -> Vec<Button> {
         if matches!(self.picker, Some(Picker::NewFile(_))) {

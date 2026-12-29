@@ -117,7 +117,7 @@ Press Alt+Z to continue long lines in the next row, or to stop doing so. This ch
 
 If the editor is narrower than the column, lines wrap at its edge with both values. If the setting is `off` and you turn wrapping on for one file with Alt+Z, they wrap at the edge, too. The next rows of a line that starts with tabs always begin at the left edge. In a [notebook](notebooks.md#long-cells), Alt+Z changes one cell. The texts of Markdown cells wrap unless you set `editor.wordWrap` for `[markdown]`.
 
-Lines with more than about 10,000 characters have no colors, because this would take too long. Other lines of the file keep theirs. For languages from extensions, you can set a lower limit with `editor.maxTokenizationLineLength`.
+Lines with more than about 10,000 characters have no colors, because this would take too long. Other lines of the file keep theirs. For languages from extensions, you can set a lower limit with `editor.maxTokenizationLineLength`. Rest the mouse on such a line to see why it has no colors.
 
 ## Characters that look like others
 

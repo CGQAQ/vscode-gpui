@@ -370,7 +370,7 @@ impl Finder {
         }
     }
 
-    fn label_box(&self, cx: &App) -> Div {
+    fn label_box(&self, cx: &App) -> Stateful<Div> {
         let colors = theme::palette(cx);
         let (text, is_bad) = self.label();
         let tint = match is_bad {
@@ -378,6 +378,11 @@ impl Finder {
             false => colors.text,
         };
         div()
+            .id("find-count")
+            .when_some(self.limit(), |s, text| {
+                let text = SharedString::from(phrase(&text).into_owned());
+                s.tooltip(move |w, cx| Tooltip::new(text.clone()).build(w, cx))
+            })
             .min_w(px(COUNT))
             .flex_shrink_0()
             .pl(px(2.))

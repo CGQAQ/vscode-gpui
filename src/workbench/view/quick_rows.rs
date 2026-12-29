@@ -179,14 +179,23 @@ impl Workbench {
                 .text_color(rgb(tint))
                 .child(text)
         };
-        let mut buttons = row().flex_shrink_0().gap(px(2.)).when(!active, |s| {
-            s.invisible().group_hover("choice", |s| s.visible())
-        });
+        let mut buttons = row().flex_shrink_0().gap(px(2.));
+        let unsaved = self.is_unsaved_choice(choice);
+        let key = "workbench.editor.openSideBySideDirection";
+        let down = self.settings.get(key, "") == "down";
         let mut any = false;
         for button in self.quick_buttons(choice) {
             any = true;
             let icons = &self.product_icons;
             let (id, glyph, tip) = match button {
+                Button::Side if down => (
+                    "choice-side",
+                    icons.get("split-vertical", icons::drawn('\u{eb57}')),
+                    with_keys(
+                        "Open to the Bottom (⌥Enter)",
+                        "Open to the Bottom (Alt+Enter)",
+                    ),
+                ),
                 Button::Side => (
                     "choice-side",
                     icons.get("split-horizontal", icons::SPLIT),
@@ -272,10 +281,29 @@ impl Workbench {
                 ),
             };
             let checked = button == Button::Zero && self.quick.stored.zero_offset;
+            let hidden = |s: Div| s.invisible().group_hover("choice", |s| s.visible());
+            let glyph = icon(glyph, 14., color(colors.text));
+            // A file with changes has a dot until the pointer comes.
+            let dotted = unsaved && button == Button::Forget;
+            let dot = dotted.then(|| {
+                let dot = icons.get("circle-filled", icons::CIRCLE_FILLED);
+                let center = row().absolute().inset_0().items_center().justify_center();
+                center.group_hover("choice", |s| s.invisible()).child(icon(
+                    dot,
+                    10.,
+                    color(colors.text),
+                ))
+            });
+            let glyph = div().child(glyph);
             buttons = buttons.child(
                 tool_button((id, ix), tip, cx)
+                    .relative()
                     .when(checked, |s| s.toggled(cx))
-                    .child(icon(glyph, 14., color(colors.text)))
+                    .when(!active && !dotted, |s| {
+                        s.invisible().group_hover("choice", |s| s.visible())
+                    })
+                    .child(if dotted { hidden(glyph) } else { glyph })
+                    .children(dot)
                     .on_click(cx.listener(move |app, _, w, cx| {
                         cx.stop_propagation();
                         app.press_quick_button(ix, button, w, cx);

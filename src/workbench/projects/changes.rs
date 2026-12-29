@@ -427,6 +427,7 @@ impl Workbench {
         self.gallery.disabled = target.disabled;
         self.remap_git_folders(&project);
         self.workspace.replace_project(project);
+        self.warn_about_folders(cx);
         self.apply_session_move(next, cx);
         #[cfg(any(target_os = "macos", target_os = "linux", windows))]
         self.start_routing(cx);

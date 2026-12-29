@@ -404,6 +404,24 @@ fn bytes(range: &lsp_types::Range, text: &Rope) -> Range<usize> {
     start..end.max(start)
 }
 
+/// Why a line has no colors, if it is too long for them. The setting is only
+/// for grammars of extensions, and can't allow more than the editor.
+fn too_long(
+    bytes: usize,
+    letters: impl FnOnce() -> usize,
+    most: Option<u64>,
+) -> Option<&'static str> {
+    let most = most.map_or(usize::MAX, |most| most as usize);
+    if most <= LONG_LINE && bytes >= most && letters() >= most {
+        return Some(
+            "Tokenization is skipped for long lines for performance reasons. This can be \
+             configured via `editor.maxTokenizationLineLength`.",
+        );
+    }
+    let reason = "Tokenization is skipped for long lines for performance reasons.";
+    (bytes > LONG_LINE).then_some(reason)
+}
+
 fn texts_of(mut hover: Hover, cx: &mut App) -> Says {
     hover.value = hover.value.map(|item| Box::new(item.settle()));
     let view = |text: &HoverText, cx: &mut App| {
@@ -1076,15 +1094,22 @@ impl Workbench {
 
     /// Tells why a very long line has no colors.
     fn long_line(&self, doc: &Document, text: &Rope, anchor: &Range<usize>) -> Option<Hover> {
-        let key = "editor.hover.showLongLineWarning";
+        let set = |key| self.settings.at(doc.place(), key, doc.language());
         let row = text.offset_to_point(anchor.start).row;
-        let long = text.slice_line(row).len() > LONG_LINE;
-        let wanted = || self.settings.at(doc.place(), key, doc.language()) != false;
-        (long && wanted()).then(|| Hover {
+        let line = text.slice_line(row);
+        let most = set("editor.maxTokenizationLineLength").as_u64();
+        let own = document::has_parser(doc.language());
+        let reason = too_long(
+            line.len(),
+            || line.chars().map(char::len_utf16).sum(),
+            most.filter(|_| !own),
+        )?;
+        (set("editor.hover.showLongLineWarning") != false).then(|| Hover {
             contents: vec![HoverText {
                 value: format!(
-                    "Tokenization is skipped for long lines for performance reasons. \
-                     [Don't Show Again](command:{})",
+                    "{} [{}](command:{})",
+                    say(reason),
+                    say("Don't Show Again"),
                     keys::NO_WARNING
                 ),
                 commands: Commands::Some(vec![keys::NO_WARNING.into()]),
@@ -1358,6 +1383,21 @@ fn end(problem: &Problem) -> Pos {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_long_line_names_the_setting_only_if_that_decides() {
+        let read = |bytes: usize, most| {
+            super::too_long(bytes, || bytes, most).map(|text| text.contains("configured via"))
+        };
+        assert_eq!(read(3_000, None), None);
+        assert_eq!(read(10_001, None), Some(false));
+        assert_eq!(read(10_001, Some(20_000)), Some(false));
+        assert_eq!(read(3_000, Some(20_000)), None);
+        assert_eq!(read(3_000, Some(3_000)), Some(true));
+        assert_eq!(read(2_999, Some(3_000)), None);
+        // Letters count, not bytes.
+        assert_eq!(super::too_long(4_000, || 2_000, Some(3_000)), None);
+    }
+
     use super::*;
 
     #[test]

@@ -498,6 +498,40 @@ pub(super) async fn exercise(
     key(cx, "escape");
     set(cx, "workbench.quickOpen.preserveInput", json!(false));
 
+    // A file with changes has a dot, and rows can open below.
+    set(
+        cx,
+        "workbench.editor.openSideBySideDirection",
+        json!("down"),
+    );
+    let changed = view
+        .downgrade()
+        .update_in(cx, |app, w, cx| {
+            let editor = app.tabs[app.active].source_editor().unwrap().clone();
+            editor.update(cx, |state, cx| state.insert("x", w, cx));
+            app.tabs[app.active].title().to_owned()
+        })
+        .unwrap();
+    draw(cx, "");
+    key(cx, "cmd-p");
+    draw(cx, "quick-unsaved");
+    view.read_with(cx, |app, _| {
+        let unsaved = |choice: &&Choice| app.is_unsaved_choice(choice);
+        let found: Vec<_> = app.choices.iter().filter(unsaved).collect();
+        assert_eq!(found.len(), 1);
+        assert_eq!(
+            app.choice_name(found[0]),
+            format!("{changed} unsaved changes")
+        );
+    });
+    key(cx, "escape");
+    key(cx, "cmd-z");
+    set(
+        cx,
+        "workbench.editor.openSideBySideDirection",
+        json!("right"),
+    );
+
     // The history goes away after a question.
     let question = "Do you want to clear the history of recently opened editors?";
     cx.update(|cx| answers::expect(cx, question, "Clear"));

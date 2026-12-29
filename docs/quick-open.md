@@ -46,7 +46,7 @@ On macOS **⌘↓** and **⌘↑** move between groups.
 
 Hold **Ctrl** and press **P** again to move through the list. Release **Ctrl** to open the chosen file.
 
-The button at the end of a recent file removes it from the history. **Clear Editor History** removes all of them after a question.
+The button at the end of a recent file removes it from the history. A dot is in its place while the file has changes that you haven't saved, and becomes the button under the mouse. The other button opens the file to the side, or below if `workbench.editor.openSideBySideDirection` is `down`. **Clear Editor History** removes all of them after a question.
 
 ## Run a command
 

@@ -49,6 +49,10 @@ On a [metered connection](extensions.md#save-data-on-a-metered-connection) these
 | `update.showPostInstallInfo` | Set to `true` to see a small card with the news after an update instead of the release notes |
 | `update.showOutdatedBuildReminder` | An installed version that is more than two months old says so, at most once a month and without going online. Set to `false` to turn this off. |
 
+## Keep your files elsewhere
+
+An update replaces the folder in which Code GPUI is installed, with everything in it. Don't keep projects of your own there. A message warns you if you open such a folder.
+
 ## Read what has changed
 
 **Code GPUI: Show Release Notes** opens the changes of your version and of the ones before it. **Show earlier versions** adds more. The page works offline. It opens by itself after an update that changes one of the first two numbers of the version, and then starts with everything that is new since your last one.

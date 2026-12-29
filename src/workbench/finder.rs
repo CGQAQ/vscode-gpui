@@ -571,6 +571,16 @@ impl Finder {
         self.found.len() >= MOST
     }
 
+    /// Why the count has a plus.
+    pub fn limit(&self) -> Option<String> {
+        self.has_many().then(|| {
+            format!(
+                "Only the first {MOST} results are highlighted, but all find operations work on \
+                 the entire text."
+            )
+        })
+    }
+
     pub fn can_go(&self, back: bool) -> bool {
         let last = if back { 1 } else { self.found.len() };
         !self.found.is_empty() && (self.rules.loops || self.number != last)

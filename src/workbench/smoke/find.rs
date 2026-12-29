@@ -602,6 +602,29 @@ pub(super) async fn exercise(
     there(cx, "cmd-z");
     assert_eq!(own(cx).1.replace(['|', '‹', '›'], ""), "foo bar foobar");
 
+    // The count tells that not every match has a mark.
+    window
+        .update(cx, |_, w, cx| {
+            input.update(cx, |state, cx| {
+                state.set_selections(vec![(0..state.text().len(), false)], cx);
+                state.replace("foo\n".repeat(20_000), w, cx);
+                state.set_selections(vec![(0..3, false)], cx);
+            });
+        })
+        .unwrap();
+    there(cx, "cmd-f");
+    let limit = |cx: &mut AsyncApp| {
+        input.read_with(cx, |_, cx| {
+            finder::of(input.entity_id(), cx).unwrap().read(cx).limit()
+        })
+    };
+    assert_eq!(own(cx).0, "1 of 19999+");
+    assert!(
+        limit(cx)
+            .unwrap()
+            .starts_with("Only the first 19999 results")
+    );
+
     println!(
         "Verified the find box of an editor: options, regular expressions, replacing, find in selection, history, settings, extensions, other files and a separate window."
     );

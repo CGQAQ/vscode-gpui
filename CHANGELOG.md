@@ -1,5 +1,16 @@
 # Milestones
 
+## 0.867.0
+
+Small notes tell you [what is left out](docs/find.md#limits), and what you could lose.
+
+- Rest the mouse on the number of matches in Find when there are more than 19,999. It says that only the first ones are highlighted, and that Replace All still works on the whole text.
+- [Quick Open](docs/quick-open.md#go-to-a-file) marks a file with changes that you haven't saved, and tells a screen reader about them.
+- The button that opens a file to the side in Quick Open shows if that is to the right or below.
+- The note about a very long line without colors names the setting that you can change, if a setting is the reason.
+- A review comment that you begin has the heading **Start discussion**. Until now it had the name of the extension.
+- A message warns you when you open a folder inside of the installed app, because [an update deletes it](docs/updates.md#keep-your-files-elsewhere). On macOS and Linux another one warns you when the app runs as root. We could not try these two on macOS or Linux yet.
+
 ## 0.866.0
 
 The hover of a value [shows what is inside of it](docs/debugging.md#see-values-in-the-code) while you debug.

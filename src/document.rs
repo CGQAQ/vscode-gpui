@@ -880,6 +880,13 @@ pub fn highlighter(lang: &str) -> &str {
     name
 }
 
+/// Whether the app itself colors this language, without a grammar of an
+/// extension.
+pub fn has_parser(lang: &str) -> bool {
+    let config = LanguageRegistry::singleton().language(grammar(lang));
+    config.is_some_and(|config| config.language.is_some())
+}
+
 pub fn grammar(lang: &str) -> &str {
     match lang {
         "typescriptreact" => "tsx",

@@ -2404,7 +2404,7 @@ impl Workbench {
                                 };
                                 row()
                                     .id(ix)
-                                    .named(Role::ListBoxOption, choice.title.clone())
+                                    .named(Role::ListBoxOption, this.choice_name(choice))
                                     .aria_position_in_set(ix)
                                     .aria_selected(active)
                                     .group("choice")
