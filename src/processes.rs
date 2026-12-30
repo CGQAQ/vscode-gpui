@@ -82,6 +82,21 @@ fn measure(found: &mut [Process], before: &mut Before) {
 #[cfg(windows)]
 use windows_processes::{Entry, all, details, older, terminate};
 
+/// Whether the first process started before the second one. Then it can't be
+/// its child, even if it has its number as the one of its parent: Windows gives
+/// the number of an ended process to a new one.
+#[cfg(windows)]
+pub fn was_before(id: u32, other: u32) -> bool {
+    use windows_processes::created;
+    matches!((created(id), created(other)), (Some(own), Some(other)) if own < other)
+}
+
+/// Other systems give the children of an ended process to another one.
+#[cfg(unix)]
+pub fn was_before(_: u32, _: u32) -> bool {
+    false
+}
+
 #[cfg(windows)]
 mod windows_processes {
     use super::*;
@@ -231,11 +246,14 @@ mod windows_processes {
         })
     }
 
+    pub(super) fn created(id: u32) -> Option<u64> {
+        let process = open(id, PROCESS_QUERY_LIMITED_INFORMATION).ok()?;
+        times(&process).map(|(created, _)| created)
+    }
+
     pub(super) fn older(id: u32, parent: &Process) -> bool {
-        let process = open(id, PROCESS_QUERY_LIMITED_INFORMATION).ok();
-        let created = process.as_ref().and_then(times).map(|(created, _)| created);
         let parent = parent.started.parse::<u64>().ok();
-        matches!((created, parent), (Some(own), Some(parent)) if own < parent)
+        matches!((created(id), parent), (Some(own), Some(parent)) if own < parent)
     }
 
     /// Checks and stops the process through one handle, so that no other

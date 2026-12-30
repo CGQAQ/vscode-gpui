@@ -235,7 +235,29 @@ pub(in crate::workbench) async fn exercise(
             .is_some_and(|text| text == "cd so")
     });
     press(cx, "ctrl-space");
-    wait_for!(|_: &Workbench, cx: &App| term.read(cx).selected_suggestion().is_some());
+    // PowerShell first lists all its commands. That takes long while others
+    // do the same.
+    for _ in 0..1000 {
+        if term.read_with(cx, |term, _| term.selected_suggestion().is_some()) {
+            break;
+        }
+        cx.background_executor()
+            .timer(Duration::from_millis(40))
+            .await;
+    }
+    let focus = view
+        .downgrade()
+        .update_in(cx, |_, w, cx| term.focus_handle(cx).is_focused(w))
+        .unwrap();
+    term.read_with(cx, |term, _| {
+        let (state, message) = (term.suggest_state(), term.suggestion_message());
+        assert!(
+            term.selected_suggestion().is_some(),
+            "{state:?} {message:?} {:?} {:?} {focus}",
+            term.typed_text(),
+            term.suggestions(),
+        );
+    });
     run(cx, super::suggest::EXPLAIN);
     let (from, about) = term.read_with(cx, |term, _| term.explained().unwrap());
     assert!(from.starts_with("Provider: "), "{from}");

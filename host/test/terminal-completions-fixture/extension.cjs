@@ -2,6 +2,7 @@ const { commands, EventEmitter, MarkdownString, TerminalCompletionItem, Terminal
   TerminalCompletionList, window, workspace } = require('vscode');
 
 exports.activate = () => {
+  let waited = false;
   const provider = window.registerTerminalCompletionProvider({
     provideTerminalCompletions(terminal, { commandLine, cursorIndex }, token) {
       if (commandLine === 'wait') {
@@ -10,6 +11,11 @@ exports.activate = () => {
           window.showInformationMessage('canceled');
           resolve([{ label: 'stale', replacementRange: [0, 4] }]);
         }));
+      }
+      if (commandLine === 'once' && !waited) {
+        waited = true;
+        window.showInformationMessage('waiting');
+        return new Promise(resolve => token.onCancellationRequested(() => resolve([])));
       }
       if (commandLine === 'folder') {
         return [{ label: 'here', detail: terminal.shellIntegration.cwd.fsPath, replacementRange: [0, 6] }];

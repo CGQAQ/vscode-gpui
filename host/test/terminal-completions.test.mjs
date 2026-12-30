@@ -113,6 +113,15 @@ test('a shell of the workbench gets suggestions without being a terminal of exte
   ask(5, 'git\n-');
   ask(6, 'x');
   assert.equal((await next('completions')).session, 6);
+  // A setting changes during the search. The answer comes nevertheless.
+  ask(7, 'once');
+  assert.equal((await h.next('message')).text, 'waiting');
+  mkdirSync(join(p.root, '.vscode'));
+  writeFileSync(join(p.root, '.vscode/settings.json'), JSON.stringify({ 'editor.tabSize': 3 }));
+  h.send({ type: 'settingsWritten' });
+  assert.deepEqual((await next('triggers')).characters, ['-']);
+  const late = await next('completions');
+  assert.deepEqual([late.session, late.items[0].label], [7, '--help']);
   h.command('fixture.removeProvider');
   assert.equal((await next('triggers')).characters, null);
   await h.stop();

@@ -506,6 +506,17 @@ ExtHostApiCommands.register({
   registerCommand() {},
 });
 const commands = new Set();
+const awaited = new Set();
+let started;
+/** A command can still come from an extension that starts together with the window. VS Code waits at most 30 seconds for those. */
+async function commandComes(id) {
+  if (commands.has(id)) return;
+  started ??= Promise.race([activate('*').catch(() => {}), delay(30000, undefined, { ref: false })]);
+  const { promise, resolve } = Promise.withResolvers();
+  const look = other => { if (other === id) resolve(); };
+  awaited.add(look);
+  try { await Promise.race([started, promise]); } finally { awaited.delete(look); }
+}
 const declared = contributedCommands.map(command => command.id);
 const editor = createEditorCommands({ active: docs.enteredText, request });
 const typing = createTyping({
@@ -918,7 +929,7 @@ async function execute(id, args = [], current) {
     return;
   }
   if (isOwnCommand(id)) throw new Error(`command '${id}' not found`);
-  await activate('onCommand:' + id);
+  await Promise.all([activate('onCommand:' + id), commandComes(id)]);
   if (current && !current()) return;
   if (needsScriptDebugger(id) && !commands.has(id)) return debugScript();
   try { return await ext.ExtHostCommands.$executeContributedCommand(id, ...args); } catch (error) {
@@ -992,7 +1003,7 @@ const services = {
   MainThreadProfileContentHandlers: profiles.service,
   MainThreadGitExtension: gitExtension.service,
   MainThreadCommands: {
-    $registerCommand(id) { commands.add(id); typing.registered(id); },
+    $registerCommand(id) { commands.add(id); typing.registered(id); for (const look of awaited) look(id); },
     $unregisterCommand(id) { commands.delete(id); typing.registered(id); },
     $getCommands: () => [...new Set([...commands, ...declared, ...windowCommands.keys(), '_workbench.downloadResource', 'getContextKeyInfo', 'registerWindowTitleVariable', searchResults, ...multiDiff.commands.keys(), ...scm.lists.commands.keys(), ...outputCommands.keys(), ...inlineActions.keys(),
       ...timelineCommands, ...providerCommands, ...reviews.commands.keys(), ...notebooks.commands.keys(), 'workbench.action.selectProductIconTheme', 'workbench.action.previewColorTheme', '_workbench.pickWorkspaceFolder',

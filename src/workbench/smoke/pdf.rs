@@ -79,7 +79,8 @@ pub(super) mod page {
 
     pub async fn picture(view: &Entity<Workbench>, cx: &mut AsyncApp, name: &str) -> RgbaImage {
         let path = format!("target/smoke/{name}-page.png");
-        // A page that just changes has no picture for a moment.
+        // A page that just changes has no picture for a moment, and Edge can
+        // forget to answer then.
         for _ in 0..50 {
             let (tell, told) = async_channel::bounded(1);
             view.read_with(cx, |app, cx| {
@@ -89,9 +90,16 @@ pub(super) mod page {
                 };
                 panel.picture(Path::new(&path), done).unwrap();
             });
-            told.recv().await.unwrap();
-            if let Ok(picture) = image::open(&path) {
-                return picture.to_rgba8();
+            for _ in 0..100 {
+                if told.try_recv().is_ok() {
+                    if let Ok(picture) = image::open(&path) {
+                        return picture.to_rgba8();
+                    }
+                    break;
+                }
+                cx.background_executor()
+                    .timer(Duration::from_millis(50))
+                    .await;
             }
             cx.background_executor()
                 .timer(Duration::from_millis(100))

@@ -420,7 +420,10 @@ mod tests {
                 for (ix, store) in stores.iter().enumerate() {
                     for request in take(store.path()) {
                         let file = request.answer(store.path()).unwrap();
-                        fs::write(file, format!("number {ix}")).unwrap();
+                        // The other thread must not find a file without its text.
+                        let new = file.with_extension("new");
+                        fs::write(&new, format!("number {ix}")).unwrap();
+                        fs::rename(new, file).unwrap();
                     }
                 }
                 thread::sleep(Duration::from_millis(5));

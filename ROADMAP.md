@@ -1,6 +1,6 @@
 # Code GPUI roadmap
 
-**Current release** [0.886.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.887.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 This page says [what works and what is missing](#what-works-today), and [what nobody has seen working yet](#behavior-still-to-verify).
 
@@ -31,7 +31,7 @@ At **0.883.0**, both suites together called **469/469 workbench methods** and 38
 
 An ordinary extension on this computer never makes some of these calls. They are about power, test runs, accounts and ports. A [small client](host/test/protocol-client.test.mjs) makes them in the tests instead.
 
-**[Desktop checks](#native-workbench-checklist)** use the app in its real window, with the mouse and the keyboard. 185/185 passed on macOS at 0.337.0. 589 of 591 passed on Windows at 0.883.0, and the other two need Unix.
+**[Desktop checks](#native-workbench-checklist)** use the app in its real window, with the mouse and the keyboard. 185/185 passed on macOS at 0.337.0. 590 of 592 passed on Windows at 0.887.0, and the other two need Unix.
 
 ### Commands and settings
 
@@ -58,6 +58,7 @@ What comes first is at the top.
 
 ## Recent milestones
 
+- [x] **0.887** · Terminal suggestions that always come, and titles only from own programs.
 - [x] **0.886** · No lost keys and clicks while a web page opens on Windows.
 - [x] **0.885** · No sudden end of the app while a web page opens on Windows.
 - [x] **0.884** · [Changed settings](docs/settings.md) reach extensions at once.
@@ -738,9 +739,9 @@ The tests pass for all of this, or there is no test. No person has seen it work.
 
 ## Native workbench checklist
 
-The [desktop checks](scripts/desktop-probes.mjs) in ten areas. **185/185 passed on macOS at 0.337.0. 589/591 passed on Windows at 0.883.0 and two were skipped.** An area can have mistakes even if all of its checks pass.
+The [desktop checks](scripts/desktop-probes.mjs) in ten areas. **185/185 passed on macOS at 0.337.0. 590/592 passed on Windows at 0.887.0 and two were skipped.** An area can have mistakes even if all of its checks pass.
 
-| Area | macOS 0.337.0 | Windows 0.883.0 | Not covered by the checks | Try it by hand |
+| Area | macOS 0.337.0 | Windows 0.887.0 | Not covered by the checks | Try it by hand |
 | --- | ---: | ---: | --- | --- |
 | [Layout and windows](src/workbench/view.rs) | 20/20 | 68/68 | Copies of the app that were started by themselves don't know the windows of each other. | Move an unsaved half of a split editor and a view of an extension. Look at the cursor, the terminal, and the places after a restart. |
 | [Editor and navigation](src/workbench) | 27/27 | 171/171 | Input methods. A click on the last letter of a line always puts the cursor behind it. | Edit folded and wrapped code. Go to a match and repair the problem there. |
@@ -750,14 +751,14 @@ The [desktop checks](scripts/desktop-probes.mjs) in ten areas. **185/185 passed 
 | [Settings](src/workbench/settings.rs) | 9/9 | 30/30 | Settings that are only for the file. | See where a value comes from and reset it. Give two commands the same keys. |
 | [Languages](src/workbench/syntax_tokens.rs) | 13/13 | 24/24 | Several extensions for one language, and fast typing while they answer. | Install an extension that only has a grammar. Look at code inside other code, change the theme, and remove the extension. |
 | [Tasks and terminals](docs/tasks.md) | 13/13 | 34/36 | Two checks with Bash need Unix. | See whether the folder, the variables and the shell are right. A task that you decline must never start. |
-| [Extensions and webviews](src/webview.rs) | 46/46 | 148/148 | Input methods in pages. | Use two profiles. Interrupt an update. Type in a page of an extension, also with an input method, and restart. |
+| [Extensions and webviews](src/webview.rs) | 46/46 | 149/149 | Input methods in pages. | Use two profiles. Interrupt an update. Type in a page of an extension, also with an input method, and restart. |
 | [Launch and recovery](src/main.rs) | 9/9 | 12/12 | A power cut while files are written. | Change files in other programs while the app is closed. Look at your unsaved text and the [local history](docs/local-history.md) after the start. |
 
 Run the [desktop checks](CONTRIBUTING.md#run-desktop-checks) to repeat them.
 
 ### Windows verification
 
-**All 589 workflows compiled for Windows passed in one run at 0.883.0 on Windows 11 x64.** The run used a debug build that was not installed, and made-up clicks and keys. The [packaging notes](scripts/README.md#windows-desktop-checks) say how to repeat it.
+**All 590 workflows compiled for Windows passed in one run at 0.887.0 on Windows 11 x64.** The run used a debug build that was not installed, and made-up clicks and keys. The [packaging notes](scripts/README.md#windows-desktop-checks) say how to repeat it.
 
 - [ ] Install the app with its setup program, and use it with no other Node.js on PATH.
 - [ ] Type with an input method. Work with split editors and restored windows for a while, with a real keyboard.
@@ -771,14 +772,14 @@ Two checks with Bash need Unix. The checks for ended programs and for some mouse
 
 The last complete run on each system:
 
-**0.883.0 on Windows 11 x64**
+**0.887.0 on Windows 11 x64**
 
-- 589 of 591 desktop workflows passed in one run, several at a time. The other two are for Unix.
-- All 589 also passed with the tree for screen readers turned on, where every element that can be clicked needs a role and a name.
-- They passed with the pages drawn by Microsoft Edge, too, as an installed browser does it on Linux. One of them needed a correction and ran again by itself.
+- 590 of 592 desktop workflows passed in one run, several at a time. The other two are for Unix. Four of them needed a second try.
+- All 590 also passed with the tree for screen readers turned on, where every element that can be clicked needs a role and a name.
+- They passed with the pages drawn by Microsoft Edge, too, as an installed browser does it on Linux.
 - Of VS Code's own API tests, 313 passed and 7 failed. Of the tests of its built-in extensions, 1,080 passed and 24 failed. The [lists of the failing ones](scripts/api-tests) give a reason for each.
-- 3,217 Rust tests passed, and Clippy passed with warnings denied. Four tests that use the live registry or the Recycle Bin were not repeated.
-- The host passed 2,457 of 2,460 tests. Of the three that were skipped, two need Unix and one needs the right to make symbolic links.
+- 3,218 Rust tests passed, and Clippy passed with warnings denied. Four tests that use the live registry or the Recycle Bin were not repeated.
+- The host passed 2,458 of 2,461 tests. Of the three that were skipped, two need Unix and one needs the right to make symbolic links.
 - The app and its tests also compile for macOS and Linux. That was checked on Windows. The tests did not run on the two other systems.
 
 **0.337.0 on macOS arm64**

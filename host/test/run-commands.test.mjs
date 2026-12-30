@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import test from 'node:test';
+import { launch, project } from './helpers.mjs';
 import { runCommands } from '../src/run-commands.mjs';
 
 async function run(arg, fails) {
@@ -35,4 +38,29 @@ test('a list without commands or with something else says so', async () => {
     assert.equal(said[0][0], 'error');
   }
   assert.deepEqual((await run({ commands: [] })).said.map(([level]) => level), ['warn']);
+});
+
+test('a command waits for an extension that is just starting', async t => {
+  const p = project(t);
+  writeFileSync(join(p.dir, 'package.json'), JSON.stringify({
+    name: 'late', publisher: 'test', version: '1.0.0', engines: { vscode: '*' }, main: './extension.cjs', activationEvents: ['*'],
+  }));
+  writeFileSync(join(p.dir, 'extension.cjs'), `
+    const { commands, window } = require('vscode');
+    const wait = () => new Promise(resolve => setTimeout(resolve, 700));
+    exports.activate = async () => {
+      await wait();
+      commands.registerCommand('late.first', () => window.showInformationMessage('first'));
+      await wait();
+      window.showInformationMessage('started');
+      commands.executeCommand('late.nowhere').catch(error => window.showInformationMessage(error.message));
+    };
+  `);
+  const h = await launch(t, p, p.dir);
+  // This one is there before the extension has started completely.
+  h.command('late.first');
+  assert.equal((await h.next('message')).text, 'first');
+  assert.equal((await h.next('message')).text, 'started');
+  assert.equal((await h.next('message')).text, "command 'late.nowhere' not found");
+  await h.stop();
 });

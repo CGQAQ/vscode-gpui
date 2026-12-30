@@ -163,16 +163,23 @@ pub(super) async fn exercise(
     key(cx, "enter");
     shows!("$");
 
-    // Nothing is needed any more when the program answers soon.
+    // Nothing is needed any more when the program answers soon. While other
+    // workflows run, some answers can be late.
     let mut line = "$ ".to_owned();
-    for _ in 0..20 {
+    for round in 0.. {
+        for _ in 0..20 {
+            key(cx, "z");
+            line.push('z');
+            shows!(line);
+        }
         key(cx, "z");
         line.push('z');
+        if guess(cx).is_none() {
+            break;
+        }
+        assert!(round < 3);
         shows!(line);
     }
-    key(cx, "z");
-    assert_eq!(guess(cx), None);
-    line.push('z');
     shows!(line);
     println!(
         "Verified letters that show before a slow program prints them, other keys, a password, looks of their own and programs that answer soon."

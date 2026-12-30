@@ -10100,6 +10100,13 @@ async fn exercise(
                 })
                 .unwrap();
         };
+        // Each of the two can be the first one that stops.
+        wait_for!(
+            |app: &Workbench, _: &App| paused(app, "Frontend", "0") || paused(app, "Backend", "10")
+        );
+        if view.read_with(cx, |app, _| app.debug.name == "Backend") {
+            switch(cx);
+        }
         wait_for!(|app: &Workbench, _: &App| paused(app, "Frontend", "0"));
         key(cx, "f10");
         wait_for!(|app: &Workbench, _: &App| paused(app, "Frontend", "2"));

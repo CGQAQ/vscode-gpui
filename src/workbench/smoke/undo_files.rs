@@ -345,11 +345,12 @@ pub(super) async fn exercise(
     key(cx, "cmd-z");
     wait_for_all!("word");
     settle(cx).await;
-    // In the other window, Undo is for the file there.
+    // The other window asks as well, and there it is about the file in it.
     run(cx, "texts");
     wait_for!(said("texts true", 2));
     wait_for_all!("text");
     in_window(cx, "text");
+    expect(cx, everywhere, "Undo this File");
     window
         .update(cx, |_, w, cx| {
             w.dispatch_keystroke(keystroke("cmd-z", cx), cx);

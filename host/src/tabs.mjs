@@ -181,7 +181,8 @@ export function createTabs({ ext, request }) {
       resolve();
     };
     const look = () => { if (has(id)) end(); };
-    const timer = setTimeout(end, 1000);
+    // A busy computer can take a while to start the page.
+    const timer = setTimeout(end, 5000);
     const closes = token.onCancellationRequested(end);
     waiting.add(look);
     return promise;

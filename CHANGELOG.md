@@ -1,5 +1,13 @@
 # Milestones
 
+## 0.887.0
+
+- Suggestions in a terminal come also if a setting changes while the list says "Loading...". Before, it stayed like that until the next key.
+- On Windows, the title of a terminal could name a program that has nothing to do with it, such as a service of OneDrive, and closing the terminal could ask because of that program. Windows gives the number of an ended program to a new one. Now only programs that started after the shell count.
+- An extension that opens an editor of its own finds the tab right afterwards also on a very busy computer.
+- A key or a button for a command of an extension that is just starting waits for it, as in VS Code, instead of saying that there is no such command.
+- An undo takes back a whole step also if another window of the app comes to the front in the same moment.
+
 ## 0.886.0
 
 - Keys and clicks are no longer lost if they come while a web page opens on Windows. The app takes them up as soon as the page has started.

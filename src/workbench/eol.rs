@@ -184,8 +184,15 @@ impl Workbench {
         let is_behind = behind.is_some();
         let found = match behind {
             Some(editor) => self.text_editor_index(&editor).zip(Some(editor)),
-            None => (self.tabs.get(self.active))
-                .and_then(|tab| Some((self.active, tab.editor()?.clone()))),
+            None => {
+                // Another window can come to the front in this moment.
+                let window = self.number_of(w).unwrap_or(groups::MAIN);
+                let ix = match window == self.groups.front_window() {
+                    true => Some(self.active),
+                    false => self.groups.showing(self.groups.chosen_in(window)),
+                };
+                ix.and_then(|ix| Some((ix, self.tabs.get(ix)?.editor()?.clone())))
+            }
         };
         let Some((ix, editor)) = found else {
             return;

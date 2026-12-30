@@ -346,6 +346,12 @@ pub(super) async fn exercise(
         ("delete", "    a;|\nbc  "),
         ("delete", "    a;|bc  "),
     ] {
+        if name == "cmd-z" {
+            // The main window comes to the front in the same moment.
+            view.downgrade()
+                .update_in(cx, |app, w, cx| app.turn_home(w, cx))
+                .unwrap();
+        }
         window
             .update(cx, |_, w, cx| {
                 w.draw(cx).clear(cx);

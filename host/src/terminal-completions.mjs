@@ -85,11 +85,14 @@ export function createTerminalCompletions({ api, emit, own, entries, active, rea
     if (!providers.size && !enabled.length) return;
     const config = setting('terminal.integrated.suggest') ?? {};
     enabled = [...providers.values()].filter(p => config.enabled !== false && config.providers?.[p.id] !== false);
-    cancel(job?.term);
+    const open = job;
+    cancel(open?.term);
     announce();
     for (const [id, term] of entries) {
       if (id === term.id && term.opened && eligible(term)) emit(term, 'completionProviders', { options: options(term) });
     }
+    // Someone still waits for an answer there.
+    if (open) complete(open.term, open.event).catch(error => log('Terminal completions: ' + error.message));
   }
 
   function known(term) {
@@ -128,7 +131,8 @@ export function createTerminalCompletions({ api, emit, own, entries, active, rea
     return items;
   }
 
-  async function complete(term, { session, commandLine, cursorIndex, explicit }) {
+  async function complete(term, event) {
+    const { session, commandLine, cursorIndex, explicit } = event;
     if (!term.own && (!options(term) || !active(term)) || !Number.isSafeInteger(session) ||
         !validText(commandLine) || !boundary(commandLine, cursorIndex)) return;
     cancel(term);
@@ -136,7 +140,7 @@ export function createTerminalCompletions({ api, emit, own, entries, active, rea
       : emit(term, 'completions', { session, items });
     if (term.reports && !term.reports.atPrompt()) return answer([]);
     const source = new CancellationTokenSource();
-    const current = job = { term, session, source };
+    const current = job = { term, session, source, event };
     try {
       const wait = explicit ? 30000 : 5000;
       const results = await raceCancellation(Promise.all(enabled.map(p =>

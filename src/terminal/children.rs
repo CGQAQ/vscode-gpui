@@ -1,4 +1,5 @@
 //! Whether a shell runs a program now, which one, and where it is.
+use crate::processes::was_before;
 use std::path::PathBuf;
 
 /// Shells and other programs that wait for commands, like the shells inside
@@ -32,7 +33,10 @@ struct Process {
 /// Whether this process started others that still run. One alone does not
 /// count if its name is to be ignored.
 pub fn runs_something(shell: u32, ignored: &[String]) -> bool {
-    is_busy(&processes(), shell, ignored)
+    let mut all = processes();
+    // A number can come back, also that of a parent.
+    all.retain(|process| process.parent != shell || !was_before(process.id, shell));
+    is_busy(&all, shell, ignored)
 }
 
 fn is_busy(all: &[Process], shell: u32, ignored: &[String]) -> bool {
@@ -69,10 +73,10 @@ pub(super) fn short(program: &str) -> &str {
 /// The innermost shell, or the program that it runs. Shells inside others
 /// are only known by the numbers of their parents.
 #[cfg(any(windows, test))]
-fn innermost(all: &[Process], shell: u32) -> Option<&str> {
+fn innermost(all: &[Process], shell: u32, before: fn(u32, u32) -> bool) -> Option<&str> {
     let children = |id: u32| {
         let children = all.iter().filter(move |process| process.parent == id);
-        children.filter(|process| process.name != "conhost.exe")
+        children.filter(move |process| process.name != "conhost.exe" && !before(process.id, id))
     };
     let separate = |id: u32| {
         let mut children = all.iter().filter(move |process| process.parent == id);
@@ -99,7 +103,7 @@ fn innermost(all: &[Process], shell: u32) -> Option<&str> {
 /// the process that has the terminal on other systems.
 #[cfg(windows)]
 pub(super) fn program(process: u32) -> Option<String> {
-    innermost(&processes(), process).map(str::to_owned)
+    innermost(&processes(), process, was_before).map(str::to_owned)
 }
 
 #[cfg(unix)]
@@ -229,13 +233,20 @@ mod tests {
             "10 1 cmd.exe\n11 10 bash.exe\n12 11 bash.exe\n13 12 PING.EXE\n14 13 other.exe\n\
               20 1 cmd.exe\n21 20 notes.exe\n22 21 conhost.exe\n\
               30 1 powershell.exe\n31 30 notes.exe\n32 31 conhost.exe\n33 30 node.exe\n\
-              40 41 cmd.exe\n41 40 cmd.exe\n",
+              40 41 cmd.exe\n41 40 cmd.exe\n\
+              5 50 service.exe\n50 1 powershell.exe\n51 50 git.exe\n\
+              6 60 service.exe\n60 1 powershell.exe\n",
         );
-        assert_eq!(innermost(&all, 10), Some("PING"));
-        assert_eq!(innermost(&all, 20), Some("cmd"));
-        assert_eq!(innermost(&all, 30), Some("node"));
-        assert_eq!(innermost(&all, 40), Some("cmd"));
-        assert_eq!(innermost(&all, 99), None);
+        // Lower numbers are older here.
+        let innermost = |shell| innermost(&all, shell, |id, parent| id < parent);
+        assert_eq!(innermost(10), Some("PING"));
+        assert_eq!(innermost(20), Some("cmd"));
+        assert_eq!(innermost(30), Some("node"));
+        assert_eq!(innermost(40), Some("cmd"));
+        assert_eq!(innermost(99), None);
+        // These services had a parent with a number that came back.
+        assert_eq!(innermost(50), Some("git"));
+        assert_eq!(innermost(60), Some("powershell"));
     }
 
     #[test]
@@ -285,6 +296,9 @@ mod tests {
         assert_eq!(found.parent, own);
         assert_eq!(stem(&found.name), if cfg!(windows) { "cmd" } else { "cat" });
         assert!(is_busy(&all, own, &[]) && !is_busy(&all, child.id(), &[]));
+        assert!(runs_something(own, &[]) && !runs_something(child.id(), &[]));
+        assert!(!was_before(child.id(), own));
+        assert_eq!(was_before(own, child.id()), cfg!(windows));
         let name = program(child.id());
         assert_eq!(
             name.as_deref(),
