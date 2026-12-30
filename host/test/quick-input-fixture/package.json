@@ -9,6 +9,7 @@
     "commands": [
       { "command": "quick.testInput", "title": "Test Input Validation" },
       { "command": "quick.testMasked", "title": "Test Masked Input" },
+      { "command": "quick.testUnnamed", "title": "Test Missing Texts" },
       { "command": "quick.testLivePick", "title": "Test Dynamic Picker" },
       { "command": "quick.testLiveBox", "title": "Test Dynamic Input" },
       { "command": "quick.testFolder", "title": "Test Workspace Picker" },

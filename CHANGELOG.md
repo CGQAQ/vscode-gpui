@@ -1,5 +1,10 @@
 # Milestones
 
+## 0.888.0
+
+- A list of an extension opens also if one of its rows has no label. Before, the list never came, and the extension waited forever. VS Code shows an empty row, too.
+- A message of an extension without a text shows nothing, as in VS Code, instead of a line about a "Host protocol error" in the output.
+
 ## 0.887.0
 
 - Suggestions in a terminal come also if a setting changes while the list says "Loading...". Before, it stayed like that until the next key.

@@ -7,6 +7,15 @@ exports.activate = context => {
     context.subscriptions.push(commands.registerCommand('quick.' + name, handler));
   }
   register('cancel', () => token?.cancel());
+  // JavaScript doesn't stop anybody from leaving out what must be there.
+  register('testUnnamed', async () => {
+    window.showInformationMessage(undefined);
+    window.showWarningMessage('', 'Retry');
+    window.showErrorMessage(5);
+    window.showInformationMessage(undefined, { modal: true, detail: 'Only this' });
+    const item = await window.showQuickPick([{ description: 'first' }, { label: 'Named' }]);
+    window.showInformationMessage(item.description);
+  });
   register('testLivePick', () => {
     const picker = window.createQuickPick();
     const refresh = { iconPath: new vscode.ThemeIcon('refresh'), tooltip: 'Refresh' };

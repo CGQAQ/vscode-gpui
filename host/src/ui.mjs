@@ -142,6 +142,8 @@ export function createUI({ ext, request, send, flushOutput, log, logLevel, works
       MainThreadMessageService: {
         async $showMessage(severity, text, options, commands) {
           const level = ['info', 'info', 'warn', 'error'][severity] || 'info';
+          // VS Code shows nothing without a text, and nobody closes that.
+          if (!options?.modal && (typeof text !== 'string' || !text)) return new Promise(() => {});
           if (options?.modal) return native.modalMessage(level, text, options.detail, commands);
           const sender = options?.source;
           const source = sender && { id: sender.identifier.value, label: sender.label };

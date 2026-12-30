@@ -35,7 +35,7 @@ export function choices(items, folders) {
       continue;
     }
     const item = named(entry, folders);
-    const texts = [item.label, item.description, item.detail].map(text => iconText(text?.replace(/\r\n|[\r\n]/g, ' ')));
+    const texts = [item.label ?? '', item.description, item.detail].map(text => iconText(text?.replace(/\r\n|[\r\n]/g, ' ')));
     const [label, description, detail] = texts.map(({ text }) => text ?? undefined);
     rows.push({ handle: item.handle, label, description, detail, group,
       icons: texts.some(({ icons }) => icons) ? texts.map(({ icons = [] }) => icons) : undefined,

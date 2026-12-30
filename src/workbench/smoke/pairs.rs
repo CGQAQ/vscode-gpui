@@ -36,6 +36,7 @@ exports.activate = context => {
         [new NotebookCellData(NotebookCellKind.Code, Buffer.from(bytes).toString(), 'javascript')]),
       serializeNotebook: data => Buffer.from(data.cells[0].value),
     }),
+    commands.registerCommand('pairs.ready', () => window.showInformationMessage('ready')),
     commands.registerCommand('pairs.changes', () => window.showInformationMessage(JSON.stringify(changes))),
     commands.registerCommand('pairs.type', async () => {
       await commands.executeCommand('type', { text: 'f(a, [1], "x")' });
@@ -178,6 +179,8 @@ pub(super) async fn exercise(
             .is_some_and(|path| path.ends_with("main.js"))
         && editor(app).read(cx).text().len() == 6);
     run(cx, "workbench.action.focusActiveEditorGroup");
+    // The extension only hears of changes after its start.
+    assert_eq!(ask!("pairs.ready"), "ready");
 
     // Every cursor gets a closing bracket and can type over it.
     check(cx, "a|\nb|\nc|", &["("], "a(|)\nb(|)\nc(|)");

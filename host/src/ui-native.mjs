@@ -58,7 +58,7 @@ export function createNativeUI({ ext, request, send, open, files }) {
         label: process.platform === 'win32' ? labels.withMnemonic : labels.withoutMnemonic,
       };
     });
-    const reply = await prompt({ type: 'modalMessage', level, text,
+    const reply = await prompt({ type: 'modalMessage', level, text: typeof text === 'string' ? text : '',
       detail: typeof detail === 'string' ? detail : undefined, buttons }, token);
     if (!reply.ok) return buttons.findLast(button => button.isCloseAffordance)?.handle;
     return buttons.find(button => button.handle === reply.value)?.handle;

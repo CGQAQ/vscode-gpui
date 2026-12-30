@@ -190,6 +190,21 @@ test('a message settles when it is closed', async t => {
   await h.stop();
 });
 
+test('messages without a text show nothing, and a row without a label is empty', async t => {
+  const h = await start(t);
+  h.command('quick.testUnnamed');
+  const dialog = await h.next('modalMessage');
+  assert.deepEqual([dialog.text, dialog.detail], ['', 'Only this']);
+  h.result(dialog, undefined, false);
+  const pick = await h.next('pick');
+  assert.deepEqual(pick.items.map(({ label, description }) => [label, description]), [['', 'first'], ['Named', undefined]]);
+  assert.ok(!h.pendingTypes().includes('message'));
+  h.result(pick, 0);
+  // The four before it would have come first.
+  assert.equal((await h.next('message')).text, 'first');
+  await h.stop();
+});
+
 test('createInputBox supports correction, multiple steps and new sessions on reshow', async t => {
   const h = await start(t);
   h.command('quick.testLiveBox');
